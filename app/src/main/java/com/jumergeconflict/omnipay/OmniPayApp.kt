@@ -23,6 +23,7 @@ import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
 import com.jumergeconflict.omnipay.data.seed.SeedData
 import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricResult
@@ -119,7 +120,14 @@ class AppContainer(
     fun welcomeBack() {
         ui.tryFace.value = true // for payments from here on
         ui.locked.value = false
-        say(settings.current.language.pick("OmniPay-তে স্বাগতম। মাইক চেপে বলুন, কী করতে চান।", "Welcome to OmniPay. Tap the mic and tell me what you need."))
+        greet("OmniPay-তে স্বাগতম।", "Welcome to OmniPay.")
+    }
+
+    /** In accessibility mode the mic then opens by itself, so using the app never starts with finding a button. */
+    fun greet(bn: String, en: String) {
+        val lang = settings.current.language
+        if (settings.current.accessibilityMode) say(lang.pick("$bn কী করতে চান, বলুন।", "$en What would you like to do?")) { if (!ui.locked.value) ui.send(UiEvent.Speak(asked = false)) }
+        else say(lang.pick("$bn ভলিউম বাড়ানোর বোতাম চেপে ধরে বলুন, কী করতে চান।", "$en Hold the volume-up button and tell me what you need."))
     }
 
     suspend fun changePin(pin: String) {

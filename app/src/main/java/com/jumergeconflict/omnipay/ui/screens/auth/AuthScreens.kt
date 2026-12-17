@@ -3,12 +3,11 @@ package com.jumergeconflict.omnipay.ui.screens.auth
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,16 +21,25 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,23 +66,30 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.BuildConfig
 import com.jumergeconflict.omnipay.kyc.NidParser
+import com.jumergeconflict.omnipay.navigation.PROVE_FIRST
+import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 import com.jumergeconflict.omnipay.security.SensorState
 import com.jumergeconflict.omnipay.ui.components.ChatBubble
+import com.jumergeconflict.omnipay.ui.components.Choice
+import com.jumergeconflict.omnipay.ui.components.ControlRow
 import com.jumergeconflict.omnipay.ui.components.DateField
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.IconBadge
+import com.jumergeconflict.omnipay.ui.components.ListGroup
+import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.Mascot
-import com.jumergeconflict.omnipay.ui.components.MicButton
-import com.jumergeconflict.omnipay.ui.components.OmniCard
+import com.jumergeconflict.omnipay.ui.components.MicAccess
+import com.jumergeconflict.omnipay.ui.components.MicFab
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PinPad
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
+import com.jumergeconflict.omnipay.ui.components.Toggle
 import com.jumergeconflict.omnipay.ui.components.TopAndBottom
-import com.jumergeconflict.omnipay.ui.components.micAllowed
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
-import com.jumergeconflict.omnipay.ui.screens.settings.Choice
-import com.jumergeconflict.omnipay.ui.screens.settings.Toggle
+import com.jumergeconflict.omnipay.ui.components.talkBackOn
+import com.jumergeconflict.omnipay.ui.screens.settings.ACCESSIBILITY
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -92,7 +107,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel { AuthViewModel(c) }) {
     val s by vm.state.collectAsStateWithLifecycle()
     val lang = LocalLang.current
-    LaunchedEffect(Unit) { vm.begin(registered) }
+    val context = LocalContext.current
+    val mic = rememberMicAccess(c)
+    LaunchedEffect(Unit) {
+        // Someone who uses TalkBack shouldn't have to find the switch for this.
+        if (!registered && talkBackOn(context)) c.settings.update { it.copy(accessibilityMode = true) }
+        vm.begin(registered)
+    }
+    LaunchedEffect(Unit) {
+        c.ui.events.collect { event ->
+            if (event is UiEvent.Speak) when {
+                vm.state.value.verifying -> c.say(c.settings.current.language.pick(PROVE_FIRST.first, PROVE_FIRST.second))
+                vm.state.value.step == AuthStep.PIN -> c.say(c.settings.current.language.pick("PIN মুখে বলবেন না, কেউ শুনে ফেলতে পারে। কিপ্যাডে দিন।", "Don't say your PIN out loud, someone could hear it. Use the keypad."))
+                vm.state.value.step != AuthStep.FACE -> mic.spoken(true) { vm.listen() }
+            }
+        }
+    }
     val canGoBack = s.step != AuthStep.WELCOME && !(s.step == AuthStep.LOGIN && registered)
     BackHandler(canGoBack && !s.verifying) { vm.back(registered) }
 
@@ -105,59 +135,63 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
         } else when (s.step) {
             AuthStep.NID -> NidStep(c, vm)
             AuthStep.FACE -> FaceStep(c, AuthStep.FACE, { vm.back(registered) }, vm::onFaceDone)
-            else -> FormStep(c, vm, s, registered, canGoBack)
+            else -> FormStep(c, vm, s, mic, registered, canGoBack)
         }
     }
 }
 
 @Composable
-private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registered: Boolean, canGoBack: Boolean) {
+private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicAccess, registered: Boolean, canGoBack: Boolean) {
     val lang = LocalLang.current
     val context = LocalContext.current
     val settings by c.settings.settings.collectAsStateWithLifecycle()
     val speech by vm.speech.collectAsStateWithLifecycle()
     val listening = speech as? SpeechState.Listening
-    val withMic = rememberMicAccess(c)
+    val withMic = mic.touch
     var sensor by remember { mutableStateOf(c.fingerprint.state()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sensor = c.fingerprint.state() } // a finger may just have been added in the phone's settings
     val prompt = prompt(s, sensor)
 
     // Say each step out loud. In accessibility mode the mic then opens by itself, like the assistant's does.
+    // On the very first screen it always does: whoever needs accessibility mode can't see how to turn it on.
     LaunchedEffect(s.step, s.turn, lang) {
         delay(600)
         if (s.busy || talkBackOn(context)) return@LaunchedEffect
         c.say(s.heard + prompt) {
-            if (c.settings.current.accessibilityMode && vm.state.value.step == s.step && vm.speech.value !is SpeechState.Listening && micAllowed(context)) vm.listen()
+            val now = vm.state.value
+            if ((c.settings.current.accessibilityMode || s.step == AuthStep.WELCOME) && now.step == s.step && !now.busy && s.step != AuthStep.PIN && vm.speech.value !is SpeechState.Listening) mic.spoken(false) { vm.listen() }
         }
     }
 
     Box(Modifier.fillMaxSize().imePadding()) {
-        OmniScaffold(if (s.step == AuthStep.WELCOME) "" else s.step.title(lang), if (canGoBack && s.step != AuthStep.FINGERPRINT) ({ vm.back(registered) }) else null) { padding ->
+        OmniScaffold(if (s.step == AuthStep.WELCOME) "" else s.step.title(lang), onBack = if (canGoBack && s.step != AuthStep.FINGERPRINT) ({ vm.back(registered) }) else null) { padding ->
             if (s.step == AuthStep.PIN) TopAndBottom(Modifier.padding(padding), top = {
                 StepProgress(s.step)
-                Text(prompt, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(prompt, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
                 ErrorText(s.error?.text(lang))
-                if (s.busy) CircularProgressIndicator()
+                if (s.busy) LoadingIndicator()
             }) { PinPad(s.pin, vm::onPin, vm::onPinFull, enabled = !s.busy) }
             else Column(
-                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 112.dp),
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 128.dp),
                 Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
             ) {
                 StepProgress(s.step)
                 key(s.step) {
                     when (s.step) {
                         AuthStep.WELCOME -> {
-                            Mascot(128.dp)
+                            Mascot(160.dp)
                             Text("OmniPay", style = WordmarkStyle, color = MaterialTheme.colorScheme.primary)
                             Text(tr("কথা বলেই ব্যাংকিং, AI এজেন্টের সাথে", "Voice-first banking with an AI agent"), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                            Accessibility(c)
                             PrimaryButton(tr("নতুন অ্যাকাউন্ট খুলুন", "Open a new account"), vm::next, enabled = !s.busy)
                             SecondaryButton(tr("লগ ইন করুন", "Log in"), { vm.go(AuthStep.LOGIN) }, enabled = !s.busy)
+                            Accessibility(c)
                         }
                         AuthStep.CONSENT -> {
-                            Info(tr("আপনার লাগবে", "You'll need"), tr("বাংলাদেশের NID কার্ড, আর মোবাইল নম্বর। বয়স অন্তত ১৮ হতে হবে।", "A Bangladeshi NID card and a mobile number. You must be 18 or older."))
-                            Info(tr("আপনার তথ্য", "Your information"), tr("NID আর মুখ ফোনেই পড়া হয়। কোনো ছবি সেভ করা বা পাঠানো হয় না। OmniPay সার্ভারে যায় আপনার নাম, মোবাইল নম্বর, NID নম্বরের শেষ ৪ সংখ্যা, আর মুখ চেনার কিছু সংখ্যা ও PIN, দুটোই সুরক্ষিত অবস্থায়। তাই যেকোনো ফোন থেকে লগ ইন করতে পারবেন। আঙুলের ছাপ ফোনের বাইরে যায় না। সেটিংস থেকে সব মুছতে পারবেন। প্রতারণা ঠেকাতে লেনদেনের তথ্যও সার্ভারে যায়। সহকারীকে যা বলেন, আর উত্তর দিতে অ্যাকাউন্টের যেটুকু তথ্য লাগে, তা আমাদের সার্ভার হয়ে Google-এর AI-তে যায়।", "Your NID and face are read on this phone. No picture is saved or sent. OmniPay's server keeps your name, mobile number, the last 4 digits of your NID number, and protected forms of your PIN and of the numbers that describe your face, so you can log in on any phone. Your fingerprint never leaves the phone. You can delete all of this in Settings. To catch fraud, payment details go to the server too. What you ask the assistant, and the account details it needs to answer, go through our server to Google's AI."))
-                            Info(tr("এটা ডেমো", "This is a demo"), tr("সরকারি ডাটাবেসের সাথে NID মেলানো হয় না, আর অ্যাকাউন্টের টাকা আসল নয়।", "The NID isn't checked against the government database, and the money isn't real."))
+                            ListGroup(listOf(
+                                { shapes -> ListRow(shapes, tr("আপনার লাগবে", "You'll need"), supporting = tr("বাংলাদেশের NID কার্ড, আর মোবাইল নম্বর। বয়স অন্তত ১৮ হতে হবে।", "A Bangladeshi NID card and a mobile number. You must be 18 or older."), leading = { IconBadge(Icons.Rounded.Badge) }) },
+                                { shapes -> ListRow(shapes, tr("আপনার তথ্য", "Your information"), supporting = tr("NID আর মুখ ফোনেই পড়া হয়। কোনো ছবি সেভ করা বা পাঠানো হয় না। OmniPay সার্ভারে যায় আপনার নাম, মোবাইল নম্বর, NID নম্বরের শেষ ৪ সংখ্যা, আর মুখ চেনার কিছু সংখ্যা ও PIN, দুটোই সুরক্ষিত অবস্থায়। তাই যেকোনো ফোন থেকে লগ ইন করতে পারবেন। আঙুলের ছাপ ফোনের বাইরে যায় না। সেটিংস থেকে সব মুছতে পারবেন। প্রতারণা ঠেকাতে লেনদেনের তথ্যও সার্ভারে যায়। সহকারীকে যা বলেন, আর উত্তর দিতে অ্যাকাউন্টের যেটুকু তথ্য লাগে, তা আমাদের সার্ভার হয়ে Google-এর AI-তে যায়।", "Your NID and face are read on this phone. No picture is saved or sent. OmniPay's server keeps your name, mobile number, the last 4 digits of your NID number, and protected forms of your PIN and of the numbers that describe your face, so you can log in on any phone. Your fingerprint never leaves the phone. You can delete all of this in Settings. To catch fraud, payment details go to the server too. What you ask the assistant, and the account details it needs to answer, go through our server to Google's AI."), leading = { IconBadge(Icons.Rounded.Lock) }) },
+                                { shapes -> ListRow(shapes, tr("এটা ডেমো", "This is a demo"), supporting = tr("সরকারি ডাটাবেসের সাথে NID মেলানো হয় না, আর অ্যাকাউন্টের টাকা আসল নয়।", "The NID isn't checked against the government database, and the money isn't real."), leading = { IconBadge(Icons.Rounded.Science) }) },
+                            ))
                             PrimaryButton(tr("রাজি আছি, শুরু করুন", "I agree, start"), vm::next)
                         }
                         AuthStep.PHONE, AuthStep.LOGIN -> {
@@ -179,7 +213,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
                             SecondaryButton(tr("আবার স্ক্যান করুন", "Scan again"), { vm.go(AuthStep.NID) })
                         }
                         AuthStep.FINGERPRINT -> {
-                            Icon(Icons.Rounded.Fingerprint, null, Modifier.size(128.dp), MaterialTheme.colorScheme.primary)
+                            IconBadge(Icons.Rounded.Fingerprint, container = MaterialTheme.colorScheme.primaryContainer, size = 160.dp, shape = MaterialShapes.Cookie9Sided.toShape())
                             Text(prompt, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                             ErrorText(s.error?.text(lang))
                             if (sensor == SensorState.READY) PrimaryButton(tr("ফিঙ্গারপ্রিন্ট যোগ করুন", "Add fingerprint"), vm::next, loading = s.busy)
@@ -195,7 +229,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
         }
         if (s.step != AuthStep.PIN) Column(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
             listening?.partial?.takeIf { it.isNotBlank() }?.let { ChatBubble(it, fromUser = true) }
-            MicButton({ withMic { vm.listen() } }, size = 64.dp, listening = listening != null, level = listening?.rms ?: 0f)
+            MicFab({ withMic { vm.listen() } }, expanded = s.step == AuthStep.WELCOME && listening == null, listening = listening != null)
         }
     }
 }
@@ -204,7 +238,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
 private fun prompt(s: AuthState, sensor: SensorState): String {
     val lang = LocalLang.current
     return when (s.step) {
-        AuthStep.WELCOME -> tr("OmniPay-তে স্বাগতম। নতুন অ্যাকাউন্ট খুলবেন, নাকি লগ ইন করবেন? মাইক চেপে বলতে পারেন।", "Welcome to OmniPay. Do you want to open a new account or log in? You can tap the mic and say it.")
+        AuthStep.WELCOME -> tr("OmniPay-তে স্বাগতম। যেকোনো সময় ভলিউম বাড়ানোর বোতাম চেপে ধরে আমার সাথে কথা বলতে পারেন। চোখে দেখতে অসুবিধা হলে বলুন, ভয়েস গাইড। নতুন অ্যাকাউন্ট খুলবেন, নাকি লগ ইন করবেন?", "Welcome to OmniPay. You can talk to me at any time by holding the volume-up button. If you have trouble seeing, say voice guide. Do you want to open a new account or log in?")
         AuthStep.LOGIN -> if (s.phone.isEmpty()) tr("যে মোবাইল নম্বর দিয়ে অ্যাকাউন্ট খুলেছেন, সেটা বলুন বা লিখুন।", "Say or type the mobile number you opened your account with.") else tr("ঠিক থাকলে হ্যাঁ বলুন।", "Say yes if that's right.")
         AuthStep.CONSENT -> tr("আপনার লাগবে বাংলাদেশের NID কার্ড আর মোবাইল নম্বর। NID আর মুখের কোনো ছবি সেভ করা বা পাঠানো হয় না। আমাদের সার্ভারে থাকে আপনার নাম, নম্বর, NID-র শেষ চার সংখ্যা, আর সুরক্ষিত অবস্থায় মুখ চেনার কিছু সংখ্যা আর PIN। আঙুলের ছাপ ফোনের বাইরে যায় না। প্রতারণা ঠেকাতে লেনদেনের তথ্যও সার্ভারে যায়। সহকারীকে যা বলেন, আর উত্তর দিতে যে তথ্য লাগে, তা Google-এর AI-তে যায়। রাজি থাকলে হ্যাঁ বলুন।", "You'll need a Bangladeshi NID card and a mobile number. No picture of your NID or face is saved or sent. Our server keeps your name, your number, the last four digits of your NID, and protected forms of your PIN and of the numbers that describe your face. Your fingerprint never leaves the phone. To catch fraud, payment details go to our server too. What you ask the assistant, and the details it needs to answer, go to Google's AI. Say yes if you agree.")
         AuthStep.PHONE -> if (s.phone.isEmpty()) tr("আপনার মোবাইল নম্বর বলুন বা লিখুন।", "Say or type your mobile number.") else tr("ঠিক থাকলে হ্যাঁ বলুন।", "Say yes if that's right.")
@@ -232,10 +266,11 @@ private fun prompt(s: AuthState, sensor: SensorState): String {
 private fun Accessibility(c: AppContainer) {
     val scope = rememberCoroutineScope()
     val settings by c.settings.settings.collectAsStateWithLifecycle()
-    OmniCard(Modifier.fillMaxWidth()) {
-        Choice(listOf(Lang.BN to "বাংলা", Lang.EN to "English"), settings.language) { l -> scope.launch { c.settings.update { it.copy(language = l, voiceLanguage = l) } } }
-        Toggle(tr("অ্যাক্সেসিবিলিটি মোড", "Accessibility mode"), tr("বড় লেখা, হাই কনট্রাস্ট, বেশি ভয়েস গাইড", "Larger text, high contrast, more voice guidance"), settings.accessibilityMode) { on -> scope.launch { c.settings.update { it.copy(accessibilityMode = on) } } }
-    }
+    ListGroup(listOf(
+        { shapes -> ControlRow(shapes, "ভাষা · Language") { Choice(listOf(Lang.BN to "বাংলা", Lang.EN to "English"), settings.language) { l -> scope.launch { c.settings.update { it.copy(language = l, voiceLanguage = l) } } } } },
+        { shapes -> Toggle(shapes, tr("অ্যাক্সেসিবিলিটি মোড", "Accessibility mode"), ACCESSIBILITY.let { tr(it.first, it.second) }, settings.accessibilityMode, Icons.Rounded.Accessibility) { on -> scope.launch { c.settings.update { it.copy(accessibilityMode = on) } } } },
+        { shapes -> ListRow(shapes, tr("ভলিউম বাড়ানোর বোতাম চেপে ধরে কথা বলুন", "Hold the volume-up button and speak"), supporting = tr("অ্যাপের যেকোনো জায়গায় কাজ করে", "Works anywhere in the app"), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
+    ))
 }
 
 @Composable
@@ -243,27 +278,20 @@ fun StepProgress(step: AuthStep, modifier: Modifier = Modifier) {
     if (step.number == 0) return
     val lang = LocalLang.current
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        Text(BanglaFormat.digits(tr("ধাপ ${step.number}/${AuthStep.COUNT}", "Step ${step.number} of ${AuthStep.COUNT}"), lang), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        LinearProgressIndicator({ step.number / AuthStep.COUNT.toFloat() }, Modifier.fillMaxWidth().height(8.dp).clearAndSetSemantics { })
-    }
-}
-
-@Composable
-private fun ColumnScope.Info(title: String, body: String) = OmniCard(Modifier.fillMaxWidth()) {
-    Column(Modifier.semantics(mergeDescendants = true) { }) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        Text(body, style = MaterialTheme.typography.bodyLarge)
+        Text(BanglaFormat.digits(tr("ধাপ ${step.number}/${AuthStep.COUNT}", "Step ${step.number} of ${AuthStep.COUNT}"), lang), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+        val done by animateFloatAsState(step.number / AuthStep.COUNT.toFloat(), MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress")
+        LinearWavyProgressIndicator({ done.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().clearAndSetSemantics { })
     }
 }
 
 @Composable
 private fun Field(vm: AuthViewModel, s: AuthState, field: AuthField, label: String, type: KeyboardType, withMic: (() -> Unit) -> Unit, onDone: (() -> Unit)? = null) {
     OutlinedTextField(
-        s[field], { vm.set(field, it) }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, singleLine = true, enabled = !s.busy,
+        s[field], { vm.set(field, it) }, Modifier.fillMaxWidth(), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true, enabled = !s.busy,
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        trailingIcon = { IconButton({ withMic { vm.listen(field) } }) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) } },
+        trailingIcon = { IconButton({ withMic { vm.listen(field) } }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) } },
     )
 }
 
@@ -282,9 +310,6 @@ private fun DebugTools(c: AppContainer, vm: AuthViewModel, fake: Boolean) {
     }
 }
 
-internal fun talkBackOn(context: android.content.Context) =
-    context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-
 /** Speaks camera guidance. Waits for the last hint to finish, ignores flicker, and repeats while nothing changes. TalkBack reads the same text from the screen. */
 @Composable
 internal fun SpokenHint(c: AppContainer, text: String, wait: Long = 500) {
@@ -293,6 +318,6 @@ internal fun SpokenHint(c: AppContainer, text: String, wait: Long = 500) {
         if (talkBackOn(context)) return@LaunchedEffect
         delay(wait)
         withTimeoutOrNull(3_000) { c.speechOutput.speaking.first { !it } }
-        while (true) { c.say(text); delay(8_000) }
+        while (true) { if (c.speechInput.state.value !is SpeechState.Listening) c.say(text); delay(8_000) }
     }
 }

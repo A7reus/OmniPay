@@ -4,38 +4,31 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jumergeconflict.omnipay.AppContainer
@@ -44,12 +37,16 @@ import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.data.AgentPermission
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.GroupRow
 import com.jumergeconflict.omnipay.ui.components.IconBadge
-import com.jumergeconflict.omnipay.ui.components.OmniCard
+import com.jumergeconflict.omnipay.ui.components.ListGroup
+import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
+import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
+import com.jumergeconflict.omnipay.ui.components.Toggle
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
 import kotlinx.coroutines.launch
@@ -63,7 +60,8 @@ fun AgentLogo(agent: AgentKind) {
     if (id != 0) Image(painterResource(id), null, Modifier.size(48.dp).clip(CircleShape))
     else IconBadge(
         if (agent == AgentKind.GROKBOT) Icons.Rounded.AutoAwesome else Icons.Rounded.Hub,
-        container = MaterialTheme.colorScheme.tertiaryContainer, tint = MaterialTheme.colorScheme.onTertiaryContainer,
+        container = MaterialTheme.colorScheme.tertiaryContainer, size = 48.dp,
+        shape = (if (agent == AgentKind.GROKBOT) MaterialShapes.Clover4Leaf else MaterialShapes.Cookie6Sided).toShape(),
     )
 }
 
@@ -82,12 +80,12 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
             if (connected.isEmpty()) tr("GrokBot বা OpenAI Dots কানেক্ট করতে পারেন।", "You can connect GrokBot or OpenAI Dots.") else tr("কানেক্ট করা আছে: $connected।", "Connected: $connected."),
     )
 
-    OmniScaffold(Screen.AI_AGENT.title(lang), onBack) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 96.dp), Arrangement.spacedBy(16.dp)) {
-            Text(tr("আপনার AI, আপনার এজেন্ট", "Your AI, your agent"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    OmniScaffold(Screen.AI_AGENT.title(lang), onBack, tall = true) { padding ->
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {
+            Text(tr("আপনার AI, আপনার এজেন্ট", "Your AI, your agent"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
             Text(
                 tr("আপনার পছন্দের AI-কে পার্সোনাল ফাইন্যান্স এজেন্ট বানান। আপনার পারমিশন ছাড়া কিছুই শেয়ার হবে না।", "Make your favourite AI your personal finance agent. Nothing is shared without your permission."),
-                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ErrorText(error)
             agents.forEach { a ->
@@ -115,12 +113,12 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
                 )
             },
             confirmButton = {
-                TextButton({
+                PlainButton(tr("পারমিশন দিন", "Allow"), {
                     consent = null
                     scope.launch { c.tools.connectAgent(agent).let { r -> error = r.error?.text(lang); c.say(r.say.orEmpty()) } }
-                }) { Text(tr("পারমিশন দিন", "Allow")) }
+                })
             },
-            dismissButton = { TextButton({ consent = null }) { Text(tr("না", "No")) } },
+            dismissButton = { PlainButton(tr("না", "No"), { consent = null }) },
         )
     }
 }
@@ -128,28 +126,11 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
 @Composable
 private fun AgentCard(a: AgentConnection, onConnect: () -> Unit, onDisconnect: () -> Unit, onPermission: (AgentPermission, Boolean) -> Unit) {
     val lang = LocalLang.current
-    OmniCard(Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            AgentLogo(a.agent)
-            Column(Modifier.weight(1f)) {
-                Text(a.agent.label, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (a.connected) tr("কানেক্টেড", "Connected") else tr("কানেক্ট করা নেই", "Not connected"), style = MaterialTheme.typography.labelMedium,
-                    color = if (a.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (a.connected) {
-            AgentPermission.entries.forEach { p ->
-                val on = p in a.permissions
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(on, role = Role.Switch) { onPermission(p, it) }, verticalAlignment = Alignment.CenterVertically) {
-                    Text(lang.pick(p.bn, p.en), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(on, onCheckedChange = null)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            SecondaryButton(tr("ডিসকানেক্ট করুন", "Disconnect"), onDisconnect)
-        } else PrimaryButton(tr("কানেক্ট করুন", "Connect"), onConnect)
+    val status = if (a.connected) tr("কানেক্টেড", "Connected") else tr("কানেক্ট করা নেই", "Not connected")
+    val head: GroupRow = { shapes -> ListRow(shapes, a.agent.label, supporting = status, leading = { AgentLogo(a.agent) }, trailing = if (a.connected) ({ Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) }) else null) }
+    val permissions = AgentPermission.entries.map<_, GroupRow> { p -> { shapes -> Toggle(shapes, lang.pick(p.bn, p.en), null, p in a.permissions) { onPermission(p, it) } } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListGroup(listOf(head) + if (a.connected) permissions else emptyList())
+        if (a.connected) SecondaryButton(tr("ডিসকানেক্ট করুন", "Disconnect"), onDisconnect) else PrimaryButton(tr("কানেক্ট করুন", "Connect"), onConnect)
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,17 +67,17 @@ fun MyQrScreen(c: AppContainer, onBack: () -> Unit) {
     ScreenSummary(c.ui, tr("আমার QR স্ক্রিন। অন্য কেউ এই কোড স্ক্যান করে আপনাকে টাকা দিতে পারবে।", "My QR. Others can scan this code to pay you."))
     OmniScaffold(Screen.MY_QR.title(lang), onBack) { padding ->
         val a = account ?: return@OmniScaffold
-        Column(Modifier.padding(padding).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-            OmniCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(padding).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+            OmniCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.extraLargeIncreased) {
                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                     val bitmap = remember(a.phone, a.nameBn) { qrBitmap(QrPayload(a.phone, a.nameBn).encode()).asImageBitmap() }
                     // A QR code needs a white background in dark mode too.
                     Image(
                         bitmap, tr("আপনার পেমেন্ট QR কোড", "Your payment QR code"), filterQuality = FilterQuality.None,
-                        modifier = Modifier.size(264.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).padding(8.dp),
+                        modifier = Modifier.size(264.dp).clip(MaterialTheme.shapes.largeIncreased).background(Color.White).padding(8.dp),
                     )
-                    Text(a.name(lang), style = MaterialTheme.typography.headlineSmall)
-                    Text(BanglaFormat.digits(a.phone, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(a.name(lang), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text(BanglaFormat.digits(a.phone, lang), style = MaterialTheme.typography.titleMedium)
                 }
             }
             Text(tr("টাকা নিতে এই কোডটা দেখান", "Show this code to get paid"), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -102,7 +101,7 @@ fun QrPayScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     BackHandler { back() }
     ScreenSummary(c.ui, flowSummary(state, ""))
     OmniScaffold(Screen.QR_PAY.title(lang), back) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) {
             when (state.step) {
                 PayStep.CONFIRM -> ConfirmStep(state, vm) { back() }
                 PayStep.SUCCESS -> SuccessStep(state, onDone)

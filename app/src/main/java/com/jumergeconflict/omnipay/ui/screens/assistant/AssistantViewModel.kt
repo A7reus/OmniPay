@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.assistant
 
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jumergeconflict.omnipay.AppContainer
@@ -65,6 +66,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                     UiEvent.StartListening -> listenAfterReply = true
                     UiEvent.StopListening -> stayQuiet = true
                     UiEvent.TextInput -> _state.update { it.copy(open = true, textMode = true) }
+                    is UiEvent.Speak -> Unit // OmniPayRoot calls onMic, once the mic may be used
                 }
             }
         }

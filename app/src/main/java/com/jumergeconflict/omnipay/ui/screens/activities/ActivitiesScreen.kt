@@ -1,15 +1,5 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import com.jumergeconflict.omnipay.agent.PendingAction
-import com.jumergeconflict.omnipay.ui.components.SecondaryButton
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,25 +8,35 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jumergeconflict.omnipay.AppContainer
+import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.navigation.Screen
@@ -44,14 +44,16 @@ import com.jumergeconflict.omnipay.ui.components.EmptyState
 import com.jumergeconflict.omnipay.ui.components.IconBadge
 import com.jumergeconflict.omnipay.ui.components.LabelValue
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
+import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
+import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.components.TxnRow
 import com.jumergeconflict.omnipay.ui.components.icon
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.BanglaFormat
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivitiesScreen(c: AppContainer) {
     val lang = LocalLang.current
@@ -66,7 +68,7 @@ fun ActivitiesScreen(c: AppContainer) {
             shown?.firstOrNull()?.let { tr("সবশেষ: ${it.nameBn}, ${it.type.bn}, ${BanglaFormat.money(it.amount, lang)}।", "Latest: ${it.type.en}, ${it.nameEn}, ${BanglaFormat.money(it.amount, lang)}.") }.orEmpty(),
     )
 
-    OmniScaffold(Screen.ACTIVITIES.title(lang)) { padding ->
+    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 val options = listOf(
@@ -78,18 +80,18 @@ fun ActivitiesScreen(c: AppContainer) {
             when {
                 shown == null -> Unit
                 shown.isEmpty() -> EmptyState(tr("এখানে কোনো লেনদেন নেই", "No transactions here"))
-                else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                    items(shown, key = { it.id }) { txn -> TxnRow(txn) { selected = txn } }
+                else -> LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    itemsIndexed(shown, key = { _, it -> it.id }) { i, txn -> TxnRow(txn, ListItemDefaults.segmentedShapes(i, shown.size)) { selected = txn } }
                 }
             }
         }
     }
 
     selected?.let { txn ->
-        ModalBottomSheet({ selected = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        ModalBottomSheet({ selected = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                IconBadge(txn.type.icon, size = 64.dp)
-                Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmall)
+                IconBadge(txn.type.icon, size = 80.dp, shape = MaterialShapes.Cookie9Sided.toShape())
+                Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmallEmphasized)
                 Text(lang.pick(txn.type.bn, txn.type.en), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LabelValue(if (txn.type.isCredit) tr("প্রেরক", "From") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
                 LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
@@ -119,8 +121,8 @@ private fun ReportButton(c: AppContainer, txn: Txn) {
         title = { Text(tr("প্রতারণার অভিযোগ", "Report fraud")) },
         text = { Text(question) },
         confirmButton = {
-            TextButton({ asking = false; scope.launch { c.tools.sendReport(report).say.orEmpty().let { result = it; c.say(it) } } }) { Text(tr("হ্যাঁ, অভিযোগ করুন", "Yes, report")) }
+            PlainButton(tr("হ্যাঁ, অভিযোগ করুন", "Yes, report"), { asking = false; scope.launch { c.tools.sendReport(report).say.orEmpty().let { result = it; c.say(it) } } })
         },
-        dismissButton = { TextButton({ asking = false }) { Text(tr("না", "No")) } },
+        dismissButton = { PlainButton(tr("না", "No"), { asking = false }) },
     )
 }

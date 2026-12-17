@@ -1,17 +1,13 @@
 package com.jumergeconflict.omnipay.ui.components
 
-import com.jumergeconflict.omnipay.AppContainer
-import androidx.core.content.ContextCompat
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
-import android.content.pm.PackageManager
-import android.content.Context
 import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,49 +19,96 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.graphics.shapes.Morph
+import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.ui.theme.cardColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 
+/** The floating mic that is on almost every screen. [expanded] adds the words. */
 @Composable
-fun MicButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 80.dp, listening: Boolean = false, level: Float = 0f) {
-    val halo by animateFloatAsState(if (listening) 1.1f + level * 0.35f else 1f, tween(120), label = "halo")
-    val color = MaterialTheme.colorScheme.primary
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(size).scale(halo).background(color.copy(alpha = 0.25f), CircleShape))
-        Surface(onClick = onClick, shape = CircleShape, color = color, contentColor = MaterialTheme.colorScheme.onPrimary, shadowElevation = 4.dp, modifier = Modifier.size(size)) {
+fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = false, listening: Boolean = false) {
+    val label = if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak")
+    MediumExtendedFloatingActionButton(
+        { Text(tr("কথা বলুন", "Speak")) }, { Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, null, Modifier.size(FloatingActionButtonDefaults.MediumIconSize)) },
+        onClick, modifier.semantics { contentDescription = label }, expanded = expanded,
+        containerColor = if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** The assistant's mic. While it listens, the circle turns into a turning cookie that swells with the voice. */
+@Composable
+fun BigMic(onClick: () -> Unit, listening: Boolean, level: Float, modifier: Modifier = Modifier) {
+    val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val progress by animateFloatAsState(if (listening) 1f else 0f, spring, label = "shape")
+    val swell by animateFloatAsState(if (listening) 1.12f + level * 0.3f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swell")
+    val turn = if (listening) rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "turn").value else 0f
+    val color by animateColorAsState(if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "color")
+    val shape = MorphShape(morph, progress.coerceIn(0f, 1f))
+    Box(modifier.size(128.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn; scaleX = swell; scaleY = swell }.clip(shape).background(color.copy(alpha = 0.3f)))
+        Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn }.clip(shape).background(color))
+        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = if (listening) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(96.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic,
                     if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak"),
-                    Modifier.size(size * 0.48f),
+                    Modifier.size(40.dp),
                 )
             }
         }
+    }
+}
+
+/** Part of the way from one of Material's shapes to another. */
+private class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = morph.toPath(progress) // in a 1 × 1 square
+        path.transform(Matrix().apply { scale(size.width, size.height) })
+        return Outline.Generic(path)
     }
 }
 
@@ -85,45 +128,70 @@ fun Waveform(level: Float, modifier: Modifier = Modifier, bars: Int = 28) {
     }
 }
 
-/** User: green, right. Assistant: white, left. */
+/** User: green, right. Assistant: light, left. */
 @Composable
 fun ChatBubble(text: String, fromUser: Boolean, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
+        val round = MaterialTheme.shapes.largeIncreased
+        val tail = MaterialTheme.shapes.extraSmall.topStart
         Surface(
             color = if (fromUser) MaterialTheme.colorScheme.primary else cardColor,
-            contentColor = if (fromUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(24.dp, 24.dp, if (fromUser) 6.dp else 24.dp, if (fromUser) 24.dp else 6.dp),
-            shadowElevation = 1.dp,
+            shape = if (fromUser) round.copy(bottomEnd = tail) else round.copy(bottomStart = tail),
             modifier = Modifier.widthIn(max = maxWidth * 0.85f),
-        ) { Text(text, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
+        ) { Text(text, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
 fun micAllowed(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-/** Returns a function that runs its argument once the mic may be used, after explaining why it is needed. */
+internal fun talkBackOn(context: Context) = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+
+/** Gets permission for the mic, then runs an action. Both ways say why it is needed first. */
+class MicAccess(
+    /** After a tap: explains in a dialog. */
+    val touch: (() -> Unit) -> Unit,
+    /** After the volume key, or by itself: explains out loud, because whoever uses it may not see the screen. A refusal is only questioned when they asked. */
+    val spoken: (asked: Boolean, () -> Unit) -> Unit,
+)
+
 @Composable
-fun rememberMicAccess(c: AppContainer, onDenied: () -> Unit = {}): (() -> Unit) -> Unit {
+fun rememberMicAccess(c: AppContainer, onDenied: () -> Unit = {}): MicAccess {
     val context = LocalContext.current
     var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
     var explain by remember { mutableStateOf(false) }
+    var refused by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) waiting?.invoke() else onDenied()
+        if (granted) waiting?.invoke() else { refused = true; onDenied() }
         waiting = null
     }
     val reason = tr(
         "আপনার কথা শুনে কাজ করার জন্য OmniPay-র মাইক ব্যবহারের পারমিশন লাগবে। শুধু আপনি মাইক চালু করলেই শোনা হবে।",
         "OmniPay needs the microphone to hear your commands. It only listens when you turn the mic on.",
     )
+    val where = tr(
+        "OmniPay-র মাইক ব্যবহারের পারমিশন লাগবে। এখন ফোন অনুমতি চাইবে। স্ক্রিনের ঠিক মাঝখানের একটু নিচে চাপ দিলেই অনুমতি দেওয়া হবে।",
+        "OmniPay needs permission to use the microphone. Your phone will ask now. Tap just below the middle of the screen to allow it.",
+    )
     if (explain) {
         LaunchedEffect(Unit) { c.say(reason) }
         AlertDialog(
             onDismissRequest = { explain = false },
+            icon = { Icon(Icons.Rounded.Mic, null) },
             title = { Text(tr("মাইকের পারমিশন", "Microphone permission")) },
             text = { Text(reason) },
-            confirmButton = { TextButton({ explain = false; permission.launch(Manifest.permission.RECORD_AUDIO) }) { Text(tr("ঠিক আছে", "Continue")) } },
-            dismissButton = { TextButton({ explain = false; onDenied() }) { Text(tr("লিখব", "I'll type")) } },
+            confirmButton = { PlainButton(tr("ঠিক আছে", "Continue"), { explain = false; permission.launch(Manifest.permission.RECORD_AUDIO) }) },
+            dismissButton = { PlainButton(tr("লিখব", "I'll type"), { explain = false; onDenied() }) },
         )
     }
-    return { action -> if (micAllowed(context)) action() else { waiting = action; explain = true } }
+    return MicAccess(
+        touch = { action -> if (micAllowed(context)) action() else { waiting = action; explain = true } },
+        spoken = { asked, action ->
+            if (micAllowed(context)) action()
+            else if (waiting == null && (asked || !refused)) {
+                waiting = action
+                val ask = { permission.launch(Manifest.permission.RECORD_AUDIO) }
+                if (talkBackOn(context)) ask() else c.say(where) { if (waiting != null) ask() }
+            }
+        },
+    )
 }

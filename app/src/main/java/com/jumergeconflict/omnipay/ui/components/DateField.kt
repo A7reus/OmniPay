@@ -10,17 +10,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.DatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -59,7 +59,7 @@ fun DateField(label: String, value: LocalDate?, latest: LocalDate, onPick: (Loca
     val action = tr("ক্যালেন্ডার খুলুন", "Open the calendar")
     Box {
         OutlinedTextField(
-            shown.orEmpty(), {}, Modifier.fillMaxWidth().clearAndSetSemantics { }, readOnly = true, enabled = enabled, singleLine = true, shape = MaterialTheme.shapes.medium,
+            shown.orEmpty(), {}, Modifier.fillMaxWidth().clearAndSetSemantics { }, readOnly = true, enabled = enabled, singleLine = true, shape = OutlinedTextFieldDefaults.roundedShape,
             label = { Text(label) }, leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
         )
         // Covers the field, so a tap anywhere opens the calendar and TalkBack finds one button instead of a text box that can't be typed in.
@@ -67,12 +67,11 @@ fun DateField(label: String, value: LocalDate?, latest: LocalDate, onPick: (Loca
             Modifier.matchParentSize().padding(end = 56.dp).clickable(enabled, onClickLabel = action, role = Role.Button) { open = true }
                 .semantics { contentDescription = label; stateDescription = shown ?: none },
         )
-        IconButton(onMic, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp), enabled = enabled) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) }
+        IconButton(onMic, IconButtonDefaults.shapes(), Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp), enabled = enabled) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) }
     }
     if (open) Calendar(label, value, latest, { open = false }) { open = false; onPick(it) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Calendar(label: String, value: LocalDate?, latest: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
     val lang = LocalLang.current
@@ -88,8 +87,8 @@ private fun Calendar(label: String, value: LocalDate?, latest: LocalDate, onClos
     }
     DatePickerDialog(
         onClose,
-        confirmButton = { TextButton({ state.selectedDateMillis?.let { onPick(it.day()) } }, enabled = state.selectedDateMillis != null) { Text(tr("ঠিক আছে", "OK")) } },
-        dismissButton = { TextButton(onClose) { Text(tr("বাতিল", "Cancel")) } },
+        confirmButton = { PlainButton(tr("ঠিক আছে", "OK"), { state.selectedDateMillis?.let { onPick(it.day()) } }, enabled = state.selectedDateMillis != null) },
+        dismissButton = { PlainButton(tr("বাতিল", "Cancel"), onClose) },
     ) {
         InAppLanguage { // inside, because a dialog starts again with the phone's language
             val picked = state.selectedDateMillis?.let { BanglaFormat.date(it.day(), lang) }

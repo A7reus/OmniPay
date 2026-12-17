@@ -54,6 +54,9 @@ android {
     }
 }
 
+// Parts of Material 3 Expressive still carry this marker, also in stable releases.
+kotlin.compilerOptions.optIn.addAll("androidx.compose.material3.ExperimentalMaterial3ExpressiveApi", "androidx.compose.material3.ExperimentalMaterial3Api")
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -149,11 +149,11 @@ class AndroidSpeechInput(private val context: Context) : SpeechInput {
         )
 
         val NO_MATCH = AppError("NO_MATCH", "বুঝতে পারিনি, আবার বলুন।", "I didn't catch that. Please say it again.")
-        val NO_SPEECH = AppError("NO_SPEECH", "কিছু শুনতে পাইনি। মাইক চেপে আবার বলুন।", "I didn't hear anything. Tap the mic and try again.")
+        val NO_SPEECH = AppError("NO_SPEECH", "কিছু শুনতে পাইনি। ভলিউম বাড়ানোর বোতাম চেপে ধরে আবার বলুন।", "I didn't hear anything. Hold the volume-up button and try again.")
         val NETWORK = AppError("NETWORK", "ইন্টারনেট কানেকশনে সমস্যা। একটু পরে আবার বলুন, অথবা লিখে দিন।", "There's a connection problem. Try again, or type instead.")
         val AUDIO = AppError("AUDIO", "মাইক ব্যবহার করা যাচ্ছে না। অন্য কোনো অ্যাপ মাইক ব্যবহার করছে কি না দেখুন।", "The microphone isn't available. Another app may be using it.")
         val PERMISSION = AppError("PERMISSION", "কথা শুনতে মাইকের পারমিশন লাগবে।", "I need microphone permission to hear you.")
-        val BUSY = AppError("BUSY", "একটু অপেক্ষা করে আবার মাইক চাপুন।", "Please wait a moment, then tap the mic again.")
+        val BUSY = AppError("BUSY", "একটু অপেক্ষা করে আবার বলুন।", "Please wait a moment, then try again.")
         val SERVER = AppError("SERVER", "ভয়েস সার্ভিসে সমস্যা হয়েছে। আবার চেষ্টা করুন।", "The voice service had a problem. Please try again.")
         val NOT_AVAILABLE = AppError(
             "NOT_AVAILABLE",

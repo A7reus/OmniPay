@@ -1,6 +1,5 @@
 package com.jumergeconflict.omnipay.navigation
 
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,11 +31,14 @@ import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.ui.components.LocalCameraPaused
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
+import com.jumergeconflict.omnipay.ui.components.talkBackOn
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantSheet
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantViewModel
 import com.jumergeconflict.omnipay.ui.screens.auth.AuthFlow
 import com.jumergeconflict.omnipay.ui.screens.auth.VerifyScreen
 import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
+import com.jumergeconflict.omnipay.ui.theme.pageColor
+import com.jumergeconflict.omnipay.voice.SpeechState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -46,8 +49,14 @@ fun OmniPayRoot(c: AppContainer) {
     val locked by c.ui.locked.collectAsStateWithLifecycle()
     val request by c.verifier.request.collectAsStateWithLifecycle()
     LaunchedEffect(locked) { if (locked) c.verifier.answer(BiometricResult.Cancelled) }
+    LaunchedEffect(Unit) {
+        c.ui.events.collect {
+            val checking = c.verifier.request.value != null || c.ui.locked.value && c.session.current.loggedIn
+            if (it is UiEvent.Speak && it.asked && checking) c.say(c.settings.current.language.pick(PROVE_FIRST.first, PROVE_FIRST.second))
+        }
+    }
     OmniPayTheme(settings) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Surface(Modifier.fillMaxSize(), color = pageColor) {
             // The assistant's ViewModel outlives the lock screen, so it can clear its session when the app locks.
             val assistant = viewModel { AssistantViewModel(c) }
             val s = session
@@ -90,14 +99,23 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val context = LocalContext.current
     val nav = rememberNavController()
     val state by assistant.state.collectAsStateWithLifecycle()
-    val withMic = rememberMicAccess(c, onDenied = assistant::openWithKeyboard)
-    val onMic = { withMic { assistant.onMic() } }
+    val mic = rememberMicAccess(c, onDenied = assistant::openWithKeyboard)
+    val onMic = { mic.touch { assistant.onMic() } }
+    LaunchedEffect(Unit) {
+        c.ui.events.collect {
+            if (it !is UiEvent.Speak || c.verifier.request.value != null) return@collect
+            // TalkBack is still reading the new screen, and the mic would hear it.
+            if (it.asked || !talkBackOn(context)) mic.spoken(it.asked) { assistant.onMic() }
+        }
+    }
     SpokenScreenChanges(c)
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val move = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
 
     Box {
         // While the assistant covers the screen, hide what's behind it from TalkBack.
         Box(if (state.open) Modifier.clearAndSetSemantics {} else Modifier) { OmniNavGraph(c, nav, onMic) }
-        AnimatedVisibility(state.open, enter = fadeIn() + slideInVertically { it / 6 }, exit = fadeOut() + slideOutVertically { it / 6 }) {
+        AnimatedVisibility(state.open, enter = fadeIn(fade) + slideInVertically(move) { it / 4 }, exit = fadeOut(fade) + slideOutVertically(move) { it / 4 }) {
             AssistantSheet(assistant, onMic)
         }
     }
@@ -112,7 +130,6 @@ private fun SpokenScreenChanges(c: AppContainer) {
     LaunchedEffect(screen, settings.accessibilityMode) {
         if (!settings.accessibilityMode) return@LaunchedEffect
         delay(700)
-        val talkBack = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-        if (!talkBack && !c.speechOutput.speaking.value) c.say(c.ui.screenSummary.value)
+        if (!talkBackOn(context) && c.speechInput.state.value !is SpeechState.Listening && !c.speechOutput.speaking.value) c.say(c.ui.screenSummary.value)
     }
 }

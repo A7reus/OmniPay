@@ -18,6 +18,7 @@ import com.jumergeconflict.omnipay.data.repo.AppSettings
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.kyc.NidCard
 import com.jumergeconflict.omnipay.navigation.OmniPayRoot
+import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Profile
 import com.jumergeconflict.omnipay.security.SensorState
@@ -29,9 +30,11 @@ import com.jumergeconflict.omnipay.ui.components.DateField
 import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.voice.SpeechState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -192,6 +195,26 @@ class AuthViewModelTest {
         vm.onSpoken("new account"); vm.onSpoken("yes"); vm.onSpoken("go back"); assertEquals(AuthStep.CONSENT, step)
         val turn = vm.state.value.turn; vm.onSpoken("আবার বলো"); assertEquals(turn + 1, vm.state.value.turn)
         vm.onSpoken("English please"); until { c.settings.current.language == Lang.EN }
+    }
+
+    @Test fun `someone who can't see the switch turns on accessibility mode by voice`() {
+        vm.onSpoken("ভয়েস গাইড চালু করো"); until { c.settings.current.accessibilityMode && vm.state.value.turn == 1 }
+        assertTrue(vm.state.value.heard.startsWith("ভয়েস গাইড চালু হয়েছে")); assertEquals(AuthStep.WELCOME, step)
+    }
+
+    @Test fun `the NID can be said instead of scanned`() {
+        vm.go(AuthStep.NID); vm.onSpoken("মুখে বলব"); assertEquals(AuthStep.DETAILS, step)
+    }
+
+    @Test fun `in accessibility mode the mic opens after the greeting, otherwise the key is explained`() {
+        val asked = mutableListOf<UiEvent>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { c.ui.events.collect { asked += it } }
+        c.welcomeBack(); speech.finish()
+        assertTrue("ভলিউম বাড়ানোর বোতাম" in speech.spoken.last()); assertEquals(emptyList<UiEvent>(), asked)
+        runBlocking { c.settings.update { it.copy(accessibilityMode = true) } }; until { c.settings.current.accessibilityMode }
+        c.welcomeBack(); speech.finish(); assertEquals(listOf<UiEvent>(UiEvent.Speak(asked = false)), asked)
+        c.welcomeBack(); c.ui.lock(); speech.finish(); assertEquals("not after locking again", 1, asked.size)
+        job.cancel()
     }
 
     @Test fun `the assistant ignores speech while signed out`() {

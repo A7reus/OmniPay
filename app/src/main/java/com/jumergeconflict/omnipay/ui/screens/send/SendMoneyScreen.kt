@@ -1,30 +1,29 @@
 package com.jumergeconflict.omnipay.ui.screens.send
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,6 +34,7 @@ import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
@@ -57,9 +57,9 @@ fun SendMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
         Column(Modifier.padding(padding)) {
             when (state.step) {
                 PayStep.RECIPIENT -> RecipientStep(contacts, state, vm)
-                PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) { AmountStep(state, vm, account?.balance) }
-                PayStep.CONFIRM -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) { ConfirmStep(state, vm) { back() } }
-                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) { SuccessStep(state, onDone) }
+                PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, account?.balance) }
+                PayStep.CONFIRM -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { ConfirmStep(state, vm) { back() } }
+                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, onDone) }
             }
         }
     }
@@ -88,25 +88,16 @@ private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: Paym
     }
     Column {
         OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = CircleShape, singleLine = true,
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true, leadingIcon = { Icon(Icons.Rounded.Search, null) },
             label = { Text(tr("নাম বা মোবাইল নম্বর", "Name or mobile number")) },
         )
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
             ErrorText(state.error?.text(lang))
             if (isNumber && shown.size != 1) PrimaryButton(tr("এই নম্বরে পাঠান", "Send to this number"), { vm.pickNumber(query) }, Modifier.padding(top = 12.dp))
         }
-        LazyColumn(contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp)) {
-            items(shown, key = { it.id }) { contact ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { vm.pick(contact) }.heightIn(min = 68.dp).padding(horizontal = 24.dp, vertical = 8.dp).semantics(mergeDescendants = true) {},
-                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
-                ) {
-                    Avatar(contact.name(lang))
-                    Column {
-                        Text(contact.name(lang), style = MaterialTheme.typography.titleMedium)
-                        Text(BanglaFormat.digits(contact.phone, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+        LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            itemsIndexed(shown, key = { _, it -> it.id }) { i, contact ->
+                ListRow(ListItemDefaults.segmentedShapes(i, shown.size), contact.name(lang), supporting = BanglaFormat.digits(contact.phone, lang), leading = { Avatar(contact.name(lang)) }) { vm.pick(contact) }
             }
         }
     }

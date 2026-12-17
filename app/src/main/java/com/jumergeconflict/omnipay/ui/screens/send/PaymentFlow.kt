@@ -2,28 +2,21 @@ package com.jumergeconflict.omnipay.ui.screens.send
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jumergeconflict.omnipay.AppContainer
@@ -172,8 +165,8 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
 @Composable
 fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Unit) {
     val draft = state.draft ?: return
-    Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
-        Text(tr("সব ঠিক আছে তো?", "Does this look right?"), style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
+        Text(tr("সব ঠিক আছে তো?", "Does this look right?"), style = MaterialTheme.typography.headlineSmallEmphasized)
         ConfirmCard(draft, enabled = !state.busy, loading = state.busy, onConfirm = vm::confirm, onCancel = onBack)
         ErrorText(state.error?.text(LocalLang.current))
         Text(
@@ -186,7 +179,7 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 @Composable
 fun SuccessStep(state: PayFlowState, onDone: () -> Unit) {
     val success = state.success ?: return
-    Column(Modifier.padding(20.dp), Arrangement.spacedBy(20.dp)) {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
         SuccessCard(success.txn, success.newBalance)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
     }
@@ -203,7 +196,7 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?) {
         val shown = state.amount.ifEmpty { "0" }.let { a ->
             BanglaFormat.digits(BanglaFormat.group(a.substringBefore(".").toLong()) + (if ("." in a) "." + a.substringAfter(".") else ""), lang)
         }
-        Text("৳$shown", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
+        Text("৳$shown", maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayMediumEmphasized.fontSize), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), color = MaterialTheme.colorScheme.primary)
         balance?.let { Text(tr("ব্যালান্স ${BanglaFormat.money(it, lang)}", "Balance ${BanglaFormat.money(it, lang)}"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)

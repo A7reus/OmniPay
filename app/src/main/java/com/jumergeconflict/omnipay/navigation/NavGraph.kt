@@ -1,10 +1,14 @@
 package com.jumergeconflict.omnipay.navigation
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -14,22 +18,22 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.jumergeconflict.omnipay.AppContainer
-import com.jumergeconflict.omnipay.ui.components.MicButton
+import com.jumergeconflict.omnipay.ui.components.MicFab
 import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
 import com.jumergeconflict.omnipay.ui.screens.agents.AiAgentScreen
 import com.jumergeconflict.omnipay.ui.screens.auth.FaceStep
@@ -44,6 +48,7 @@ import com.jumergeconflict.omnipay.ui.screens.send.SendMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SettingsScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SupportScreen
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import com.jumergeconflict.omnipay.ui.theme.pageColor
 import kotlinx.coroutines.launch
 
 private val Screen.tabIcon
@@ -54,6 +59,9 @@ private val Screen.tabIcon
         Screen.CREDIT -> Icons.Rounded.CreditScore
         else -> Icons.Rounded.Settings
     }
+
+private val AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs
+    get() = listOf(initialState, targetState).all { Screen.fromKey(it.destination.route)?.isTab == true }
 
 private fun NavHostController.open(screen: Screen) = navigate(screen.key) {
     launchSingleTop = true
@@ -78,32 +86,38 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
         }
     }
 
+    val motion = MaterialTheme.motionScheme
+    val fade = motion.defaultEffectsSpec<Float>()
+    val quick = motion.fastEffectsSpec<Float>()
+    fun <T> move() = motion.defaultSpatialSpec<T>()
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+        containerColor = pageColor,
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (current.isTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            if (current.isTab) ShortNavigationBar {
                 Screen.entries.filter { it.isTab }.forEach { tab ->
-                    NavigationBarItem(
+                    ShortNavigationBarItem(
                         selected = tab == current,
                         onClick = { open(tab) },
                         icon = { Icon(tab.tabIcon, contentDescription = null) },
-                        label = { Text(tab.title(LocalLang.current), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(tab.title(LocalLang.current), maxLines = 1) },
                     )
                 }
             }
         },
-        // Home has its own big voice card; every other screen gets the floating mic.
-        floatingActionButton = { if (current != Screen.HOME && current != Screen.FACE_SETUP) MicButton(onMic, size = 64.dp) },
+        // The same button in the same corner everywhere. On Home it also says what it does.
+        floatingActionButton = { if (current != Screen.FACE_SETUP) MicFab(onMic, if (current.isTab) Modifier else Modifier.navigationBarsPadding(), expanded = current == Screen.HOME) },
     ) { padding ->
         NavHost(
             nav, startDestination = Screen.HOME.key, modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 } },
-            exitTransition = { fadeOut(tween(120)) },
-            popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { fadeOut(tween(120)) },
+            // Tabs fade through. Going deeper moves forward, going back moves back.
+            enterTransition = { if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { it / 4 } },
+            exitTransition = { if (betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { -it / 4 } },
+            popEnterTransition = { if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { -it / 4 } },
+            popExitTransition = { if (betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { it / 4 } },
         ) {
-            composable(Screen.HOME.key) { HomeScreen(c, open, onMic) }
+            composable(Screen.HOME.key) { HomeScreen(c, open) }
             composable(Screen.ACTIVITIES.key) { ActivitiesScreen(c) }
             composable(Screen.SCAN_QR.key) { ScanQrScreen(c) { open(Screen.QR_PAY) } }
             composable(Screen.SETTINGS.key) { SettingsScreen(c, open) }

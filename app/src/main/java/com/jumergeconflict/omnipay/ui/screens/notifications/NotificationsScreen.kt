@@ -3,17 +3,20 @@ package com.jumergeconflict.omnipay.ui.screens.notifications
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +30,6 @@ import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.ui.components.EmptyState
 import com.jumergeconflict.omnipay.ui.components.IconBadge
-import com.jumergeconflict.omnipay.ui.components.OmniCard
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
@@ -46,31 +48,27 @@ fun NotificationsScreen(c: AppContainer, onBack: () -> Unit) {
         c.ui,
         tr("নোটিফিকেশন স্ক্রিন, ${BanglaFormat.toBangla("$unread")}টা নতুন। ", "Notifications, $unread new. ") + notices?.firstOrNull()?.let { lang.pick(it.bodyBn, it.bodyEn) }.orEmpty(),
     )
-    OmniScaffold(Screen.NOTIFICATIONS.title(lang), onBack, actions = {
-        if (unread > 0) IconButton({ scope.launch { c.notices.markRead() } }) { Icon(Icons.Rounded.DoneAll, tr("সব পড়া হয়েছে", "Mark all as read")) }
+    val count = if (unread > 0) tr("${BanglaFormat.toBangla("$unread")}টা নতুন", "$unread new") else tr("সব পড়া হয়েছে", "All read")
+    OmniScaffold(Screen.NOTIFICATIONS.title(lang), onBack, tall = true, subtitle = count, actions = {
+        if (unread > 0) IconButton({ scope.launch { c.notices.markRead() } }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.DoneAll, tr("সব পড়া হয়েছে", "Mark all as read")) }
     }) { padding ->
         val list = notices ?: return@OmniScaffold
         if (list.isEmpty()) EmptyState(tr("কোনো নোটিফিকেশন নেই", "No notifications"))
-        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list, key = { it.id }) { n ->
+        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            itemsIndexed(list, key = { _, it -> it.id }) { i, n ->
                 val state = if (n.read) tr("পড়া হয়েছে", "Read") else tr("নতুন", "New")
-                OmniCard(
-                    Modifier.fillMaxWidth().semantics { stateDescription = state }, padding = PaddingValues(16.dp),
-                    color = if (n.read) MaterialTheme.colorScheme.surfaceContainerLow else cardColor,
-                    onClick = { scope.launch { c.notices.markRead(listOf(n.id)) } },
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        IconBadge(
-                            Icons.Rounded.Notifications, size = 40.dp,
-                            container = if (n.read) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer,
-                        )
+                SegmentedListItem(
+                    { scope.launch { c.notices.markRead(listOf(n.id)) } }, ListItemDefaults.segmentedShapes(i, list.size), Modifier.semantics { stateDescription = state },
+                    colors = ListItemDefaults.segmentedColors(containerColor = cardColor),
+                    leadingContent = { IconBadge(Icons.Rounded.Notifications, container = if (n.read) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer) },
+                    trailingContent = if (n.read) null else ({ Badge(containerColor = MaterialTheme.colorScheme.primary) }),
+                    supportingContent = {
                         Column {
-                            Text(lang.pick(n.titleBn, n.titleEn), style = MaterialTheme.typography.titleSmall)
-                            Text(lang.pick(n.bodyBn, n.bodyEn), style = MaterialTheme.typography.bodyMedium)
-                            Text(BanglaFormat.dateTime(n.timestamp, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(lang.pick(n.bodyBn, n.bodyEn))
+                            Text(BanglaFormat.dateTime(n.timestamp, lang), style = MaterialTheme.typography.bodySmall)
                         }
-                    }
-                }
+                    },
+                ) { Text(lang.pick(n.titleBn, n.titleEn), style = if (n.read) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleSmallEmphasized) }
             }
         }
     }

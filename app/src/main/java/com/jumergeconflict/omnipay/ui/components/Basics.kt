@@ -2,128 +2,178 @@ package com.jumergeconflict.omnipay.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jumergeconflict.omnipay.R
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.ui.theme.cardColor
+import com.jumergeconflict.omnipay.ui.theme.pageColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 
-/** The robot mascot. Decorative by default, so TalkBack skips it. */
+/** The robot mascot. Decorative, so TalkBack skips it. */
 @Composable
 fun Mascot(size: Dp, modifier: Modifier = Modifier) {
-    Image(painterResource(R.drawable.omnipay_mascot), contentDescription = null, modifier = modifier.size(size).clip(RoundedCornerShape(size / 4)))
+    Image(painterResource(R.drawable.omnipay_mascot), contentDescription = null, modifier = modifier.size(size).clip(MaterialShapes.Cookie9Sided.toShape()))
 }
 
-/** The standard card: lightest surface, big corners, soft shadow. */
+/** A filled card. Tone separates it from the page, so it has no shadow. */
 @Composable
 fun OmniCard(
     modifier: Modifier = Modifier,
     color: Color = cardColor,
+    contentColor: Color = contentColorFor(color),
+    shape: Shape = MaterialTheme.shapes.extraLarge,
     padding: PaddingValues = PaddingValues(20.dp),
-    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = CardDefaults.cardColors(containerColor = color)
-    val elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    val shape = MaterialTheme.shapes.large
-    if (onClick == null) Card(modifier, shape, colors, elevation) { Column(Modifier.padding(padding), content = content) }
-    else Card(onClick, modifier, shape = shape, colors = colors, elevation = elevation) { Column(Modifier.padding(padding), content = content) }
-}
+) = Card(modifier, shape, CardDefaults.cardColors(color, contentColor)) { Column(Modifier.padding(padding), content = content) }
 
+/** [shape] is one of Material's decorative shapes where a screen wants some character. */
 @Composable
-fun IconBadge(icon: ImageVector, modifier: Modifier = Modifier, container: Color = MaterialTheme.colorScheme.primaryContainer, tint: Color = MaterialTheme.colorScheme.onPrimaryContainer, size: Dp = 48.dp) {
-    Box(modifier.size(size).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+fun IconBadge(
+    icon: ImageVector, modifier: Modifier = Modifier, container: Color = MaterialTheme.colorScheme.secondaryContainer, tint: Color = contentColorFor(container),
+    size: Dp = 40.dp, shape: Shape = CircleShape,
+) {
+    Box(modifier.size(size).clip(shape).background(container), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.5f))
     }
 }
 
-/** First letter of a name in a circle. */
+/** First letter of a name. */
 @Composable
-fun Avatar(name: String, size: Dp = 48.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+fun Avatar(name: String, size: Dp = 40.dp, shape: Shape = CircleShape, container: Color = MaterialTheme.colorScheme.tertiaryContainer) {
+    Box(Modifier.size(size).clip(shape).background(container), contentAlignment = Alignment.Center) {
         // Keep a Bangla vowel sign attached to its consonant.
         val initial = name.take(if (name.length > 1 && name[1] in 'া'..'ৌ') 2 else 1)
-        Text(initial, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(initial, style = MaterialTheme.typography.titleMediumEmphasized, color = contentColorFor(container))
     }
 }
 
+private val HEIGHT = ButtonDefaults.MediumContainerHeight
+
+/** The one main action of a screen: a medium button that squares off while pressed. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled && !loading, shape = CircleShape) {
-        if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp) else Text(text, textAlign = TextAlign.Center)
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false, icon: ImageVector? = null, touch: MutableInteractionSource? = null) =
+    Button(
+        onClick, ButtonDefaults.shapesFor(HEIGHT), modifier.fillMaxWidth().heightIn(min = HEIGHT), enabled && !loading,
+        contentPadding = ButtonDefaults.contentPaddingFor(HEIGHT, hasStartIcon = icon != null), interactionSource = touch,
+    ) { ButtonContent(text, icon, loading) }
+
+@Composable
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, touch: MutableInteractionSource? = null) =
+    FilledTonalButton(
+        onClick, ButtonDefaults.shapesFor(HEIGHT), modifier.fillMaxWidth().heightIn(min = HEIGHT), enabled,
+        contentPadding = ButtonDefaults.contentPaddingFor(HEIGHT, hasStartIcon = icon != null), interactionSource = touch,
+    ) { ButtonContent(text, icon, false) }
+
+@Composable
+fun PlainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    TextButton(onClick, ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled) { Text(text, textAlign = TextAlign.Center) }
+
+@Composable
+private fun ButtonContent(text: String, icon: ImageVector?, loading: Boolean) {
+    if (loading) return LoadingIndicator(Modifier.size(32.dp), LocalContentColor.current)
+    if (icon != null) { Icon(icon, null, Modifier.size(ButtonDefaults.iconSizeFor(HEIGHT))); Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(HEIGHT))) }
+    Text(text, style = ButtonDefaults.textStyleFor(HEIGHT), textAlign = TextAlign.Center)
+}
+
+/** Yes and no side by side. The pressed one grows and its neighbour makes room. */
+@Composable
+fun YesNo(yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
+    val yesTouch = remember { MutableInteractionSource() }
+    val noTouch = remember { MutableInteractionSource() }
+    ButtonGroup({ }, modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        customItem({ SecondaryButton(no, onNo, Modifier.weight(1f).animateWidth(noTouch), enabled && !loading, touch = noTouch) }) { }
+        customItem({ PrimaryButton(yes, onYes, Modifier.weight(1f).animateWidth(yesTouch), enabled, loading, touch = yesTouch) }) { }
     }
 }
 
-@Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    FilledTonalButton(onClick, modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = CircleShape) { Text(text, textAlign = TextAlign.Center) }
-}
-
+/** Never colour alone: the icon says it's a problem too. */
 @Composable
 fun ErrorText(text: String?) {
-    if (text != null) Text(
-        text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Assertive },
-    )
+    if (text != null) Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive }, MaterialTheme.shapes.large, MaterialTheme.colorScheme.errorContainer) {
+        Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Error, null)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
-/** A screen with a title bar. [onBack] is null on tabs. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * A screen with an app bar. [onBack] is null on tabs. [tall] gives the larger title that shrinks on scroll, for screens that are a list;
+ * screens for doing one thing keep the small bar, so the keys and buttons get the room. Without a [title] there is no bar.
+ */
 @Composable
-fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = false, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+    val scroll = if (tall) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
+    val colors = TopAppBarDefaults.topAppBarColors(containerColor = pageColor, scrolledContainerColor = pageColor)
+    val heading: @Composable () -> Unit = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val back: @Composable () -> Unit = { if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back")) } }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = pageColor,
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) },
-                navigationIcon = {
-                    if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back")) }
-                },
-                actions = { actions() },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
+            if (title.isEmpty()) Unit
+            else if (tall) MediumFlexibleTopAppBar(heading, subtitle = subtitle?.let { { Text(it) } }, navigationIcon = back, actions = actions, colors = colors, scrollBehavior = scroll)
+            else TopAppBar(heading, navigationIcon = back, actions = actions, colors = colors, scrollBehavior = scroll)
         },
         content = content,
     )
@@ -132,7 +182,7 @@ fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, actions: @Composab
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Mascot(112.dp)
+        Mascot(128.dp)
         Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

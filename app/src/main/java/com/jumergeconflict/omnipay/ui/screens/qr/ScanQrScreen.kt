@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import com.jumergeconflict.omnipay.ui.components.ScanFrame
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import com.jumergeconflict.omnipay.ui.theme.cardColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.QrPayload
 import kotlinx.coroutines.delay
@@ -92,17 +95,17 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
             if (granted) {
                 CameraPreview { frame -> scanner.process(frame.image).addOnSuccessListener { codes -> codes.firstOrNull()?.rawValue?.let(onCode) } }
                 ScanFrame()
-                Surface(Modifier.align(Alignment.TopCenter).padding(20.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Surface(Modifier.align(Alignment.TopCenter).padding(20.dp), shape = MaterialTheme.shapes.largeIncreased, color = cardColor) {
                     Text(
                         error ?: tr("OmniPay QR কোডটা ফ্রেমের ভেতরে ধরুন", "Hold an OmniPay QR code inside the frame"),
                         Modifier.padding(horizontal = 20.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center,
                     )
                 }
-                SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 20.dp, end = 108.dp))
+                SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 28.dp, end = 112.dp), icon = Icons.Rounded.PhotoLibrary)
             } else {
                 Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                    Mascot(112.dp)
+                    Mascot(144.dp)
                     Text(
                         error ?: tr("QR কোড স্ক্যান করতে ক্যামেরার পারমিশন লাগবে। কোনো ছবি সেভ করা হয় না।", "Scanning a QR code needs the camera. No pictures are saved."),
                         textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
@@ -110,7 +113,7 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
                     if (denied) PrimaryButton(tr("অ্যাপ সেটিংস খুলুন", "Open app settings"), {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                     }) else PrimaryButton(tr("ক্যামেরা চালু করুন", "Turn on the camera"), { permission.launch(Manifest.permission.CAMERA) })
-                    SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick)
+                    SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick, icon = Icons.Rounded.PhotoLibrary)
                 }
             }
         }

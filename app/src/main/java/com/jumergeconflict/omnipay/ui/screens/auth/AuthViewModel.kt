@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jumergeconflict.omnipay.AppContainer
@@ -20,12 +21,12 @@ import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
 import com.jumergeconflict.omnipay.voice.SpeechState
+import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 enum class AuthStep(val bn: String, val en: String) {
     WELCOME("OmniPay", "OmniPay"),
@@ -299,7 +300,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         face = null
         c.ui.tryFace.value = true // for payments
         _state.value = AuthState() // don't keep the NID number or the PIN in memory
-        c.say(lang.pick("স্বাগতম, $name। মাইক চেপে বলুন, কী করতে চান।", "Welcome, $name. Tap the mic and tell me what you need."))
+        c.greet("স্বাগতম, $name।", "Welcome, $name.")
     }
 
     private fun whileBusy(block: suspend () -> Unit) {
@@ -320,6 +321,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         when {
             step == AuthStep.PIN || state.value.verifying -> Unit // a PIN is never taken from speech
             field != null -> fill(field, text)
+            said("ভয়েস গাইড", "ভয়েজ গাইড", "অ্যাক্সেসিবিলিটি", "দেখতে পাই না", "দেখতে পারি না", "অন্ধ", "voice guid", "accessibility", "can't see", "cannot see", "blind") -> guideByVoice()
+            said("লিখব", "মুখে বলব", "type", "say it") && step == AuthStep.NID -> typeNid()
             said("ইংরেজি", "ইংলিশ", "english") -> language(Lang.EN)
             said("বাংলা", "bangla", "bengali") -> language(Lang.BN)
             said("পেছনে", "পিছনে", "ফিরে যা", "go back") -> back(c.session.current.registered)
@@ -358,6 +361,14 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val shown = if (field == AuthField.NID) lang.pick("NID-র শেষ চার সংখ্যা ${BanglaFormat.toBangla(value.takeLast(4)).toList().joinToString(" ")}", "NID ending in ${value.takeLast(4).toList().joinToString(" ")}")
             else if (field == AuthField.BIRTH) BanglaFormat.date(checkNotNull(NidParser.parseDate(value)), lang) else BanglaFormat.digits(value, lang)
         _state.update { it.copy(heard = lang.pick("পেয়েছি: $shown। ", "I heard: $shown. "), turn = it.turn + 1) }
+    }
+
+    /** Accessibility mode, for someone who can't see the switch for it. */
+    private fun guideByVoice() {
+        viewModelScope.launch {
+            c.settings.update { it.copy(accessibilityMode = true) }
+            _state.update { it.copy(heard = lang.pick("ভয়েস গাইড চালু হয়েছে। এখন থেকে প্রতিবার আমার কথা শেষ হলে মাইক নিজে থেকেই চালু হবে। ", "Voice guide is on. From now on the mic opens by itself whenever I finish talking. "), error = null, turn = it.turn + 1) }
+        }
     }
 
     private fun language(l: Lang) { viewModelScope.launch { c.settings.update { it.copy(language = l, voiceLanguage = l) } } }

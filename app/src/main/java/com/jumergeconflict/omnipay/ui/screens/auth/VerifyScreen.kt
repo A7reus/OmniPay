@@ -7,8 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -16,13 +14,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,9 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +55,13 @@ import com.jumergeconflict.omnipay.ui.components.CameraPreview
 import com.jumergeconflict.omnipay.ui.components.ErrorText
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.PinPad
+import com.jumergeconflict.omnipay.ui.components.PlainButton
+import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.components.TopAndBottom
+import com.jumergeconflict.omnipay.ui.components.talkBackOn
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
+import com.jumergeconflict.omnipay.ui.theme.pageColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -171,38 +171,34 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { left = true }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { if (left && m.way == VerifyModel.Way.PIN && m.offerFace && !m.fingerFirst && !m.busy) m.tryFace(); left = false } // coming back to the app looks for the owner again
 
-    Surface(Modifier.fillMaxSize().semantics { paneTitle = heading }, color = MaterialTheme.colorScheme.surface) {
+    Surface(Modifier.fillMaxSize().semantics { paneTitle = heading }, color = pageColor) {
         TopAndBottom(Modifier.systemBarsPadding(), top = {
             if (title == null) Text("OmniPay", style = WordmarkStyle, color = MaterialTheme.colorScheme.primary)
             else {
-                Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
                 if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
             }
             when (m.way) {
                 VerifyModel.Way.FACE -> LookForOwner(c, m)
                 VerifyModel.Way.PIN -> {
-                    Mascot(80.dp)
+                    Mascot(96.dp)
                     val ask = tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
                     val why = m.error?.text(LocalLang.current)
                     LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }).joinToString(" ")) } }
                     ErrorText(why)
-                    Text(ask, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    if (m.busy) CircularProgressIndicator()
+                    Text(ask, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
+                    if (m.busy) LoadingIndicator()
                 }
             }
         }) {
             if (m.way == VerifyModel.Way.PIN) PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
-            if (m.way == VerifyModel.Way.PIN && m.offerFace) Way(Icons.Rounded.Face, tr("মুখ দেখান", "Use your face"), !m.busy) { m.tryFace() }
-            if (m.canFinger) Way(Icons.Rounded.Fingerprint, tr("ফিঙ্গারপ্রিন্ট দিন", "Use your fingerprint"), !m.busy) { finger() }
-            if (m.way == VerifyModel.Way.FACE) Way(Icons.Rounded.Pin, usePin, true) { m.usePin() }
-            if (onCancel != null) TextButton(onCancel) { Text(tr("বাতিল", "Cancel")) }
+            if (m.way == VerifyModel.Way.PIN && m.offerFace) SecondaryButton(tr("মুখ দেখান", "Use your face"), { m.tryFace() }, enabled = !m.busy, icon = Icons.Rounded.Face)
+            if (m.canFinger) SecondaryButton(tr("ফিঙ্গারপ্রিন্ট দিন", "Use your fingerprint"), { finger() }, enabled = !m.busy, icon = Icons.Rounded.Fingerprint)
+            if (m.way == VerifyModel.Way.FACE) SecondaryButton(usePin, { m.usePin() }, icon = Icons.Rounded.Pin)
+            if (onCancel != null) PlainButton(tr("বাতিল", "Cancel"), onCancel)
         }
     }
 }
-
-@Composable
-private fun Way(icon: ImageVector, text: String, enabled: Boolean, onClick: () -> Unit) =
-    FilledTonalButton(onClick, Modifier.fillMaxWidth(), enabled = enabled, shape = CircleShape) { Icon(icon, null, Modifier.padding(end = 12.dp, top = 8.dp, bottom = 8.dp)); Text(text) }
 
 /** The camera part. Asks for the camera if it isn't allowed, for example after "Only this time". */
 @Composable
@@ -211,7 +207,7 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
     var allowed by remember { mutableStateOf(cameraAllowed(context)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) allowed = true else m.usePin(VerifyModel.NO_CAMERA) }
     LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
-    if (!allowed) return Mascot(160.dp)
+    if (!allowed) return Mascot(200.dp)
 
     val scope = rememberCoroutineScope()
     val reader = rememberFaceReader()
@@ -235,8 +231,9 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
         giveUp("no answer in time, last step $step", if (step == LiveFace.Step.NEEDS_MOVEMENT) VerifyModel.STILL else VerifyModel.NOBODY)
     }
 
-    Box(Modifier.size(240.dp).clip(CircleShape), Alignment.Center) {
-        CameraPreview(front = true, round = true, onUnavailable = { giveUp("no camera", VerifyModel.NO_CAMERA) }) { frame ->
+    Box(contentAlignment = Alignment.Center) {
+        CircularWavyProgressIndicator(Modifier.size(288.dp).clearAndSetSemantics { })
+        Box(Modifier.size(248.dp).clip(CircleShape)) { CameraPreview(front = true, round = true, onUnavailable = { giveUp("no camera", VerifyModel.NO_CAMERA) }) { frame ->
             if (frame.brightness < 60) dark = true
             reader.read(frame).addOnSuccessListener { s ->
                 running = true
@@ -251,7 +248,7 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
                     scope.launch { m.face(frames) }
                 }
             }
-        }
+        } }
     }
     val lang = LocalLang.current
     val now = when {
@@ -267,7 +264,7 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
     hint?.let { SpokenHint(c, it) }
     Text(
         hint ?: tr("আপনাকে চিনছি…", "Recognising you…"), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center,
     )
 }
 

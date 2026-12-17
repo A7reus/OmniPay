@@ -45,7 +45,7 @@ On an **emulator**, use the keyboard button in the assistant, open the demo acco
 
 ## Sign up and log in
 
-Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud, and the accessibility switch is on the first screen.
+Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud.
 
 **Sign up:** consent → mobile number → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
 **Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number.
@@ -54,10 +54,23 @@ Works by touch, keyboard or voice, in Bangla or English. Every step is read alou
 - The face scan gives directions such as "move the phone up a little", and any gesture can be swapped.
 - The PIN is only typed on OmniPay's own keypad. The assistant never asks for it, and it is never taken from speech.
 - Of the NID, only the last 4 digits are kept. The server keeps the face as encrypted numbers and the PIN as a protected hash. No pictures are sent.
-- The account lives on this phone. On a new phone, sign up again.
+- The account is on the server, so it opens on any phone. The balance and transactions are sample data on each phone.
 - A spoken NID number goes through the phone's speech service, which may be online. Typing or scanning keeps it on the phone.
 
-Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. How it works, how accurate the face check is, and its weak points: [`docs/identity.md`](docs/identity.md).
+Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators.
+
+How signing in works, how accurate the face check is, and its weak points: [`docs/identity.md`](docs/identity.md).
+
+## Using it without looking at the screen
+
+Nobody has to find a button, or read a message, before the voice works.
+
+- **Hold volume-up** anywhere in the app, also during sign-up, to turn on the mic. A short press still changes the volume.
+- **On first launch** OmniPay greets the user, explains that button, and turns on the mic by itself. Saying "ভয়েস গাইড" or "voice guide" turns on accessibility mode. It turns on by itself for people who use TalkBack.
+- **In accessibility mode** the mic also opens after each greeting and each answer. Open the app, be recognised, and talk: no touch at all.
+- Hands-free from outside the app: "Hey Google, open OmniPay".
+
+Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap.
 
 ## Try these voice commands
 
@@ -69,7 +82,7 @@ Open the demo account (above) so the numbers match. Reset first: Settings → **
 | 2 | "আমার লাস্ট ট্রানজেকশনগুলো দেখাও" | A list card, with the latest ones read aloud |
 | 3 | "রহিমকে ৫০০ টাকা পাঠাও" → "রহিম উদ্দিন" → "হ্যাঁ" | Asks which রহিম, reads the draft back, checks it's you, then shows a success card. Balance ৳১১,৯৫০.৭৫ |
 | 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, checks it's you, success. Balance ৳১১,৮৫০.৭৫ |
-| 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or tap the mic and say "হ্যাঁ" |
+| 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or turn on the mic and say "হ্যাঁ" |
 | 6 | "GrokBot কানেক্ট করো" → "হ্যাঁ" | Consent card, checks it's you, then connected (mocked) |
 | 7 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
@@ -134,6 +147,7 @@ Read-backs and success messages are built from the draft, not from model text. T
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
 | `/backend` | Server: Gemini access and fraud checks. FastAPI, Postgres, scikit-learn |
 
+- **Design:** Material 3 Expressive. The choices and the shared components are in [`docs/design.md`](docs/design.md).
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`.
 - **Copy:** strings sit next to their use as `tr("বাংলা", "English")`, so the language switches instantly and speech shares the same text.
 - **Adding a tool:** declare it in `ToolDeclarations` and add a handler in `ToolExecutor`. A test fails if the two don't match.
@@ -156,13 +170,13 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - The team's Gemini key is on Google's free plan: 15 requests a minute for all users together, and one command takes one to three. Over that, the larger models are tried, then the app falls back to simple commands. Google may also use free-plan requests to improve its products. **Next:** turn on billing before more than a few people use it at once.
 - The free server sleeps when unused and takes about half a minute to start. The app wakes it on opening; until then the assistant only knows simple commands.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
-- No wake word. The user taps the mic to start.
+- No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. Holding volume-up does the same job.
 - Agent links (GrokBot, OpenAI Dots) are mocked. **Next:** real integrations with scoped tokens.
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
 - The app locks at launch and on log-out, but not yet after time in the background.
 - Balances still live on the phone, so the app enforces the fraud result. A real ledger must enforce it on the server.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
-- Accounts live on one phone, and each starts with the same sample balance and history. The hotline number is fake.
+- Every account starts with the same sample balance and history. The hotline number is fake.
 
 ## License
 

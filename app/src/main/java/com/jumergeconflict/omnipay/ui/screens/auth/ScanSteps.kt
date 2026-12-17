@@ -55,6 +55,7 @@ import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.ScanFrame
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import com.jumergeconflict.omnipay.ui.theme.cardColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import kotlinx.coroutines.delay
@@ -78,6 +79,9 @@ fun NidStep(c: AppContainer, vm: AuthViewModel) {
     var last by remember { mutableStateOf<NidCard?>(null) }
     var waited by remember { mutableIntStateOf(0) }
     var unreadable by remember { mutableIntStateOf(0) }
+    var long by remember { mutableStateOf(false) } // holding a card up is hard without seeing it, so offer the other way
+    LaunchedEffect(Unit) { delay(20_000); long = true }
+    val orSay = tr("কার্ড ধরতে অসুবিধা হলে, ভলিউম বাড়ানোর বোতাম চেপে ধরে বলুন “মুখে বলব”।", "If holding the card is hard, hold the volume-up button and say “say it instead”.")
 
     fun accept(card: NidCard) {
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -104,7 +108,7 @@ fun NidStep(c: AppContainer, vm: AuthViewModel) {
     }
 
     CameraStep(
-        c, AuthStep.NID.title(lang), AuthStep.NID, { vm.back(c.session.current.registered) }, hint,
+        c, AuthStep.NID.title(lang), AuthStep.NID, { vm.back(c.session.current.registered) }, if (long && hint == find) "$hint $orSay" else hint,
         why = tr("NID কার্ড পড়তে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন। কোনো ছবি সেভ করা হয় না।", "Reading your NID card needs the camera. Choose “While using the app”. No picture is saved."),
         actions = {
             SecondaryButton(tr("স্ক্যান না করে লিখব বা বলব", "Type or say it instead"), vm::typeNid)
@@ -168,18 +172,18 @@ private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: 
             if (granted && !missing) {
                 SpokenHint(c, hint)
                 camera { missing = true }
-                Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.extraLarge, color = cardColor) {
                     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
                         if (step != null) StepProgress(step)
-                        Text(hint, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text(hint, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
                     }
                 }
-                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp), Arrangement.spacedBy(12.dp)) { actions() }
+                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(12.dp)) { actions() }
             } else {
                 val text = if (missing) noCamera else why
                 SpokenHint(c, text)
                 Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                    Mascot(112.dp)
+                    Mascot(160.dp)
                     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                     if (!missing) {
                         if (denied) PrimaryButton(tr("অ্যাপ সেটিংস খুলুন", "Open app settings"), { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) })

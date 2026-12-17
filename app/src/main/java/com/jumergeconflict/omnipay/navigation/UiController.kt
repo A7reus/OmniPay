@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.navigation
 
+import androidx.compose.runtime.getValue
+import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -10,7 +12,12 @@ sealed interface UiEvent {
     data object StartListening : UiEvent
     data object StopListening : UiEvent
     data object TextInput : UiEvent
+    /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
+    data class Speak(val asked: Boolean) : UiEvent
 }
+
+/** Bangla and English. Said when someone tries to talk while OmniPay is checking who they are. */
+val PROVE_FIRST = "আগে দেখি, আপনিই কি না। মুখ দেখান, বা কিপ্যাডে PIN দিন। PIN মুখে বলবেন না।" to "First I need to see that it's you. Show your face, or enter your PIN on the keypad. Don't say your PIN out loud."
 
 /** The bridge between tools/ViewModels and the Compose UI. Holds no Android types, so tests can use it directly. */
 class UiController {

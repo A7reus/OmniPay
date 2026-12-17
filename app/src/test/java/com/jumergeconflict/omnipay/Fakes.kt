@@ -100,8 +100,11 @@ class FakeSpeechInput : SpeechInput {
 class FakeSpeechOutput : SpeechOutput {
     val spoken = mutableListOf<String>()
     override val speaking = MutableStateFlow(false)
-    override fun speak(text: String, rate: Float, onDone: () -> Unit) { spoken += text }
-    override fun stop() = Unit
+    private var done: (() -> Unit)? = null
+    /** The voice has finished the last sentence. */
+    fun finish() { done?.invoke(); done = null }
+    override fun speak(text: String, rate: Float, onDone: () -> Unit) { spoken += text; done = onDone }
+    override fun stop() { done = null }
 }
 
 /** Replays scripted replies. Throws as if offline when the script runs out. */

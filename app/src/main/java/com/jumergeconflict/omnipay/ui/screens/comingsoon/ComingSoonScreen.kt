@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -34,8 +35,8 @@ fun ComingSoonScreen(c: AppContainer, screen: Screen, onBack: (() -> Unit)?) {
     ScreenSummary(c.ui, "${screen.title(lang)}। $soon। $about")
     OmniScaffold(screen.title(lang), onBack) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Mascot(168.dp)
-            Text(soon, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+            Mascot(200.dp)
+            Text(soon, style = MaterialTheme.typography.headlineMediumEmphasized, color = MaterialTheme.colorScheme.primary)
             Text(about, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
