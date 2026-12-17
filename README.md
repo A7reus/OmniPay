@@ -2,11 +2,13 @@
 
 **কথা বলেই ব্যাংকিং, AI এজেন্টের সাথে.** An AI-powered, voice-first, agentic mobile banking app for Bangladesh, by team **JU_MergeConflict**.
 
-Android · Kotlin · Jetpack Compose · Gemini function calling · native Android speech. All money and data are mocked on the device.
+Android · Kotlin · Jetpack Compose · Gemini function calling · native Android speech · FastAPI server. Accounts and identity checks are real and on the server. Money, balances and transactions are samples on the phone.
 
 ## Install
 
-Download the APK from [**Releases**](https://github.com/A7reus/OmniPay/releases/latest) on an Android 8.0+ phone and open it. Android asks you to allow installs from your browser. Nothing needs to be set up: the app talks to the team's server.
+Download the APK from [**Releases**](https://github.com/A7reus/OmniPay/releases/latest) on an Android 8.0+ phone and open it. Android asks you to allow installs from your browser. Nothing needs to be set up: the app talks to the team's server, so it needs internet to sign up, log in and open.
+
+**Updating:** install the new APK over the old one. Accounts made in 0.2.0 have to sign up again. What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
 If you have an older build shared before version 0.2.0, uninstall it first. It was signed differently, so Android refuses to update it.
 
@@ -22,7 +24,7 @@ If you have an older build shared before version 0.2.0, uninstall it first. It w
 
 The app uses the team's server unless `local.properties` says otherwise: `BACKEND_URL=http://localhost:8000` for your own (see "Run the server yourself"), or `BACKEND_URL=` for none.
 
-Offline, the app still runs. Balance, recent transactions and navigation work through a small keyword fallback.
+Opening an account needs the server. In the debug build's demo account, the app also runs offline: balance, recent transactions and navigation work through a small keyword fallback.
 
 ## No secrets in the app
 
@@ -30,7 +32,7 @@ Anyone can unpack an APK, so nothing secret may go into it.
 
 - The **Gemini key** is only on the server. The app sends the conversation to the server, which calls Gemini.
 - Each install asks the server for **its own random token** the first time it runs, and keeps it encrypted. The server stores only a hash of it.
-- The token tells installs apart and limits them (400 AI requests a day each, 4,000 for everyone). It doesn't prove who the user is, or that the caller is really the app.
+- The token tells installs apart and limits them (400 AI requests a day each, 4,000 for everyone). It doesn't prove that the caller is really the app. Who the user is gets proven by face, fingerprint or PIN, which ties the token to their account.
 
 ## Run on a real phone (recommended)
 
@@ -145,7 +147,7 @@ Read-backs and success messages are built from the draft, not from model text. T
 | `data/` | Room, DataStore, repositories, seed data |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
-| `/backend` | Server: Gemini access and fraud checks. FastAPI, Postgres, scikit-learn |
+| `/backend` | Server: accounts and identity, Gemini access, fraud checks. FastAPI, Postgres, scikit-learn |
 
 - **Design:** Material 3 Expressive. The choices and the shared components are in [`docs/design.md`](docs/design.md).
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`.
@@ -160,20 +162,23 @@ Versions follow [semantic versioning](https://semver.org): new features raise th
 
 1. Set `omnipay.version` in `gradle.properties`. It is the only place: the app's version name and code, the tag and the file name come from it.
 2. Add a section for it to `CHANGELOG.md`. It becomes the release notes.
-3. Commit, push, then run `tools/release.sh`. It runs the tests, builds and signs the APK, checks it for secrets, tags the commit and publishes the release.
+3. Check that this README, `docs/` and `backend/README.md` still match the app, including the limitations below.
+4. Commit, push, then run `tools/release.sh`. It runs the tests, builds and signs the APK, checks it for secrets, tags the commit and publishes the release.
 
 Signing needs `release.keystore` and `keystore.properties` in the project root (git-ignored; ask a teammate). **Keep a backup.** Without that keystore, nobody can install an update over an existing install.
 
 ## Known limitations and next steps
 
-- The server doesn't verify who is calling, so its limits are what prevents misuse. **Next:** real sign-in, and Play Integrity to check that the caller is the app.
+- The server knows which account a phone is logged in to, but not whether the caller is really our app, so its limits are what prevents misuse. **Next:** Play Integrity.
+- A good video of the owner can fool the face check, and nobody proves that a mobile number is theirs. See [`docs/identity.md`](docs/identity.md#weak-points). **Next:** the PIN or fingerprint for larger payments, and an SMS code at sign-up.
+- Speech and the face check still need proper testing on real phones, with real users.
 - The team's Gemini key is on Google's free plan: 15 requests a minute for all users together, and one command takes one to three. Over that, the larger models are tried, then the app falls back to simple commands. Google may also use free-plan requests to improve its products. **Next:** turn on billing before more than a few people use it at once.
-- The free server sleeps when unused and takes about half a minute to start. The app wakes it on opening; until then the assistant only knows simple commands.
+- The server is on a free plan that sleeps after 15 minutes without traffic. An uptime monitor keeps the team's copy awake. If it does sleep, it takes about half a minute to start, and until then nobody can log in.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
 - No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. Holding volume-up does the same job.
 - Agent links (GrokBot, OpenAI Dots) are mocked. **Next:** real integrations with scoped tokens.
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
-- The app locks at launch and on log-out, but not yet after time in the background.
+- The app locks at launch, on log-out and when told to ("অ্যাপ লক করো"), but not yet after time in the background.
 - Balances still live on the phone, so the app enforces the fraud result. A real ledger must enforce it on the server.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
 - Every account starts with the same sample balance and history. The hotline number is fake.

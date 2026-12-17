@@ -1,6 +1,9 @@
 # Vigil for OmniPay
 
-OmniPay's server. It does two things: it keeps the Gemini key and makes the voice assistant's AI calls, and it checks payments for fraud.
+OmniPay's server. It does three things:
+- **Accounts and identity:** sign-up, and checking who someone is by face, fingerprint or PIN.
+- **The voice assistant:** it keeps the Gemini key and makes the AI calls.
+- **Fraud:** it checks payments before they happen.
 
 For fraud, it keeps a record of every account (payments, reports, analyst decisions) and tells the app, before the user confirms, whether a payment looks risky and why, in Bangla and English.
 
@@ -109,7 +112,7 @@ To host your own:
 3. **App:** set `BACKEND_URL=https://<your-service>.onrender.com` in `local.properties`, then rebuild.
 
 Good to know:
-- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, the assistant only knows simple commands and the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this, and also stops Supabase from pausing the database after a quiet week.
+- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, nobody can sign up or log in, the assistant only knows simple commands, and the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this (the team's copy has one), and also stops Supabase from pausing the database after a quiet week.
 - **The tables are locked.** Supabase exposes tables through its own web API, so row-level security is on for all of them with no policies. Keep it on for any table you add (`TABLES` in `vigil/db.py`).
 - **The demo account is shared.** Everyone who opens it is 01710000000, so they share its history and its limit of 5 reports a day. People who sign up have their own.
 - **Run one instance.** The per-minute limits are kept in memory. On Render they use Cloudflare's `CF-Connecting-IP` header; on another host behind a proxy, change `_address` in `vigil/main.py`, or all users will share one limit. The service needs about 150 MB of memory.
@@ -117,6 +120,7 @@ Good to know:
 Any other host that runs a Dockerfile and offers Postgres works too. The container listens on `$PORT`.
 
 Before real users:
-- **Sign-in.** The app's claim of who is paying isn't verified, and anyone can get an install token, so someone could send fake reports or payments.
+- **Check the caller.** Numbers with an account are protected, but anyone can get an install token and send made-up payments or reports as a number that has no account. Add Play Integrity, and refuse numbers without an account.
+- **Prove the number.** There is no SMS code at sign-up. The other weak points of signing in are in [`docs/identity.md`](../docs/identity.md#weak-points).
 - **Enforce on the server.** Once balances move to a backend, it must run this check itself.
-- **Privacy.** Phone numbers and payment history are stored. Decide on consent, retention and access.
+- **Privacy.** Names, phone numbers, the last 4 NID digits, encrypted face numbers and payment history are stored. Decide on consent, retention and access.
