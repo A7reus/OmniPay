@@ -1,6 +1,5 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
-import com.jumergeconflict.omnipay.ui.components.MoneyEye
 import com.jumergeconflict.omnipay.ui.components.PickChip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +58,6 @@ import kotlinx.coroutines.launch
 fun ActivitiesScreen(c: AppContainer) {
     val lang = LocalLang.current
     val txns by c.txns.transactions.collectAsStateWithLifecycle(null)
-    val moneyShown by c.ui.moneyShown.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<TxnType?>(null) }
     var selected by remember { mutableStateOf<Txn?>(null) }
     val shown = txns?.filter { filter == null || it.type == filter }
@@ -70,7 +68,7 @@ fun ActivitiesScreen(c: AppContainer) {
             shown?.firstOrNull()?.let { tr("সবশেষ: ${it.nameBn}, ${it.type.bn}, ${BanglaFormat.money(it.amount, lang)}।", "Latest: ${it.type.en}, ${it.nameEn}, ${BanglaFormat.money(it.amount, lang)}.") }.orEmpty(),
     )
 
-    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true, actions = { MoneyEye(c.ui) }) { padding ->
+    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 val options = listOf(
@@ -83,7 +81,7 @@ fun ActivitiesScreen(c: AppContainer) {
                 shown == null -> Unit
                 shown.isEmpty() -> EmptyState(tr("এখানে কোনো লেনদেন নেই", "No transactions here"))
                 else -> LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                    itemsIndexed(shown, key = { _, it -> it.id }) { i, txn -> TxnRow(txn, ListItemDefaults.segmentedShapes(i, shown.size), moneyShown) { selected = txn } }
+                    itemsIndexed(shown, key = { _, it -> it.id }) { i, txn -> TxnRow(txn, ListItemDefaults.segmentedShapes(i, shown.size)) { selected = txn } }
                 }
             }
         }

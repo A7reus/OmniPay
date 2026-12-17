@@ -22,7 +22,7 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 | Yes or no | `YesNo` | Button group |
 | One of a few | `Choice` | Connected button group |
 | Lists and settings | `ListGroup`, `ListRow`, `ActionRow`, `Toggle`, `ControlRow` | Segmented list |
-| Screen frame | `OmniScaffold(tall = …)` | Medium flexible app bar for lists, small one for tasks |
+| Screen frame | `OmniScaffold(tall = …)` | Medium flexible app bar for lists, small one for tasks, one row with a large title for tabs without icons |
 | Tabs | `OmniNavGraph` | Short navigation bar |
 | Mic | `MicFab`, `BigMic` | Medium extended floating button |
 | Icon buttons | `RoundButton`, `TonalRoundButton` | Icon buttons, change shape when pressed |
@@ -51,7 +51,7 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 
 ## Hidden amounts
 
-`UiController.moneyShown` hides or shows every amount at once: the balance, Activity, notifications and the balance in payments. It goes back to hidden when the app is left or locked. An amount being paid stays visible, because it has to be checked. TalkBack and the automatic screen descriptions say "hidden" too. Answers from the assistant are always complete, because someone asked.
+`UiController.moneyShown` hides or shows these amounts together: the balance on Home and in payments, and the amounts in notifications. Activity always shows its amounts, because they are what people open it for. It goes back to hidden when the app is left or locked. An amount being paid stays visible, because it has to be checked. TalkBack and the automatic screen descriptions say "hidden" too. Answers from the assistant are always complete, because someone asked.
 
 ## Where we differ, and why
 

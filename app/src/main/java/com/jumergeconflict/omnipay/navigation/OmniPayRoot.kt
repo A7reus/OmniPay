@@ -124,7 +124,7 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     }
 }
 
-private val SHOWS_MONEY = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS)
+private val SHOWS_MONEY = setOf(Screen.HOME, Screen.NOTIFICATIONS)
 
 /** Accessibility mode: announce each new screen, unless TalkBack is already doing that or the assistant is talking. */
 @Composable

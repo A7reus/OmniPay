@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import com.jumergeconflict.omnipay.R
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.ui.theme.cardColor
@@ -178,11 +180,14 @@ fun ErrorText(text: String?) {
 
 /**
  * A screen with an app bar. [onBack] is null on tabs. [tall] gives the larger title that shrinks on scroll, for screens that are a list;
- * screens for doing one thing keep the small bar, so the keys and buttons get the room. Without a [title] there is no bar.
+ * screens for doing one thing keep the small bar, so the keys and buttons get the room. The tall bar has a row for icons above the title,
+ * so with neither a back button nor [actions] the large title goes in a single row instead. Without a [title] there is no bar.
  */
 @Composable
-fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = false, subtitle: String? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
-    val scroll = if (tall) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
+fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = false, subtitle: String? = null, actions: (@Composable RowScope.() -> Unit)? = null, content: @Composable (PaddingValues) -> Unit) {
+    val iconRow = onBack != null || actions != null
+    val titleStyle = MaterialTheme.typography.headlineMedium
+    val scroll = if (tall && iconRow) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = pageColor, scrolledContainerColor = pageColor)
     val heading: @Composable () -> Unit = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     val back: @Composable () -> Unit = { if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back"), onBack) }
@@ -191,8 +196,11 @@ fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = fa
         containerColor = pageColor,
         topBar = {
             if (title.isEmpty()) Unit
-            else if (tall) MediumFlexibleTopAppBar(heading, subtitle = subtitle?.let { { Text(it) } }, navigationIcon = back, actions = actions, colors = colors, scrollBehavior = scroll)
-            else TopAppBar(heading, navigationIcon = back, actions = actions, colors = colors, scrollBehavior = scroll)
+            else if (tall && iconRow) MediumFlexibleTopAppBar(heading, subtitle = subtitle?.let { { Text(it) } }, navigationIcon = back, actions = actions ?: {}, colors = colors, scrollBehavior = scroll)
+            else if (tall) {
+                val height = with(LocalDensity.current) { titleStyle.lineHeight.toDp() } + 16.dp // the bar doesn't grow with large text by itself
+                TopAppBar({ ProvideTextStyle(titleStyle) { heading() } }, expandedHeight = maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, height), colors = colors, scrollBehavior = scroll)
+            } else TopAppBar(heading, navigationIcon = back, actions = actions ?: {}, colors = colors, scrollBehavior = scroll)
         },
         content = content,
     )

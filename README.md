@@ -84,7 +84,7 @@ These are offered during sign-up, by touch or voice, and are in Settings afterwa
 - **Reduced motion:** nothing bounces, and screens fade instead of sliding. The phone's own "remove animations" setting does the same.
 - **Contrast** in three steps, and **accessibility mode** for larger text.
 
-**Amounts are hidden** until you tap the balance or the eye, and again when you leave the app, so nobody can read them over your shoulder. The assistant still answers in full when you ask.
+**Your balance and the amounts in notifications are hidden** until you tap the balance or the eye, and again when you leave the app, so nobody can read them over your shoulder. Activity always shows its amounts. The assistant still answers in full when you ask.
 
 ## Try these voice commands
 

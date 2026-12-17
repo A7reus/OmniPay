@@ -174,8 +174,7 @@ val TxnType.icon
     }
 
 @Composable
-fun TxnRow(txn: Txn, shapes: ListItemShapes, shown: Boolean = true, onClick: (() -> Unit)? = null) {
-    val hidden = tr("টাকার অঙ্ক লুকানো আছে", "Amount hidden")
+fun TxnRow(txn: Txn, shapes: ListItemShapes, onClick: (() -> Unit)? = null) {
     val lang = LocalLang.current
     val credit = txn.type.isCredit
     ListRow(
@@ -183,7 +182,7 @@ fun TxnRow(txn: Txn, shapes: ListItemShapes, shown: Boolean = true, onClick: (()
         leading = { IconBadge(txn.type.icon, container = if (credit) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) },
         trailing = {
             Text(
-                (if (credit) "+" else "-") + if (shown) BanglaFormat.money(txn.amount, lang) else HIDDEN, if (shown) Modifier else Modifier.semantics { contentDescription = hidden }, style = MaterialTheme.typography.titleMediumEmphasized,
+                (if (credit) "+" else "-") + BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.titleMediumEmphasized,
                 color = if (credit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
         },

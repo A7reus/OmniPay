@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.1 (2026-12-17)
+
+### Changed
+- **Activity always shows its amounts.** The eye icon there is gone.
+- The titles of Activity and Settings no longer have an empty row above them.
+
 ## 0.5.0 (2026-12-17)
 
 ### New

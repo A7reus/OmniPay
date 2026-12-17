@@ -34,7 +34,6 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,12 +62,11 @@ class ScreensTest {
         assertEquals(listOf(Screen.ACCOUNT), opened)
     }
 
-    @Test fun `amounts in Activity are hidden and shown together`() {
+    @Test fun `Activity always shows its amounts`() {
         rule.setContent { OmniPayTheme { ActivitiesScreen(c) } }
-        wait(HIDDEN)
-        rule.onAllNodesWithText("৳", substring = true).fetchSemanticsNodes().forEach { n -> n.config[SemanticsProperties.Text].forEach { t -> assertTrue(t.text, "৳" !in t.text || HIDDEN in t.text) } }
-        rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").performClick(); rule.waitForIdle()
+        wait("৳")
         rule.onAllNodesWithText(HIDDEN, substring = true).assertCountEquals(0)
+        rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").assertDoesNotExist()
     }
 
     @Test fun `colours and movement are chosen in Settings`() {
