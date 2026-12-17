@@ -80,7 +80,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 
 These are offered during sign-up, by touch or voice, and are in Settings afterwards. The assistant can change them too.
 
-- **Colour vision:** separate colours for red-weak (protan), green-weak (deutan) and blue-weak (tritan) sight, and one that uses only light and dark. Nothing is ever shown by colour alone.
+- **Colour vision:** separate colours for red-weak (protanopia), green-weak (deuteranopia) and blue-weak (tritanopia) sight, and one that uses only light and dark (achromatopsia). Nothing is ever shown by colour alone.
 - **Reduced motion:** nothing bounces, and screens fade instead of sliding. The phone's own "remove animations" setting does the same.
 - **Contrast** in three steps, and **accessibility mode** for larger text.
 

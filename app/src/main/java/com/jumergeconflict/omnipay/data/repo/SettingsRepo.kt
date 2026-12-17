@@ -22,10 +22,10 @@ enum class BiometricMethod(val key: String, val bn: String, val en: String) {
 /** Which colours someone can tell apart. Each has its own scheme, see tools/generate_color_vision.py. */
 enum class ColorVision(val key: String, val bn: String, val en: String, val hintBn: String, val hintEn: String) {
     STANDARD("standard", "সব রং চিনি", "I see all colours", "OmniPay-র নিজের রং", "OmniPay's own colours"),
-    PROTAN("red_weak", "লাল কম দেখি", "Red-weak", "প্রোটান: লাল গাঢ় লাগে, সবুজের সাথে মিশে যায়", "Protan: red looks dark and mixes with green"),
-    DEUTAN("green_weak", "সবুজ কম দেখি", "Green-weak", "ডিউটান: লাল আর সবুজ একই রকম লাগে", "Deutan: red and green look alike"),
-    TRITAN("blue_weak", "নীল কম দেখি", "Blue-weak", "ট্রাইটান: নীল-সবুজ আর হলুদ-গোলাপি একই রকম লাগে", "Tritan: blue and green, or yellow and pink, look alike"),
-    NONE("no_colour", "কোনো রং দেখি না", "I don't see colours", "শুধু হালকা আর গাঢ় দিয়ে আলাদা করা", "Told apart by light and dark alone");
+    PROTAN("red_weak", "লাল কম দেখি", "Red-weak", "প্রোটানোপিয়া: লাল গাঢ় লাগে, সবুজের সাথে মিশে যায়", "Protanopia: red looks dark and mixes with green"),
+    DEUTAN("green_weak", "সবুজ কম দেখি", "Green-weak", "ডিউটেরানোপিয়া: লাল আর সবুজ একই রকম লাগে", "Deuteranopia: red and green look alike"),
+    TRITAN("blue_weak", "নীল কম দেখি", "Blue-weak", "ট্রাইটানোপিয়া: নীল-সবুজ আর হলুদ-গোলাপি একই রকম লাগে", "Tritanopia: blue and green, or yellow and pink, look alike"),
+    NONE("no_colour", "কোনো রং দেখি না", "I don't see colours", "অ্যাক্রোমাটোপসিয়া: শুধু হালকা আর গাঢ় দিয়ে আলাদা করা", "Achromatopsia: told apart by light and dark alone");
 
     companion object { fun fromKey(key: String?) = entries.firstOrNull { it.key == key } }
 }

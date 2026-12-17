@@ -43,9 +43,9 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 
 | Sight | Main | Careful | Danger |
 |---|---|---|---|
-| Red-weak, green-weak | Blue | Teal | Orange |
-| Blue-weak | Teal | Yellow-green | Red |
-| No colour | Grey, told apart by lightness | | Black on light, white on dark |
+| Protanopia, deuteranopia (red-weak, green-weak) | Blue | Teal | Orange |
+| Tritanopia (blue-weak) | Teal | Yellow-green | Red |
+| Achromatopsia (no colour) | Grey, told apart by lightness | | Black on light, white on dark |
 
 `ColorVisionTest` simulates each kind of sight (Machado and others, 2009) and checks that the three stay apart, better than in the standard scheme, and that text has a contrast of at least 4.5:1. It hasn't been tried by colour-blind people yet.
 

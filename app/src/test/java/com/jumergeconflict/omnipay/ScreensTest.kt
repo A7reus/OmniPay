@@ -73,6 +73,7 @@ class ScreensTest {
 
     @Test fun `colours and movement are chosen in Settings`() {
         rule.setContent { OmniPayTheme { SettingsScreen(c) {} } }
+        ColorVision.entries.forEach { rule.onNodeWithText(it.bn).performScrollTo() }
         rule.onNodeWithText("সবুজ কম দেখি").performScrollTo().performClick()
         rule.waitUntil(5_000) { c.settings.current.colorVision == ColorVision.DEUTAN }
         rule.onNodeWithText("কম নড়াচড়া").performScrollTo().performClick()

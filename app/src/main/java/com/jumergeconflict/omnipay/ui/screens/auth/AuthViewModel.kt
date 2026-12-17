@@ -421,12 +421,12 @@ internal fun heardVision(words: String): ColorVision? {
     val english = words.split(Regex("[^a-z]+")).toSet()
     fun said(vararg options: String) = options.any { if (it.first() in 'a'..'z' && ' ' !in it) it in english else it in words }
     return when {
-        said("কোনো রং", "কোন রং", "রং দেখি না", "রং দেখতে পাই না", "রঙ দেখি না", "সাদা কালো", "সাদা-কালো", "no colo", "any colo", "black and white", "grey", "gray") -> ColorVision.NONE
+        "achromat" in words || said("অ্যাক্রোমা") || said("কোনো রং", "কোন রং", "রং দেখি না", "রং দেখতে পাই না", "রঙ দেখি না", "সাদা কালো", "সাদা-কালো", "no colo", "any colo", "black and white", "grey", "gray") -> ColorVision.NONE
         said("সব রং", "সব রঙ", "all colo", "every colo", "normal", "স্বাভাবিক") -> ColorVision.STANDARD
         // Mixing up red and green is most often green weakness.
-        said("সবুজ", "green") -> ColorVision.DEUTAN
-        said("লাল", "red") -> ColorVision.PROTAN
-        said("নীল", "হলুদ", "blue", "yellow") -> ColorVision.TRITAN
+        said("সবুজ", "ডিউটেরা", "ডিউটারা", "green") || "deuter" in words -> ColorVision.DEUTAN
+        said("লাল", "প্রোটান", "red") || "protan" in words -> ColorVision.PROTAN
+        said("নীল", "হলুদ", "ট্রাইটান", "ট্রিটান", "blue", "yellow") || "tritan" in words -> ColorVision.TRITAN
         else -> null
     }
 }

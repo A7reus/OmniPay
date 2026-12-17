@@ -43,6 +43,7 @@ class ColorVisionTest {
         mapOf(
             "লাল দেখতে অসুবিধা হয়" to ColorVision.PROTAN, "লাল আর সবুজ একই রকম লাগে" to ColorVision.DEUTAN, "নীল" to ColorVision.TRITAN, "আমি কোনো রং দেখি না" to ColorVision.NONE, "সব রং চিনি" to ColorVision.STANDARD,
             "red" to ColorVision.PROTAN, "i mix up red and green" to ColorVision.DEUTAN, "blue and yellow" to ColorVision.TRITAN, "no colours at all" to ColorVision.NONE, "i see all colours" to ColorVision.STANDARD,
+            "deuteranopia" to ColorVision.DEUTAN, "i have protanopia" to ColorVision.PROTAN, "tritanopia" to ColorVision.TRITAN, "achromatopsia" to ColorVision.NONE, "ডিউটেরানোপিয়া" to ColorVision.DEUTAN,
             "coloured" to null, "পরের ধাপ" to null, "next" to null,
         ).forEach { (said, meant) -> assertEquals(said, meant, heardVision(said)) }
     }

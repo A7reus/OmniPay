@@ -271,6 +271,18 @@ class AuthScreenTest {
         await(Errors.INVALID_NUMBER.bn)
     }
 
+    @Test fun `every kind of colour vision is offered during sign-up`() {
+        val c = testContainer()
+        rule.setContent { OmniPayRoot(c) }
+        await("লগ ইন করুন")
+        rule.onNodeWithText("নতুন অ্যাকাউন্ট খুলুন").performScrollTo().performClick()
+        rule.onNodeWithText("রাজি আছি, শুরু করুন").performScrollTo().performClick()
+        ColorVision.entries.reversed().forEach { v ->
+            rule.onNodeWithText(v.bn).performScrollTo().performClick()
+            rule.waitUntil(5_000) { c.settings.current.colorVision == v }
+        }
+    }
+
     @Test fun `the date of birth is chosen from a calendar`() {
         var picked: LocalDate? = null
         rule.setContent { OmniPayTheme(AppSettings()) { DateField("জন্মতারিখ", LocalDate.of(1998, 3, 5), LocalDate.of(2026, 12, 17), { picked = it }, {}) } }
