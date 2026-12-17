@@ -1,6 +1,7 @@
 package com.jumergeconflict.omnipay
 
 import android.app.Application
+import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.agent.ToolDeclarations
 import com.jumergeconflict.omnipay.agent.ToolResult
@@ -219,6 +220,9 @@ class ToolExecutorTest {
         ok("get_settings")
         ok("update_setting", """{"key":"high_contrast","value":true}""")
         assertEquals(Contrast.HIGH, c.settings.current.contrast)
+        ok("update_setting", """{"key":"reduced_motion","value":true}"""); ok("update_setting", """{"key":"color_vision","value":"blue_weak"}""")
+        assertTrue(c.settings.current.reducedMotion); assertEquals(ColorVision.TRITAN, c.settings.current.colorVision)
+        assertEquals("INVALID_ARGUMENT", error("update_setting", """{"key":"color_vision","value":"purple"}"""))
         assertEquals("UNKNOWN_SETTING", error("update_setting", """{"key":"fake_biometrics","value":true}"""))
         assertEquals("INVALID_ARGUMENT", error("update_setting", """{"key":"speech_rate","value":"fast"}"""))
         ok("set_app_language", """{"language":"en"}""")

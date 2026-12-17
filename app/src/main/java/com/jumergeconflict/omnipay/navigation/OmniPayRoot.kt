@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.navigation
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import com.jumergeconflict.omnipay.ui.components.hideMoney
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,14 +114,17 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val move = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
 
+    val still = LocalReducedMotion.current
     Box {
         // While the assistant covers the screen, hide what's behind it from TalkBack.
         Box(if (state.open) Modifier.clearAndSetSemantics {} else Modifier) { OmniNavGraph(c, nav, onMic) }
-        AnimatedVisibility(state.open, enter = fadeIn(fade) + slideInVertically(move) { it / 4 }, exit = fadeOut(fade) + slideOutVertically(move) { it / 4 }) {
+        AnimatedVisibility(state.open, enter = if (still) fadeIn(fade) else fadeIn(fade) + slideInVertically(move) { it / 4 }, exit = if (still) fadeOut(fade) else fadeOut(fade) + slideOutVertically(move) { it / 4 }) {
             AssistantSheet(assistant, onMic)
         }
     }
 }
+
+private val SHOWS_MONEY = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS)
 
 /** Accessibility mode: announce each new screen, unless TalkBack is already doing that or the assistant is talking. */
 @Composable
@@ -130,6 +135,10 @@ private fun SpokenScreenChanges(c: AppContainer) {
     LaunchedEffect(screen, settings.accessibilityMode) {
         if (!settings.accessibilityMode) return@LaunchedEffect
         delay(700)
-        if (!talkBackOn(context) && c.speechInput.state.value !is SpeechState.Listening && !c.speechOutput.speaking.value) c.say(c.ui.screenSummary.value)
+        if (!talkBackOn(context) && c.speechInput.state.value !is SpeechState.Listening && !c.speechOutput.speaking.value) {
+            // Nobody asked for the amounts, and someone nearby could hear them.
+            val hide = screen in SHOWS_MONEY && !c.ui.moneyShown.value
+            c.say(c.ui.screenSummary.value.let { if (hide) hideMoney(it, settings.language.pick("লুকানো আছে", "hidden")) else it })
+        }
     }
 }

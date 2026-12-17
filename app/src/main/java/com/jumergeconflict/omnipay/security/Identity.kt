@@ -138,6 +138,6 @@ fun Verdict.error(): AppError? = when (this) {
     Verdict.Off -> AppError("METHOD_OFF", "এটা এখন বন্ধ আছে। PIN দিন।", "This is turned off right now. Use your PIN.")
     Verdict.NoAccount -> AppError("NO_ACCOUNT", "এই নম্বরে কোনো অ্যাকাউন্ট নেই। নম্বর মিলিয়ে দেখুন, অথবা নতুন অ্যাকাউন্ট খুলুন।", "There's no account for this number. Check it, or open a new account.")
     Verdict.Exists -> AppError("ACCOUNT_EXISTS", "এই নম্বরে আগে থেকেই অ্যাকাউন্ট আছে। লগ ইন করুন।", "This number already has an account. Log in instead.")
-    Verdict.TooLate -> AppError("TOO_LATE", "অনেক সময় পার হয়ে গেছে। নিরাপত্তার জন্য সেটিংস থেকে আবার শুরু করুন।", "That took a while. For your safety, start again from Settings.")
+    Verdict.TooLate -> AppError("TOO_LATE", "অনেক সময় পার হয়ে গেছে। নিরাপত্তার জন্য আপনার অ্যাকাউন্ট থেকে আবার শুরু করুন।", "That took a while. For your safety, start again from your account.")
     Verdict.Unreachable -> Errors.NO_SERVER
 }

@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.recharge
 
+import com.jumergeconflict.omnipay.ui.components.PickChip
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -56,7 +56,7 @@ fun RechargeScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) {
             when (state.step) {
                 PayStep.CONFIRM -> ConfirmStep(state, vm) { back() }
-                PayStep.SUCCESS -> SuccessStep(state, onDone)
+                PayStep.SUCCESS -> SuccessStep(state, c.ui, onDone)
                 else -> RechargeForm(state, vm, account?.phone.orEmpty())
             }
         }
@@ -80,13 +80,13 @@ private fun RechargeForm(state: PayFlowState, vm: PaymentFlowViewModel, myNumber
 
         Text(tr("অপারেটর", "Operator"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PhoneOperator.entries.forEach { FilterChip(operator == it, { picked = it }, { Text(lang.pick(it.bn, it.en)) }) }
+            PhoneOperator.entries.forEach { PickChip(lang.pick(it.bn, it.en), operator == it, { picked = it }) }
         }
 
         Text(tr("টাকার পরিমাণ", "Amount"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(20L, 50L, 100L, 200L, 500L).forEach { v ->
-                FilterChip(BanglaFormat.parseAmount(amount) == v * 100, { amount = BanglaFormat.digits("$v", lang) }, { Text(BanglaFormat.money(v * 100, lang)) })
+                PickChip(BanglaFormat.money(v * 100, lang), BanglaFormat.parseAmount(amount) == v * 100, { amount = BanglaFormat.digits("$v", lang) })
             }
         }
         OutlinedTextField(

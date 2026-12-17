@@ -57,9 +57,9 @@ fun SendMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
         Column(Modifier.padding(padding)) {
             when (state.step) {
                 PayStep.RECIPIENT -> RecipientStep(contacts, state, vm)
-                PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, account?.balance) }
+                PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, account?.balance, c.ui) }
                 PayStep.CONFIRM -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { ConfirmStep(state, vm) { back() } }
-                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, onDone) }
+                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, c.ui, onDone) }
             }
         }
     }

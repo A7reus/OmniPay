@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.agent
 
+import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.data.AgentPermission
 import com.jumergeconflict.omnipay.data.TxnType
@@ -81,7 +82,7 @@ object ToolDeclarations {
             fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
             // Settings
             fn("get_settings", "Get the app settings."),
-            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages")),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
             fn("lock_app", "Lock the app."),

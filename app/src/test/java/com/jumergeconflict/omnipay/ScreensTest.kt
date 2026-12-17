@@ -1,0 +1,108 @@
+package com.jumergeconflict.omnipay
+
+import android.app.Application
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.jumergeconflict.omnipay.data.repo.ColorVision
+import com.jumergeconflict.omnipay.data.repo.Session
+import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.ui.components.HIDDEN
+import com.jumergeconflict.omnipay.ui.components.HeldTouch
+import com.jumergeconflict.omnipay.ui.components.hideMoney
+import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
+import com.jumergeconflict.omnipay.ui.screens.home.HomeScreen
+import com.jumergeconflict.omnipay.ui.screens.settings.AccountScreen
+import com.jumergeconflict.omnipay.ui.screens.settings.SettingsScreen
+import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w411dp-h914dp")
+class ScreensTest {
+    @get:Rule val rule = createComposeRule()
+    private val c = testContainer(FakeBiometrics())
+    private fun wait(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun state(value: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+    @Test fun `the balance stays hidden until it is tapped, and the name opens the account`() {
+        val opened = mutableListOf<Screen>()
+        rule.setContent { OmniPayTheme { HomeScreen(c) { opened += it } } }
+        wait("ডেমো")
+        val balance = rule.onNodeWithContentDescription("বর্তমান ব্যালান্স")
+        balance.assert(state("লুকানো আছে"))
+        balance.performClick(); rule.waitForIdle()
+        balance.assert(state("৳১২,৪৫০.৭৫"))
+        rule.runOnIdle { c.left(0) }; rule.waitForIdle()
+        balance.assert(state("লুকানো আছে"))
+        rule.onNode(hasText("ডেমো", substring = true)).performClick()
+        assertEquals(listOf(Screen.ACCOUNT), opened)
+    }
+
+    @Test fun `amounts in Activity are hidden and shown together`() {
+        rule.setContent { OmniPayTheme { ActivitiesScreen(c) } }
+        wait(HIDDEN)
+        rule.onAllNodesWithText("৳", substring = true).fetchSemanticsNodes().forEach { n -> n.config[SemanticsProperties.Text].forEach { t -> assertTrue(t.text, "৳" !in t.text || HIDDEN in t.text) } }
+        rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText(HIDDEN, substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `colours and movement are chosen in Settings`() {
+        rule.setContent { OmniPayTheme { SettingsScreen(c) {} } }
+        rule.onNodeWithText("সবুজ কম দেখি").performScrollTo().performClick()
+        rule.waitUntil(5_000) { c.settings.current.colorVision == ColorVision.DEUTAN }
+        rule.onNodeWithText("কম নড়াচড়া").performScrollTo().performClick()
+        rule.waitUntil(5_000) { c.settings.current.reducedMotion }
+    }
+
+    @Test fun `the account has the ways in and the way out`() {
+        runBlocking { c.session.save(Session(registered = true, loggedIn = true, nidLast4 = "7890", face = true)) }
+        rule.setContent { OmniPayTheme { AccountScreen(c, {}) {} } }
+        wait("৭৮৯০")
+        listOf("মুখ", "PIN বদলান", "লগ আউট", "অ্যাকাউন্ট মুছুন").forEach { rule.onNodeWithText(it).performScrollTo() }
+    }
+
+    @Test fun `only amounts are taken out of a sentence`() {
+        assertEquals("রহিম $HIDDEN পাঠিয়েছেন, ৩টায়।", hideMoney("রহিম ৳১,২৫০.৫০ পাঠিয়েছেন, ৩টায়।"))
+        assertEquals("Your balance is hidden. Send to 01712345678.", hideMoney("Your balance is ৳12,450.75. Send to 01712345678.", "hidden"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a quick tap looks pressed for long enough to see`() = runTest {
+        var now = 0L
+        val touch = HeldTouch(this) { now * 1_000_000 }
+        val seen = mutableListOf<Interaction>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { touch.interactions.collect { seen += it } }
+        val quick = PressInteraction.Press(Offset.Zero)
+        touch.tryEmit(quick); now = 40; touch.tryEmit(PressInteraction.Release(quick)); runCurrent()
+        assertEquals("still pressed", 1, seen.size)
+        advanceTimeBy(121); runCurrent(); assertEquals(2, seen.size)
+        val long = PressInteraction.Press(Offset.Zero)
+        touch.tryEmit(long); now += 500; touch.tryEmit(PressInteraction.Release(long)); runCurrent()
+        assertEquals("a long press ends at once", 4, seen.size)
+    }
+}

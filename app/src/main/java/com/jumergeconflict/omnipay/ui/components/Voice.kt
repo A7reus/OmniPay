@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -71,9 +71,10 @@ import com.jumergeconflict.omnipay.ui.theme.tr
 @Composable
 fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = false, listening: Boolean = false) {
     val label = if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak")
+    val touch = rememberTouch()
     MediumExtendedFloatingActionButton(
-        { Text(tr("কথা বলুন", "Speak")) }, { Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, null, Modifier.size(FloatingActionButtonDefaults.MediumIconSize)) },
-        onClick, modifier.semantics { contentDescription = label }, expanded = expanded,
+        { Text(tr("কথা বলুন", "Speak")) }, { Icon(if (listening) Icons.Rounded.Stop else MicIcon, null, Modifier.size(FloatingActionButtonDefaults.MediumIconSize)) },
+        onClick, modifier.bouncy(touch, 0.92f).semantics { contentDescription = label }, expanded = expanded, interactionSource = touch,
         containerColor = if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
     )
 }
@@ -81,20 +82,22 @@ fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean
 /** The assistant's mic. While it listens, the circle turns into a turning cookie that swells with the voice. */
 @Composable
 fun BigMic(onClick: () -> Unit, listening: Boolean, level: Float, modifier: Modifier = Modifier) {
+    val touch = rememberTouch()
+    val still = LocalReducedMotion.current
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val progress by animateFloatAsState(if (listening) 1f else 0f, spring, label = "shape")
-    val swell by animateFloatAsState(if (listening) 1.12f + level * 0.3f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swell")
-    val turn = if (listening) rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "turn").value else 0f
+    val swell by animateFloatAsState(if (still) 1f else if (listening) 1.12f + level * 0.3f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "swell")
+    val turn = if (listening && !still) rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "turn").value else 0f
     val color by animateColorAsState(if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "color")
     val shape = MorphShape(morph, progress.coerceIn(0f, 1f))
-    Box(modifier.size(128.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.size(128.dp).bouncy(touch, 0.9f), contentAlignment = Alignment.Center) {
         Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn; scaleX = swell; scaleY = swell }.clip(shape).background(color.copy(alpha = 0.3f)))
         Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn }.clip(shape).background(color))
-        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = if (listening) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(96.dp)) {
+        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = if (listening) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(96.dp), interactionSource = touch) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    if (listening) Icons.Rounded.Stop else MicIcon,
                     if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak"),
                     Modifier.size(40.dp),
                 )
@@ -117,7 +120,8 @@ private class MorphShape(private val morph: Morph, private val progress: Float) 
 fun Waveform(level: Float, modifier: Modifier = Modifier, bars: Int = 28) {
     val history = remember { mutableStateListOf<Float>().apply { repeat(bars) { add(0f) } } }
     LaunchedEffect(level) { history.removeAt(0); history.add(level) }
-    val idle by rememberInfiniteTransition(label = "idle").animateFloat(0.06f, 0.14f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "idle")
+    // The bars follow the voice, which shows that the app hears something, so they stay. Only the idle breathing stops.
+    val idle = if (LocalReducedMotion.current) 0.1f else rememberInfiniteTransition(label = "idle").animateFloat(0.06f, 0.14f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "idle").value
     val color = MaterialTheme.colorScheme.primary
     Canvas(modifier) {
         val slot = size.width / bars
@@ -176,7 +180,7 @@ fun rememberMicAccess(c: AppContainer, onDenied: () -> Unit = {}): MicAccess {
         LaunchedEffect(Unit) { c.say(reason) }
         AlertDialog(
             onDismissRequest = { explain = false },
-            icon = { Icon(Icons.Rounded.Mic, null) },
+            icon = { Icon(MicIcon, null) },
             title = { Text(tr("মাইকের পারমিশন", "Microphone permission")) },
             text = { Text(reason) },
             confirmButton = { PlainButton(tr("ঠিক আছে", "Continue"), { explain = false; permission.launch(Manifest.permission.RECORD_AUDIO) }) },

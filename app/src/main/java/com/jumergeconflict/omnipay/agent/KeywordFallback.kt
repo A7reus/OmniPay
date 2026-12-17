@@ -19,6 +19,7 @@ object KeywordFallback {
         listOf("আমার qr", "আমার কিউআর", "my qr") to nav("my_qr"),
         listOf("স্ক্যান", "কিউআর", "scan", "qr") to Command("open_qr_scanner"),
         listOf("সেটিং", "setting") to nav("settings"),
+        listOf("আমার অ্যাকাউন্ট", "আমার একাউন্ট", "my account", "প্রোফাইল", "profile") to nav("account"),
         listOf("রিচার্জ", "recharge") to nav("mobile_recharge"),
         listOf("পাঠা", "সেন্ড", "send") to nav("send_money"),
         listOf("এজেন্ট", "agent", "grokbot", "dots", "গ্রকবট") to nav("ai_agent"),

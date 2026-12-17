@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ fun ListRow(
     color: Color = cardColor,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     onClickLabel: String? = null,
+    touch: MutableInteractionSource = rememberTouch(),
     onClick: (() -> Unit)? = null,
 ) {
     val colors = ListItemDefaults.segmentedColors(containerColor = color, contentColor = textColor)
@@ -68,7 +70,7 @@ fun ListRow(
     if (onClick == null) SegmentedListItem(shapes, modifier.semantics(mergeDescendants = true) { }, leadingContent = leading, trailingContent = trailing, supportingContent = below, verticalAlignment = Alignment.CenterVertically, colors = colors, content = content)
     else SegmentedListItem(
         onClick, shapes, modifier.semantics { if (onClickLabel != null) onClick(onClickLabel, null) },
-        leadingContent = leading, trailingContent = trailing, supportingContent = below, verticalAlignment = Alignment.CenterVertically, colors = colors, content = content,
+        leadingContent = leading, trailingContent = trailing, supportingContent = below, verticalAlignment = Alignment.CenterVertically, colors = colors, interactionSource = touch, content = content,
     )
 }
 
@@ -81,9 +83,9 @@ fun ActionRow(shapes: ListItemShapes, icon: ImageVector, text: String, supportin
 
 /** The whole row is the switch, so there is a big target and TalkBack reads it once. */
 @Composable
-fun Toggle(shapes: ListItemShapes, title: String, subtitle: String?, on: Boolean, icon: ImageVector? = null, onChange: (Boolean) -> Unit) = ListRow(
+fun Toggle(shapes: ListItemShapes, title: String, subtitle: String?, on: Boolean, icon: ImageVector? = null, touch: MutableInteractionSource = rememberTouch(), onChange: (Boolean) -> Unit) = ListRow(
     shapes, title, Modifier.semantics { role = Role.Switch; toggleableState = ToggleableState(on) }, supporting = subtitle, onClick = { onChange(!on) },
-    leading = icon?.let { { IconBadge(it) } }, trailing = { Switch(on, onCheckedChange = null) },
+    leading = icon?.let { { IconBadge(it) } }, trailing = { Switch(on, onCheckedChange = null, interactionSource = touch) }, touch = touch,
 )
 
 /** A row that holds another control under its title. */
@@ -104,6 +106,7 @@ fun <T> Choice(options: List<Pair<T, String>>, selected: T, modifier: Modifier =
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
+                interactionSource = rememberTouch(),
             ) { Text(label, textAlign = TextAlign.Center) }
         }
     }

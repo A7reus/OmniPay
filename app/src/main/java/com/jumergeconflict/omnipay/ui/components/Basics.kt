@@ -1,5 +1,9 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,7 +34,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +49,6 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,14 +113,14 @@ private val HEIGHT = ButtonDefaults.MediumContainerHeight
 
 /** The one main action of a screen: a medium button that squares off while pressed. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false, icon: ImageVector? = null, touch: MutableInteractionSource? = null) =
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false, icon: ImageVector? = null, touch: MutableInteractionSource = rememberTouch()) =
     Button(
         onClick, ButtonDefaults.shapesFor(HEIGHT), modifier.fillMaxWidth().heightIn(min = HEIGHT), enabled && !loading,
         contentPadding = ButtonDefaults.contentPaddingFor(HEIGHT, hasStartIcon = icon != null), interactionSource = touch,
     ) { ButtonContent(text, icon, loading) }
 
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, touch: MutableInteractionSource? = null) =
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, touch: MutableInteractionSource = rememberTouch()) =
     FilledTonalButton(
         onClick, ButtonDefaults.shapesFor(HEIGHT), modifier.fillMaxWidth().heightIn(min = HEIGHT), enabled,
         contentPadding = ButtonDefaults.contentPaddingFor(HEIGHT, hasStartIcon = icon != null), interactionSource = touch,
@@ -126,11 +128,28 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 
 @Composable
 fun PlainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    TextButton(onClick, ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled) { Text(text, textAlign = TextAlign.Center) }
+    TextButton(onClick, ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled, interactionSource = rememberTouch()) { Text(text, textAlign = TextAlign.Center) }
+
+/** A round button with only an icon. [label] is what TalkBack says. */
+@Composable
+fun RoundButton(icon: ImageVector, label: String?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    IconButton(onClick, IconButtonDefaults.shapes(), modifier, enabled, interactionSource = rememberTouch()) { Icon(icon, label) }
+
+/** The same on a tonal circle, for the ones that matter more. */
+@Composable
+fun TonalRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    FilledTonalIconButton(onClick, IconButtonDefaults.shapes(), modifier.size(56.dp), interactionSource = rememberTouch(), content = content)
+
+/** One of several, or none. A tick shows what is chosen, not only the colour. */
+@Composable
+fun PickChip(text: String, on: Boolean, onClick: () -> Unit) {
+    val touch = rememberTouch()
+    FilterChip(on, onClick, { Text(text) }, FilterChipDefaults.shapes(), Modifier.bouncy(touch), leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }) else null, interactionSource = touch)
+}
 
 @Composable
 private fun ButtonContent(text: String, icon: ImageVector?, loading: Boolean) {
-    if (loading) return LoadingIndicator(Modifier.size(32.dp), LocalContentColor.current)
+    if (loading) return Loading(Modifier.size(32.dp), LocalContentColor.current)
     if (icon != null) { Icon(icon, null, Modifier.size(ButtonDefaults.iconSizeFor(HEIGHT))); Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(HEIGHT))) }
     Text(text, style = ButtonDefaults.textStyleFor(HEIGHT), textAlign = TextAlign.Center)
 }
@@ -138,8 +157,8 @@ private fun ButtonContent(text: String, icon: ImageVector?, loading: Boolean) {
 /** Yes and no side by side. The pressed one grows and its neighbour makes room. */
 @Composable
 fun YesNo(yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
-    val yesTouch = remember { MutableInteractionSource() }
-    val noTouch = remember { MutableInteractionSource() }
+    val yesTouch = rememberTouch()
+    val noTouch = rememberTouch()
     ButtonGroup({ }, modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         customItem({ SecondaryButton(no, onNo, Modifier.weight(1f).animateWidth(noTouch), enabled && !loading, touch = noTouch) }) { }
         customItem({ PrimaryButton(yes, onYes, Modifier.weight(1f).animateWidth(yesTouch), enabled, loading, touch = yesTouch) }) { }
@@ -166,7 +185,7 @@ fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = fa
     val scroll = if (tall) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = pageColor, scrolledContainerColor = pageColor)
     val heading: @Composable () -> Unit = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    val back: @Composable () -> Unit = { if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back")) } }
+    val back: @Composable () -> Unit = { if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back"), onBack) }
     Scaffold(
         Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = pageColor,

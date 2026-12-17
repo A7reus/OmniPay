@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
+import com.jumergeconflict.omnipay.ui.components.MoneyEye
+import com.jumergeconflict.omnipay.ui.components.PickChip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import kotlinx.coroutines.launch
 fun ActivitiesScreen(c: AppContainer) {
     val lang = LocalLang.current
     val txns by c.txns.transactions.collectAsStateWithLifecycle(null)
+    val moneyShown by c.ui.moneyShown.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<TxnType?>(null) }
     var selected by remember { mutableStateOf<Txn?>(null) }
     val shown = txns?.filter { filter == null || it.type == filter }
@@ -68,20 +70,20 @@ fun ActivitiesScreen(c: AppContainer) {
             shown?.firstOrNull()?.let { tr("সবশেষ: ${it.nameBn}, ${it.type.bn}, ${BanglaFormat.money(it.amount, lang)}।", "Latest: ${it.type.en}, ${it.nameEn}, ${BanglaFormat.money(it.amount, lang)}.") }.orEmpty(),
     )
 
-    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true) { padding ->
+    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true, actions = { MoneyEye(c.ui) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 val options = listOf(
                     null to tr("সব", "All"), TxnType.SENT to tr("পাঠানো", "Sent"), TxnType.RECEIVED to tr("পাওয়া", "Received"),
                     TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"),
                 )
-                options.forEach { (type, label) -> FilterChip(filter == type, { filter = type }, { Text(label) }) }
+                options.forEach { (type, label) -> PickChip(label, filter == type, { filter = type }) }
             }
             when {
                 shown == null -> Unit
                 shown.isEmpty() -> EmptyState(tr("এখানে কোনো লেনদেন নেই", "No transactions here"))
                 else -> LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                    itemsIndexed(shown, key = { _, it -> it.id }) { i, txn -> TxnRow(txn, ListItemDefaults.segmentedShapes(i, shown.size)) { selected = txn } }
+                    itemsIndexed(shown, key = { _, it -> it.id }) { i, txn -> TxnRow(txn, ListItemDefaults.segmentedShapes(i, shown.size), moneyShown) { selected = txn } }
                 }
             }
         }

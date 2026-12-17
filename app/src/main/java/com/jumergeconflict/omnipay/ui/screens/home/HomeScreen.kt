@@ -1,5 +1,13 @@
 package com.jumergeconflict.omnipay.ui.screens.home
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
+import com.jumergeconflict.omnipay.ui.components.rememberTouch
+import com.jumergeconflict.omnipay.ui.components.bouncy
+import com.jumergeconflict.omnipay.ui.components.SpringRow
+import com.jumergeconflict.omnipay.ui.components.TonalRoundButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,9 +49,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,7 +58,6 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -87,6 +92,7 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
     val account by c.account.account.collectAsStateWithLifecycle(null)
     val notices by c.notices.notices.collectAsStateWithLifecycle(emptyList())
     val more by c.ui.moreExpanded.collectAsStateWithLifecycle()
+    val stale by c.account.stale.collectAsStateWithLifecycle()
     val unread = notices.count { !it.read }
 
     ScreenSummary(
@@ -102,7 +108,12 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
         Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            val me = rememberTouch()
+            Row(
+                Modifier.weight(1f).bouncy(me, 0.97f).clip(MaterialTheme.shapes.extraLarge)
+                    .clickable(me, LocalIndication.current, onClickLabel = tr("অ্যাকাউন্ট খুলুন", "open your account"), role = Role.Button) { open(Screen.ACCOUNT) },
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
                 Avatar(account?.name(lang) ?: "O", 56.dp, MaterialShapes.Cookie9Sided.toShape())
                 Column {
                     Text(account?.name(lang).orEmpty(), style = MaterialTheme.typography.titleLargeEmphasized)
@@ -110,12 +121,12 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
                 }
             }
             val bell = if (unread > 0) tr("নোটিফিকেশন, ${BanglaFormat.toBangla("$unread")}টা নতুন", "Notifications, $unread new") else tr("নোটিফিকেশন", "Notifications")
-            FilledTonalIconButton({ open(Screen.NOTIFICATIONS) }, IconButtonDefaults.shapes(), Modifier.size(56.dp).semantics { contentDescription = bell }) {
+            TonalRoundButton({ open(Screen.NOTIFICATIONS) }, Modifier.semantics { contentDescription = bell }) {
                 BadgedBox({ if (unread > 0) Badge { Text(BanglaFormat.digits("$unread", lang)) } }) { Icon(Icons.Rounded.Notifications, null) }
             }
         }
 
-        BalanceCard(account?.balance)
+        BalanceCard(account?.balance, ui = c.ui, note = if (stale) tr("সার্ভারে পৌঁছানো যাচ্ছে না। এটা শেষ জানা ব্যালান্স।", "Can't reach the server. This is the last known balance.") else null)
 
         // One group: the pieces sit close together and only the outer corners are fully round.
         val scheme = MaterialTheme.colorScheme
@@ -140,9 +151,10 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
             }
             val moreState = if (more) tr("খোলা", "Expanded") else tr("বন্ধ", "Collapsed")
             val arrow by animateFloatAsState(if (more) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "arrow")
+            val touch = rememberTouch()
             Surface(
-                { c.ui.moreExpanded.value = !more }, Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { stateDescription = moreState },
-                shape = small.copy(bottomStart = big.bottomStart, bottomEnd = big.bottomEnd), color = cardColor,
+                { c.ui.moreExpanded.value = !more }, Modifier.fillMaxWidth().bouncy(touch, 0.97f).heightIn(min = 56.dp).semantics { stateDescription = moreState },
+                shape = small.copy(bottomStart = big.bottomStart, bottomEnd = big.bottomEnd), color = cardColor, interactionSource = touch,
             ) {
                 Row(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                     Text(if (more) tr("কম দেখান", "Show less") else tr("আরও", "More"), style = MaterialTheme.typography.titleSmall)
@@ -167,22 +179,20 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
 private val GAP = 4.dp
 
 @Composable
-private fun TileRow(vararg tiles: @Composable (Modifier) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(GAP)) {
-        tiles.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
-    }
-}
+private fun TileRow(vararg tiles: @Composable (TilePlace) -> Unit) =
+    SpringRow(tiles.size, GAP, Modifier.height(IntrinsicSize.Max), grow = 0.08f) { i, touch, width -> tiles[i](TilePlace(width.fillMaxHeight(), touch)) }
 
-/** Its corners round off while pressed, like every other expressive control. */
+private class TilePlace(val modifier: Modifier, val touch: MutableInteractionSource)
+
+/** Grows and rounds its corners while pressed, like every other expressive control. */
 @Composable
 private fun Tile(
-    label: String, icon: ImageVector, modifier: Modifier, shape: CornerBasedShape, badgeShape: RoundedPolygon,
+    label: String, icon: ImageVector, place: TilePlace, shape: CornerBasedShape, badgeShape: RoundedPolygon,
     color: Color = cardColor, badge: Color, soon: Boolean = false, onClick: () -> Unit,
 ) {
-    val touch = remember { MutableInteractionSource() }
-    val pressed by touch.collectIsPressedAsState()
+    val pressed by place.touch.collectIsPressedAsState()
     val extra by animateDpAsState(if (pressed) 20.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
-    Card(onClick, modifier, shape = shape.atLeast(extra), colors = CardDefaults.cardColors(color, contentColorFor(color)), interactionSource = touch) {
+    Card(onClick, place.modifier, shape = shape.atLeast(extra), colors = CardDefaults.cardColors(color, contentColorFor(color)), interactionSource = place.touch) {
         Column(Modifier.fillMaxHeight().heightIn(min = 112.dp).padding(16.dp), Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 IconBadge(icon, container = badge, size = 48.dp, shape = badgeShape.toShape())

@@ -1,5 +1,14 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import com.jumergeconflict.omnipay.ui.components.rememberTouch
+import com.jumergeconflict.omnipay.ui.components.MicIcon
+import com.jumergeconflict.omnipay.ui.components.RoundButton
+import com.jumergeconflict.omnipay.ui.components.Loading
+import com.jumergeconflict.omnipay.ui.components.ComfortSettings
+import com.jumergeconflict.omnipay.ui.components.ACCESSIBILITY
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -26,13 +35,8 @@ import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -89,7 +93,6 @@ import com.jumergeconflict.omnipay.ui.components.Toggle
 import com.jumergeconflict.omnipay.ui.components.TopAndBottom
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.components.talkBackOn
-import com.jumergeconflict.omnipay.ui.screens.settings.ACCESSIBILITY
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -168,7 +171,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                 StepProgress(s.step)
                 Text(prompt, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
                 ErrorText(s.error?.text(lang))
-                if (s.busy) LoadingIndicator()
+                if (s.busy) Loading()
             }) { PinPad(s.pin, vm::onPin, vm::onPinFull, enabled = !s.busy) }
             else Column(
                 Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 128.dp),
@@ -188,10 +191,17 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                         AuthStep.CONSENT -> {
                             ListGroup(listOf(
                                 { shapes -> ListRow(shapes, tr("আপনার লাগবে", "You'll need"), supporting = tr("বাংলাদেশের NID কার্ড, আর মোবাইল নম্বর। বয়স অন্তত ১৮ হতে হবে।", "A Bangladeshi NID card and a mobile number. You must be 18 or older."), leading = { IconBadge(Icons.Rounded.Badge) }) },
-                                { shapes -> ListRow(shapes, tr("আপনার তথ্য", "Your information"), supporting = tr("NID আর মুখ ফোনেই পড়া হয়। কোনো ছবি সেভ করা বা পাঠানো হয় না। OmniPay সার্ভারে যায় আপনার নাম, মোবাইল নম্বর, NID নম্বরের শেষ ৪ সংখ্যা, আর মুখ চেনার কিছু সংখ্যা ও PIN, দুটোই সুরক্ষিত অবস্থায়। তাই যেকোনো ফোন থেকে লগ ইন করতে পারবেন। আঙুলের ছাপ ফোনের বাইরে যায় না। সেটিংস থেকে সব মুছতে পারবেন। প্রতারণা ঠেকাতে লেনদেনের তথ্যও সার্ভারে যায়। সহকারীকে যা বলেন, আর উত্তর দিতে অ্যাকাউন্টের যেটুকু তথ্য লাগে, তা আমাদের সার্ভার হয়ে Google-এর AI-তে যায়।", "Your NID and face are read on this phone. No picture is saved or sent. OmniPay's server keeps your name, mobile number, the last 4 digits of your NID number, and protected forms of your PIN and of the numbers that describe your face, so you can log in on any phone. Your fingerprint never leaves the phone. You can delete all of this in Settings. To catch fraud, payment details go to the server too. What you ask the assistant, and the account details it needs to answer, go through our server to Google's AI."), leading = { IconBadge(Icons.Rounded.Lock) }) },
+                                { shapes -> ListRow(shapes, tr("আপনার তথ্য", "Your information"), supporting = tr("NID আর মুখ ফোনেই পড়া হয়। কোনো ছবি সেভ করা বা পাঠানো হয় না। OmniPay সার্ভারে যায় আপনার নাম, মোবাইল নম্বর, NID নম্বরের শেষ ৪ সংখ্যা, আর মুখ চেনার কিছু সংখ্যা ও PIN, দুটোই সুরক্ষিত অবস্থায়। তাই যেকোনো ফোন থেকে লগ ইন করতে পারবেন। আঙুলের ছাপ ফোনের বাইরে যায় না। আপনার ব্যালান্স আর লেনদেনও সার্ভারে থাকে, আর প্রতারণা ঠেকাতে মিলিয়ে দেখা হয়। আপনার অ্যাকাউন্ট থেকে সব মুছতে পারবেন। সহকারীকে যা বলেন, আর উত্তর দিতে অ্যাকাউন্টের যেটুকু তথ্য লাগে, তা আমাদের সার্ভার হয়ে Google-এর AI-তে যায়।", "Your NID and face are read on this phone. No picture is saved or sent. OmniPay's server keeps your name, mobile number, the last 4 digits of your NID number, and protected forms of your PIN and of the numbers that describe your face, so you can log in on any phone. Your fingerprint never leaves the phone. Your balance and payments are kept on the server too, and checked for fraud. You can delete your account in the app. What you ask the assistant, and the account details it needs to answer, go through our server to Google's AI."), leading = { IconBadge(Icons.Rounded.Lock) }) },
                                 { shapes -> ListRow(shapes, tr("এটা ডেমো", "This is a demo"), supporting = tr("সরকারি ডাটাবেসের সাথে NID মেলানো হয় না, আর অ্যাকাউন্টের টাকা আসল নয়।", "The NID isn't checked against the government database, and the money isn't real."), leading = { IconBadge(Icons.Rounded.Science) }) },
                             ))
                             PrimaryButton(tr("রাজি আছি, শুরু করুন", "I agree, start"), vm::next)
+                        }
+                        AuthStep.COMFORT -> {
+                            val settings by c.settings.settings.collectAsStateWithLifecycle()
+                            val scope = rememberCoroutineScope()
+                            Text(tr("যা লাগবে বেছে নিন। সব পরে সেটিংস থেকে বদলানো যায়।", "Choose what helps you. You can change all of it later in Settings."), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                            ComfortSettings(settings) { change -> scope.launch { c.settings.update(change) } }
+                            PrimaryButton(tr("পরের ধাপ", "Next"), vm::next)
                         }
                         AuthStep.PHONE, AuthStep.LOGIN -> {
                             Field(vm, s, AuthField.PHONE, tr("মোবাইল নম্বর", "Mobile number"), KeyboardType.Phone, withMic, onDone = vm::next)
@@ -200,7 +210,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                             PrimaryButton(if (s.step == AuthStep.LOGIN) tr("লগ ইন করুন", "Log in") else tr("পরের ধাপ", "Next"), vm::next, loading = s.busy)
                             if (s.step == AuthStep.LOGIN) {
                                 SecondaryButton(tr("নতুন অ্যাকাউন্ট খুলুন", "Open a new account"), { vm.go(AuthStep.CONSENT) }, enabled = !s.busy)
-                                if (registered) Text(tr("অন্য অ্যাকাউন্টে ঢুকলে এই ফোনে থাকা আগের অ্যাকাউন্টের লেনদেনের তালিকা মুছে যাবে।", "Using another account removes the current one's list of transactions from this phone."), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                                if (registered) Text(tr("অন্য অ্যাকাউন্টে ঢুকলে আগেরটা এই ফোন থেকে সরে যাবে। সার্ভারে সেটা আগের মতোই থাকবে।", "Using another account takes the current one off this phone. It stays as it is on the server."), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                             }
                         }
                         AuthStep.DETAILS -> {
@@ -239,7 +249,9 @@ private fun prompt(s: AuthState, sensor: SensorState): String {
     return when (s.step) {
         AuthStep.WELCOME -> tr("OmniPay-তে স্বাগতম। যেকোনো সময় ভলিউম বাড়ানোর বোতাম চেপে ধরে আমার সাথে কথা বলতে পারেন। চোখে দেখতে অসুবিধা হলে বলুন, ভয়েস গাইড। নতুন অ্যাকাউন্ট খুলবেন, নাকি লগ ইন করবেন?", "Welcome to OmniPay. You can talk to me at any time by holding the volume-up button. If you have trouble seeing, say voice guide. Do you want to open a new account or log in?")
         AuthStep.LOGIN -> if (s.phone.isEmpty()) tr("যে মোবাইল নম্বর দিয়ে অ্যাকাউন্ট খুলেছেন, সেটা বলুন বা লিখুন।", "Say or type the mobile number you opened your account with.") else tr("ঠিক থাকলে হ্যাঁ বলুন।", "Say yes if that's right.")
-        AuthStep.CONSENT -> tr("আপনার লাগবে বাংলাদেশের NID কার্ড আর মোবাইল নম্বর। NID আর মুখের কোনো ছবি সেভ করা বা পাঠানো হয় না। আমাদের সার্ভারে থাকে আপনার নাম, নম্বর, NID-র শেষ চার সংখ্যা, আর সুরক্ষিত অবস্থায় মুখ চেনার কিছু সংখ্যা আর PIN। আঙুলের ছাপ ফোনের বাইরে যায় না। প্রতারণা ঠেকাতে লেনদেনের তথ্যও সার্ভারে যায়। সহকারীকে যা বলেন, আর উত্তর দিতে যে তথ্য লাগে, তা Google-এর AI-তে যায়। রাজি থাকলে হ্যাঁ বলুন।", "You'll need a Bangladeshi NID card and a mobile number. No picture of your NID or face is saved or sent. Our server keeps your name, your number, the last four digits of your NID, and protected forms of your PIN and of the numbers that describe your face. Your fingerprint never leaves the phone. To catch fraud, payment details go to our server too. What you ask the assistant, and the details it needs to answer, go to Google's AI. Say yes if you agree.")
+        AuthStep.CONSENT -> tr("আপনার লাগবে বাংলাদেশের NID কার্ড আর মোবাইল নম্বর। NID আর মুখের কোনো ছবি সেভ করা বা পাঠানো হয় না। আমাদের সার্ভারে থাকে আপনার নাম, নম্বর, NID-র শেষ চার সংখ্যা, আর সুরক্ষিত অবস্থায় মুখ চেনার কিছু সংখ্যা আর PIN। আঙুলের ছাপ ফোনের বাইরে যায় না। আপনার ব্যালান্স আর লেনদেনও সার্ভারে থাকে, আর প্রতারণা ঠেকাতে মিলিয়ে দেখা হয়। সহকারীকে যা বলেন, আর উত্তর দিতে যে তথ্য লাগে, তা Google-এর AI-তে যায়। রাজি থাকলে হ্যাঁ বলুন।", "You'll need a Bangladeshi NID card and a mobile number. No picture of your NID or face is saved or sent. Our server keeps your name, your number, the last four digits of your NID, and protected forms of your PIN and of the numbers that describe your face. Your fingerprint never leaves the phone. Your balance and payments are kept on our server too, and checked for fraud. What you ask the assistant, and the details it needs to answer, go to Google's AI. Say yes if you agree.")
+        AuthStep.COMFORT -> if (s.heard.isNotEmpty()) tr("আর কিছু? না হলে বলুন, পরের ধাপ।", "Anything else? If not, say next.")
+            else tr("অ্যাপটা আপনার সুবিধা মতো করে নিন। বলতে পারেন হাই কনট্রাস্ট, বা কম নড়াচড়া। রং চিনতে অসুবিধা হলে বলুন লাল, সবুজ, নীল, বা কোনো রং দেখি না। কিছু না লাগলে বলুন, পরের ধাপ।", "Make the app comfortable for you. You can say high contrast, or less motion. If some colours are hard to see, say red, green, blue, or no colours. If you don't need anything, say next.")
         AuthStep.PHONE -> if (s.phone.isEmpty()) tr("আপনার মোবাইল নম্বর বলুন বা লিখুন।", "Say or type your mobile number.") else tr("ঠিক থাকলে হ্যাঁ বলুন।", "Say yes if that's right.")
         AuthStep.DETAILS -> when {
             s.name.isBlank() -> tr("আপনার নাম বলুন বা লিখুন।", "Say or type your name.")
@@ -279,7 +291,8 @@ fun StepProgress(step: AuthStep, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(BanglaFormat.digits(tr("ধাপ ${step.number}/${AuthStep.COUNT}", "Step ${step.number} of ${AuthStep.COUNT}"), lang), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
         val done by animateFloatAsState(step.number / AuthStep.COUNT.toFloat(), MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress")
-        LinearWavyProgressIndicator({ done.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().clearAndSetSemantics { })
+        val bar = Modifier.fillMaxWidth().clearAndSetSemantics { }
+        if (LocalReducedMotion.current) LinearProgressIndicator({ done.coerceIn(0f, 1f) }, bar) else LinearWavyProgressIndicator({ done.coerceIn(0f, 1f) }, bar)
     }
 }
 
@@ -290,7 +303,7 @@ private fun Field(vm: AuthViewModel, s: AuthState, field: AuthField, label: Stri
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        trailingIcon = { IconButton({ withMic { vm.listen(field) } }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) } },
+        trailingIcon = { RoundButton(MicIcon, tr("$label মুখে বলুন", "Say your ${label.lowercase()}"), { withMic { vm.listen(field) } }) },
     )
 }
 
@@ -302,7 +315,7 @@ internal fun android.content.Context.openFingerprintSettings() {
 @Composable
 private fun DebugTools(vm: AuthViewModel) {
     Spacer(Modifier.height(8.dp))
-    TextButton(vm::openDemo) { Text("DEBUG: open the demo account, no NID", style = MaterialTheme.typography.labelSmall) }
+    TextButton(vm::openDemo, ButtonDefaults.shapes(), interactionSource = rememberTouch()) { Text("DEBUG: open the demo account, no NID", style = MaterialTheme.typography.labelSmall) }
 }
 
 /** Speaks camera guidance. Waits for the last hint to finish, ignores flicker, and repeats while nothing changes. TalkBack reads the same text from the screen. */

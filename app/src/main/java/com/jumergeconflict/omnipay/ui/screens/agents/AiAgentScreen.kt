@@ -96,7 +96,7 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
                     onPermission = { p, on -> scope.launch { error = c.agents.connect(a.agent, if (on) a.permissions + p else a.permissions - p)?.text(lang) } },
                 )
             }
-            Text(tr("ডেমো: এই কানেকশন শুধু দেখানোর জন্য, আসল ডেটা কোথাও যায় না।", "Demo: these connections are simulated. No data leaves your phone."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("ডেমো: এই কানেকশন শুধু দেখানোর জন্য। GrokBot বা OpenAI-এর কাছে কিছুই যায় না।", "Demo: these connections are only simulated. Nothing is sent to GrokBot or OpenAI."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 

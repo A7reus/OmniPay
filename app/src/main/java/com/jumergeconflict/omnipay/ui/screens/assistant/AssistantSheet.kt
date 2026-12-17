@@ -1,5 +1,15 @@
 package com.jumergeconflict.omnipay.ui.screens.assistant
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import com.jumergeconflict.omnipay.ui.components.rememberTouch
+import com.jumergeconflict.omnipay.ui.components.Loading
+import com.jumergeconflict.omnipay.ui.components.MicIcon
+import com.jumergeconflict.omnipay.ui.components.TonalRoundButton
+import com.jumergeconflict.omnipay.ui.components.RoundButton
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -32,14 +42,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Card
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -116,14 +123,15 @@ fun AssistantSheet(vm: AssistantViewModel, onMic: () -> Unit) {
         TopAppBar(
             { Text(tr("OmniPay অ্যাসিস্ট্যান্ট", "OmniPay assistant"), Modifier.semantics { heading() }) }, { Text(status) },
             navigationIcon = { Mascot(48.dp, Modifier.padding(start = 4.dp)) },
-            actions = { IconButton(vm::close, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, tr("অ্যাসিস্ট্যান্ট বন্ধ করুন", "Close assistant")) } },
+            actions = { RoundButton(Icons.Rounded.Close, tr("অ্যাসিস্ট্যান্ট বন্ধ করুন", "Close assistant"), vm::close) },
             colors = TopAppBarDefaults.topAppBarColors(pageColor), windowInsets = WindowInsets(0),
         )
 
         val list = rememberLazyListState()
+        val still = LocalReducedMotion.current
         val partial = listening?.partial.orEmpty()
         val count = state.items.size + (if (partial.isNotEmpty()) 1 else 0) + (if (state.thinking) 1 else 0)
-        LaunchedEffect(count, partial) { if (count > 0) list.animateScrollToItem(count - 1, Int.MAX_VALUE / 2) }
+        LaunchedEffect(count, partial) { if (count > 0) { if (still) list.scrollToItem(count - 1, Int.MAX_VALUE / 2) else list.animateScrollToItem(count - 1, Int.MAX_VALUE / 2) } }
         // Keep the newest message visible when the keyboard opens or closes.
         LaunchedEffect(count) {
             snapshotFlow { list.layoutInfo.viewportSize.height }.collect { if (count > 0) list.scrollToItem(count - 1, Int.MAX_VALUE / 2) }
@@ -140,12 +148,14 @@ fun AssistantSheet(vm: AssistantViewModel, onMic: () -> Unit) {
                     }
                 }
                 if (partial.isNotEmpty()) item(key = "partial") { ChatBubble("$partial…", fromUser = true) }
-                if (state.thinking) item(key = "thinking") { ContainedLoadingIndicator(Modifier.clearAndSetSemantics { }) } // the bar above says so in words
+                if (state.thinking) item(key = "thinking") { if (still) Loading(Modifier.clearAndSetSemantics { }) else ContainedLoadingIndicator(Modifier.clearAndSetSemantics { }) } // the bar above says so in words
             }
         }
         state.voiceError?.let { VoiceErrorActions(it.code, vm) }
 
-        AnimatedContent(state.textMode, label = "input") { textMode ->
+        val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        val move = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        AnimatedContent(state.textMode, transitionSpec = { (if (still) fadeIn(fade) else fadeIn(fade) + scaleIn(move, 0.92f)) togetherWith fadeOut(fade) }, label = "input") { textMode ->
             if (textMode) TextInputBar(enabled = !state.thinking, onSend = vm::submit, onMic = { vm.setTextMode(false); onMic() })
             else VoiceBar(listening, onMic) { vm.setTextMode(true) }
         }
@@ -174,7 +184,7 @@ private fun VoiceBar(listening: SpeechState.Listening?, onMic: () -> Unit, onKey
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             BigMic(onMic, listening != null, listening?.rms ?: 0f)
-            FilledTonalIconButton(onKeyboard, IconButtonDefaults.shapes(), Modifier.align(Alignment.CenterEnd).size(56.dp)) { Icon(Icons.Rounded.Keyboard, tr("লিখে বলুন", "Type instead")) }
+            TonalRoundButton(onKeyboard, Modifier.align(Alignment.CenterEnd)) { Icon(Icons.Rounded.Keyboard, tr("লিখে বলুন", "Type instead")) }
         }
     }
 }
@@ -188,13 +198,13 @@ private fun TextInputBar(enabled: Boolean, onSend: (String) -> Unit, onMic: () -
     // Hide the keyboard so the answer and its card are visible.
     val send = { if (enabled && text.isNotBlank()) { onSend(text); text = ""; keyboard?.hide() } }
     Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        FilledTonalIconButton(onMic, IconButtonDefaults.shapes(), Modifier.size(56.dp)) { Icon(Icons.Rounded.Mic, tr("মাইকে বলুন", "Use the mic")) }
+        TonalRoundButton(onMic) { Icon(MicIcon, tr("মাইকে বলুন", "Use the mic")) }
         OutlinedTextField(
             text, { text = it }, Modifier.weight(1f).focusRequester(focus), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true,
             placeholder = { Text(tr("এখানে লিখুন", "Type here")) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
         )
-        FilledIconButton({ send() }, IconButtonDefaults.shapes(), Modifier.size(56.dp), enabled = enabled && text.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, tr("পাঠান", "Send")) }
+        FilledIconButton({ send() }, IconButtonDefaults.shapes(), Modifier.size(56.dp), enabled = enabled && text.isNotBlank(), interactionSource = rememberTouch()) { Icon(Icons.AutoMirrored.Rounded.Send, tr("পাঠান", "Send")) }
     }
 }
 

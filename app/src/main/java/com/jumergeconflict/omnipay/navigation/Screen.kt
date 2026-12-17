@@ -9,6 +9,7 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     SCAN_QR("scan_qr", "স্ক্যান QR", "Scan QR", isTab = true),
     CREDIT("credit", "ক্রেডিট", "Credit", isTab = true),
     SETTINGS("settings", "সেটিংস", "Settings", isTab = true),
+    ACCOUNT("account", "আপনার অ্যাকাউন্ট", "Your account"),
     ACCOUNT_HEALTH("account_health", "অ্যাকাউন্ট হেলথ", "Account health"),
     AI_AGENT("ai_agent", "AI এজেন্ট", "AI agent"),
     SEND_MONEY("send_money", "টাকা পাঠান", "Send money"),

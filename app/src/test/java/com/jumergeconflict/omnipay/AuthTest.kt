@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.jumergeconflict.omnipay.data.repo.AppSettings
+import com.jumergeconflict.omnipay.data.repo.ColorVision
+import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.kyc.NidCard
 import com.jumergeconflict.omnipay.navigation.OmniPayRoot
@@ -82,7 +84,12 @@ class AuthViewModelTest {
 
     @Test fun `sign up by voice alone`() {
         vm.onSpoken("নতুন অ্যাকাউন্ট খুলব"); assertEquals(AuthStep.CONSENT, step)
-        vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.PHONE, step)
+        vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.COMFORT, step)
+        vm.onSpoken("হাই কনট্রাস্ট"); until { c.settings.current.contrast == Contrast.HIGH }
+        vm.onSpoken("কম নড়াচড়া"); until { c.settings.current.reducedMotion }
+        vm.onSpoken("লাল চিনতে পারি না"); until { c.settings.current.colorVision == ColorVision.PROTAN && "লাল কম দেখি" in vm.state.value.heard }
+        vm.onSpoken("কিছু একটা"); assertEquals("not a guess", AuthStep.COMFORT, step)
+        vm.onSpoken("পরের ধাপ"); assertEquals(AuthStep.PHONE, step)
         vm.onSpoken("শূন্য এক সাত এক এক এক এক এক এক এক এক")
         assertEquals("01711111111", vm.state.value.phone)
         assertTrue("০১৭১১১১১১১১" in vm.state.value.heard)

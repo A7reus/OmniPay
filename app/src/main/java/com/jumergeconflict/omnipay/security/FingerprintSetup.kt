@@ -21,5 +21,5 @@ suspend fun setUpFingerprint(identity: Identity, sensor: FingerprintSensor, lang
     }
 }
 
-private val NOT_ADDED = AppError("FINGERPRINT_CANCELLED", "ফিঙ্গারপ্রিন্ট যোগ হয়নি। আবার চেষ্টা করুন, বা পরে সেটিংস থেকে করুন।", "Your fingerprint wasn't added. Try again, or do it later in Settings.")
-private val NOT_WORKING = AppError("FINGERPRINT_UNAVAILABLE", "এই ফোনের ফিঙ্গারপ্রিন্ট এখন কাজ করছে না। পরে সেটিংস থেকে চেষ্টা করুন।", "This phone's fingerprint isn't working right now. Try later in Settings.")
+private val NOT_ADDED = AppError("FINGERPRINT_CANCELLED", "ফিঙ্গারপ্রিন্ট যোগ হয়নি। আবার চেষ্টা করুন, বা পরে আপনার অ্যাকাউন্ট থেকে করুন।", "Your fingerprint wasn't added. Try again, or do it later in your account.")
+private val NOT_WORKING = AppError("FINGERPRINT_UNAVAILABLE", "এই ফোনের ফিঙ্গারপ্রিন্ট এখন কাজ করছে না। পরে আপনার অ্যাকাউন্ট থেকে চেষ্টা করুন।", "This phone's fingerprint isn't working right now. Try later in your account.")

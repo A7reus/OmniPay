@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import com.jumergeconflict.omnipay.data.repo.Contrast
+import com.jumergeconflict.omnipay.data.repo.ColorVision
+import com.jumergeconflict.omnipay.data.repo.AppSettings
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -32,6 +35,7 @@ enum class AuthStep(val bn: String, val en: String) {
     WELCOME("OmniPay", "OmniPay"),
     LOGIN("লগ ইন", "Log in"),
     CONSENT("যা যা লাগবে", "What you need"),
+    COMFORT("আপনার সুবিধা মতো", "Make it comfortable"),
     PHONE("মোবাইল নম্বর", "Mobile number"),
     NID("NID স্ক্যান", "Scan your NID"),
     DETAILS("তথ্য মিলিয়ে নিন", "Check your details"),
@@ -156,7 +160,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val s = state.value
         if (s.busy) return
         when (s.step) {
-            AuthStep.WELCOME, AuthStep.CONSENT -> go(if (s.step == AuthStep.WELCOME) AuthStep.CONSENT else AuthStep.PHONE)
+            AuthStep.WELCOME, AuthStep.CONSENT, AuthStep.COMFORT -> go(if (s.step == AuthStep.WELCOME) AuthStep.CONSENT else AuthStep.entries[s.step.ordinal + 1])
             AuthStep.PHONE -> checkNumber()
             AuthStep.DETAILS -> {
                 if (s.name.count(Char::isLetter) < 2) return fail(NO_NAME)
@@ -335,11 +339,33 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("লগ ইন", "লগইন", "log in", "login") && step == AuthStep.WELCOME -> go(AuthStep.LOGIN)
             said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> next()
             said("পরে", "later", "skip") && step == AuthStep.FINGERPRINT -> skipFingerprint()
+            step == AuthStep.COMFORT -> comfort(words)
             Affirmation.isYes(text) -> next()
             Affirmation.isNo(text) -> if (step == AuthStep.FINGERPRINT) skipFingerprint() else back(c.session.current.registered)
             step == AuthStep.PHONE || step == AuthStep.LOGIN -> fill(AuthField.PHONE, text)
             step == AuthStep.DETAILS -> fill(firstMissing() ?: return fail(NOT_UNDERSTOOD), text)
             else -> fail(NOT_UNDERSTOOD)
+        }
+    }
+
+    /** Contrast, movement and colours. Anything that means "carry on" moves to the next step. */
+    private fun comfort(words: String) {
+        fun said(vararg options: String) = options.any { it in words }
+        val on = !said("বন্ধ", "লাগবে না", "turn off", "switch off")
+        val vision = heardVision(words)
+        when {
+            said("কনট্রাস্ট", "কন্ট্রাস্ট", "contrast") -> comfort({ it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }, if (on) "হাই কনট্রাস্ট চালু" else "হাই কনট্রাস্ট বন্ধ", if (on) "High contrast is on" else "High contrast is off")
+            said("নড়াচড়া", "অ্যানিমেশন", "motion", "animation", "movement") -> comfort({ it.copy(reducedMotion = on) }, if (on) "নড়াচড়া কম" else "নড়াচড়া আগের মতো", if (on) "Reduced motion is on" else "Reduced motion is off")
+            vision != null -> comfort({ it.copy(colorVision = vision) }, vision.bn, vision.en)
+            said("পরে", "next", "skip", "continue") || Affirmation.isYes(words) || Affirmation.isNo(words) -> next()
+            else -> fail(NOT_A_COMFORT)
+        }
+    }
+
+    private fun comfort(change: (AppSettings) -> AppSettings, bn: String, en: String) {
+        viewModelScope.launch {
+            c.settings.update(change)
+            _state.update { it.copy(heard = lang.pick("$bn। ", "$en. "), error = null, turn = it.turn + 1) }
         }
     }
 
@@ -383,9 +409,25 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     }
 
     private companion object {
+        val NOT_A_COMFORT = AppError("NOT_UNDERSTOOD", "বুঝতে পারিনি। “কনট্রাস্ট”, “কম নড়াচড়া”, একটা রঙের নাম, বা “পরের ধাপ” বলতে পারেন।", "I didn't get that. You can say “contrast”, “less motion”, a colour, or “next”.")
         val ADD_A_FINGER = AppError("ADD_A_FINGER", "আগে ফোনের সেটিংসে আঙুলের ছাপ যোগ করুন, তারপর এখানে ফিরে আসুন।", "First add a finger in the phone's settings, then come back here.")
         val NO_NAME = AppError("NO_NAME", "আপনার নাম দিন।", "Please give your name.")
         val NOT_UNDERSTOOD = AppError("NOT_UNDERSTOOD", "বুঝতে পারিনি। “হ্যাঁ”, “পেছনে” বা “আবার বলো” বলতে পারেন।", "I didn't get that. You can say “yes”, “go back” or “repeat”.")
+    }
+}
+
+/** The colours someone says they have trouble with. Whole words for English, because "coloured" has "red" in it. */
+internal fun heardVision(words: String): ColorVision? {
+    val english = words.split(Regex("[^a-z]+")).toSet()
+    fun said(vararg options: String) = options.any { if (it.first() in 'a'..'z' && ' ' !in it) it in english else it in words }
+    return when {
+        said("কোনো রং", "কোন রং", "রং দেখি না", "রং দেখতে পাই না", "রঙ দেখি না", "সাদা কালো", "সাদা-কালো", "no colo", "any colo", "black and white", "grey", "gray") -> ColorVision.NONE
+        said("সব রং", "সব রঙ", "all colo", "every colo", "normal", "স্বাভাবিক") -> ColorVision.STANDARD
+        // Mixing up red and green is most often green weakness.
+        said("সবুজ", "green") -> ColorVision.DEUTAN
+        said("লাল", "red") -> ColorVision.PROTAN
+        said("নীল", "হলুদ", "blue", "yellow") -> ColorVision.TRITAN
+        else -> null
     }
 }
 

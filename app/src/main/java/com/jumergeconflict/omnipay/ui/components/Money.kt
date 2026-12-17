@@ -1,5 +1,27 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Card
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,11 +88,12 @@ import kotlinx.coroutines.launch
 fun AnimatedMoney(amount: Long, style: TextStyle, modifier: Modifier = Modifier) {
     val lang = LocalLang.current
     val spec = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    val still = LocalReducedMotion.current
     var from by rememberSaveable { mutableLongStateOf(0L) }
     var shown by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(amount) {
         from = shown
-        Animatable(0f).animateTo(1f, spec) {
+        if (!still) Animatable(0f).animateTo(1f, spec) {
             shown = if (value >= 1f) amount else from + ((amount - from) * value.toDouble()).toLong()
         }
         shown = amount
@@ -81,15 +104,64 @@ fun AnimatedMoney(amount: Long, style: TextStyle, modifier: Modifier = Modifier)
     )
 }
 
-/** The most important thing in the app, so the largest type and the strongest container. */
+/** Stands in for an amount that nobody has asked to see. The same length every time, so it gives nothing away. */
+const val HIDDEN = "৳ ••••"
+private val AMOUNT = Regex("""৳\s*[\d০-৯][\d০-৯,.]*""")
+
+/** Hides every amount inside a sentence. */
+fun hideMoney(text: String, with: String = HIDDEN): String = AMOUNT.replace(text) { m -> with + if (m.value.last() in ",.") m.value.last() else "" }
+
+/** Shows and hides every amount in the app at once. */
 @Composable
-fun BalanceCard(balance: Long?, modifier: Modifier = Modifier) {
-    OmniCard(
-        modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.extraLargeIncreased, padding = PaddingValues(24.dp, 20.dp),
-    ) {
-        Text(tr("বর্তমান ব্যালান্স", "Current balance"), style = MaterialTheme.typography.titleMedium)
-        AnimatedMoney(balance ?: 0L, MaterialTheme.typography.displayMediumEmphasized)
+fun MoneyEye(ui: UiController) {
+    val shown by ui.moneyShown.collectAsStateWithLifecycle()
+    RoundButton(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (shown) tr("টাকার অঙ্ক লুকান", "Hide amounts") else tr("টাকার অঙ্ক দেখান", "Show amounts"), { ui.moneyShown.value = !shown })
+}
+
+/** The most important thing in the app, so the largest type and the strongest container. With [ui] the amount is hidden until it is tapped. */
+@Composable
+fun BalanceCard(balance: Long?, modifier: Modifier = Modifier, ui: UiController? = null, note: String? = null) {
+    val lang = LocalLang.current
+    val shown = ui == null || ui.moneyShown.collectAsStateWithLifecycle().value
+    val touch = rememberTouch()
+    val label = tr("বর্তমান ব্যালান্স", "Current balance")
+    val state = if (shown) BanglaFormat.money(balance ?: 0, lang) else tr("লুকানো আছে", "hidden")
+    val action = if (shown) tr("লুকান", "hide it") else tr("দেখান", "show it")
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val content: @Composable ColumnScope.() -> Unit = {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (ui != null) Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+        }
+        AnimatedContent(shown, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "balance") { show ->
+            if (show) AnimatedMoney(balance ?: 0L, MaterialTheme.typography.displayMediumEmphasized)
+            else Text(HIDDEN, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), maxLines = 1)
+        }
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium)
+    }
+    val color = MaterialTheme.colorScheme.primaryContainer
+    val shape = MaterialTheme.shapes.extraLargeIncreased
+    val padding = PaddingValues(24.dp, 20.dp)
+    if (ui == null) OmniCard(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, color = color, shape = shape, padding = padding, content = content)
+    else Card(
+        { ui.moneyShown.value = !shown }, modifier.fillMaxWidth().bouncy(touch, 0.97f).clearAndSetSemantics {
+            contentDescription = listOfNotNull(label, note).joinToString(". "); stateDescription = state; role = Role.Button
+            onClick(action) { ui.moneyShown.value = !ui.moneyShown.value; true }
+        }, shape = shape, colors = CardDefaults.cardColors(color, contentColorFor(color)), interactionSource = touch,
+    ) { Column(Modifier.padding(padding), content = content) }
+}
+
+/** The balance in a line of small text, for screens where an amount is chosen. Tap to show or hide it. */
+@Composable
+fun BalanceLine(balance: Long, ui: UiController) {
+    val lang = LocalLang.current
+    val shown by ui.moneyShown.collectAsStateWithLifecycle()
+    val state = if (shown) BanglaFormat.money(balance, lang) else tr("লুকানো আছে", "hidden")
+    val label = tr("ব্যালান্স", "Balance")
+    TextButton({ ui.moneyShown.value = !shown }, ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp).semantics { stateDescription = state }, interactionSource = rememberTouch()) {
+        Text("$label ${if (shown) BanglaFormat.money(balance, lang) else HIDDEN}", Modifier.clearAndSetSemantics { contentDescription = label }, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null, Modifier.size(20.dp))
     }
 }
 
@@ -102,7 +174,8 @@ val TxnType.icon
     }
 
 @Composable
-fun TxnRow(txn: Txn, shapes: ListItemShapes, onClick: (() -> Unit)? = null) {
+fun TxnRow(txn: Txn, shapes: ListItemShapes, shown: Boolean = true, onClick: (() -> Unit)? = null) {
+    val hidden = tr("টাকার অঙ্ক লুকানো আছে", "Amount hidden")
     val lang = LocalLang.current
     val credit = txn.type.isCredit
     ListRow(
@@ -110,7 +183,7 @@ fun TxnRow(txn: Txn, shapes: ListItemShapes, onClick: (() -> Unit)? = null) {
         leading = { IconBadge(txn.type.icon, container = if (credit) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) },
         trailing = {
             Text(
-                (if (credit) "+" else "-") + BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.titleMediumEmphasized,
+                (if (credit) "+" else "-") + if (shown) BanglaFormat.money(txn.amount, lang) else HIDDEN, if (shown) Modifier else Modifier.semantics { contentDescription = hidden }, style = MaterialTheme.typography.titleMediumEmphasized,
                 color = if (credit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
         },
@@ -168,8 +241,9 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
 fun SuccessCheck(size: Dp, modifier: Modifier = Modifier) {
     val spring = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
-    val grow = remember { Animatable(0f) }
-    val tick = remember { Animatable(0f) }
+    val still = LocalReducedMotion.current
+    val grow = remember { Animatable(if (still) 1f else 0f) }
+    val tick = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) { launch { grow.animateTo(1f, spring) }; delay(150); tick.animateTo(1f, effects) }
     val mark = MaterialTheme.colorScheme.onPrimary
     val path = remember { Path() }
@@ -188,7 +262,7 @@ fun SuccessCheck(size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier) {
+fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, ui: UiController? = null) {
     val lang = LocalLang.current
     OmniCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -200,6 +274,7 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier) {
         LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
         if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
         LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
-        LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
+        if (ui == null) LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
+        else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BalanceLine(newBalance, ui) }
     }
 }

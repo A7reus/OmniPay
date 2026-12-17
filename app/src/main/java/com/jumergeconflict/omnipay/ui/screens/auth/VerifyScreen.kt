@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import androidx.compose.material3.CircularProgressIndicator
+import com.jumergeconflict.omnipay.ui.components.Loading
 import android.Manifest
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -15,7 +18,6 @@ import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -81,7 +83,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
 
     var way by mutableStateOf(if (canFace && c.ui.tryFace.value && !fingerFirst) Way.FACE else Way.PIN)
         private set
-    /** Go straight to the fingerprint prompt, for people who chose that in Settings. */
+    /** Go straight to the fingerprint prompt, for people who chose that. */
     val fingerFirst get() = canFinger && (strong || c.settings.current.biometricMethod == BiometricMethod.FINGERPRINT)
     var error by mutableStateOf<AppError?>(null)
         private set
@@ -147,7 +149,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
         private val NOT_YOU = AppError("FACE_NOT_MATCHED", "মুখ মেলেনি। PIN দিন, অথবা ভালো আলোতে আবার চেষ্টা করুন।", "Your face didn't match. Enter your PIN, or try again in better light.")
         private val FACE_OFF = AppError("FACE_OFF", "মুখ দিয়ে খোলা এখন বন্ধ আছে। PIN দিলে আবার চালু হবে, যদি সেট করা থাকে।", "Your face can't be used right now. If you've set it up, it works again after you enter your PIN.")
         private val FINGER_BLOCKED = AppError("FINGER_BLOCKED", "ফিঙ্গারপ্রিন্ট কাজ করছে না। PIN দিন।", "The fingerprint isn't working. Enter your PIN.")
-        private val FINGER_LOST = AppError("FINGER_LOST", "ফোনের ফিঙ্গারপ্রিন্ট বদলেছে, তাই এটা বন্ধ করা হয়েছে। PIN দিন, পরে সেটিংস থেকে আবার চালু করুন।", "This phone's fingerprints changed, so it was turned off. Enter your PIN, then turn it on again in Settings.")
+        private val FINGER_LOST = AppError("FINGER_LOST", "ফোনের ফিঙ্গারপ্রিন্ট বদলেছে, তাই এটা বন্ধ করা হয়েছে। PIN দিন, পরে আপনার অ্যাকাউন্ট থেকে আবার চালু করুন।", "This phone's fingerprints changed, so it was turned off. Enter your PIN, then turn it on again in your account.")
     }
 }
 
@@ -188,7 +190,7 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
                     LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }).joinToString(" ")) } }
                     ErrorText(why)
                     Text(ask, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
-                    if (m.busy) LoadingIndicator()
+                    if (m.busy) Loading()
                 }
             }
         }) {
@@ -233,7 +235,7 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
     }
 
     Box(contentAlignment = Alignment.Center) {
-        CircularWavyProgressIndicator(Modifier.size(288.dp).clearAndSetSemantics { })
+        if (LocalReducedMotion.current) CircularProgressIndicator({ 1f }, Modifier.size(288.dp).clearAndSetSemantics { }) else CircularWavyProgressIndicator(Modifier.size(288.dp).clearAndSetSemantics { })
         Box(Modifier.size(248.dp).clip(CircleShape)) { CameraPreview(front = true, round = true, onUnavailable = { giveUp("no camera", VerifyModel.NO_CAMERA) }) { frame ->
             if (frame.brightness < 60) dark = true
             reader.read(frame).addOnSuccessListener { s ->

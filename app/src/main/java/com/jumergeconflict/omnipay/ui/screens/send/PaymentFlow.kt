@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.ui.screens.send
 
+import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.ui.components.BalanceLine
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -132,7 +134,7 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             // Goes through the same tool path as a spoken yes, so both are worded and recorded alike.
-            val result = c.tools.confirmPayment(draft.id, userSaidYes = true)
+            val result = c.tools.confirmPayment(draft.id, userSaidYes = true, sayBalance = c.ui.moneyShown.value)
             _state.update { it.copy(busy = false) }
             result.error?.let { fail(it) } ?: c.say(result.say.orEmpty())
         }
@@ -170,23 +172,24 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
         ConfirmCard(draft, enabled = !state.busy, loading = state.busy, onConfirm = vm::confirm, onCancel = onBack)
         ErrorText(state.error?.text(LocalLang.current))
         Text(
-            tr("কনফার্ম করার পর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করতে হবে।", "You'll verify with your face, fingerprint or PIN after confirming."),
+            if (draft.risk.strong) tr("এটা বড় অঙ্কের টাকা, তাই কনফার্ম করার পর ফিঙ্গারপ্রিন্ট বা PIN লাগবে।", "This is a large amount, so you'll need your fingerprint or PIN after confirming.")
+            else tr("কনফার্ম করার পর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করতে হবে।", "You'll verify with your face, fingerprint or PIN after confirming."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
 @Composable
-fun SuccessStep(state: PayFlowState, onDone: () -> Unit) {
+fun SuccessStep(state: PayFlowState, ui: UiController, onDone: () -> Unit) {
     val success = state.success ?: return
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        SuccessCard(success.txn, success.newBalance)
+        SuccessCard(success.txn, success.newBalance, ui = ui)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
     }
 }
 
 @Composable
-fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?) {
+fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?, ui: UiController) {
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
@@ -197,7 +200,7 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?) {
             BanglaFormat.digits(BanglaFormat.group(a.substringBefore(".").toLong()) + (if ("." in a) "." + a.substringAfter(".") else ""), lang)
         }
         Text("৳$shown", maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayMediumEmphasized.fontSize), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), color = MaterialTheme.colorScheme.primary)
-        balance?.let { Text(tr("ব্যালান্স ${BanglaFormat.money(it, lang)}", "Balance ${BanglaFormat.money(it, lang)}"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        balance?.let { BalanceLine(it, ui) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)

@@ -57,21 +57,20 @@ fun Keypad(value: String, onChange: (String) -> Unit, point: Boolean = true, ena
     val dot = tr("দশমিক", "Decimal point")
     Column(Modifier.widthIn(max = 360.dp), Arrangement.spacedBy(8.dp)) {
         listOf("123", "456", "789", if (point) ".0<" else " 0<").forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
-                row.forEach { key ->
-                    if (key == ' ') { Spacer(Modifier.weight(1f)); return@forEach }
+            SpringRow(3, 8.dp, Modifier.height(IntrinsicSize.Max)) { i, touch, width ->
+                    val key = row[i]
+                    if (key == ' ') { Spacer(width); return@SpringRow }
                     val label = when (key) { '<' -> delete; '.' -> dot; else -> BanglaFormat.digits("$key", lang) }
                     val number = key != '<'
                     Button(
                         { onChange(if (number) value + key else value.dropLast(1)) }, ButtonDefaults.shapes(CircleShape, MaterialTheme.shapes.large),
-                        Modifier.weight(1f).fillMaxHeight().heightIn(min = 64.dp), enabled, contentPadding = PaddingValues(8.dp),
+                        width.fillMaxHeight().heightIn(min = 64.dp), enabled, interactionSource = touch, contentPadding = PaddingValues(8.dp),
                         colors = ButtonDefaults.buttonColors(if (number) keyColor else MaterialTheme.colorScheme.tertiaryContainer, if (number) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onTertiaryContainer),
                     ) {
                         Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
                             if (number) Text(if (key == '.') "." else label, style = MaterialTheme.typography.headlineSmallEmphasized) else Icon(Icons.AutoMirrored.Rounded.Backspace, null)
                         }
                     }
-                }
             }
         }
     }

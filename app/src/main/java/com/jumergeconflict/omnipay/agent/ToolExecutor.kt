@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.agent
 
+import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.data.AgentConnection
 import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.data.AgentPermission
@@ -228,7 +229,7 @@ class ToolExecutor(
             ok(say = lang.pick("অ্যাপের ভাষা বাংলা, কথার স্পিড ${BanglaFormat.toBangla("${s.speechRate}")}।", "The app is in English and the speech rate is ${s.speechRate}.")) {
                 put("language", s.language.code); put("voice_language", s.voiceLanguage.code); put("speech_rate", s.speechRate)
                 put("high_contrast", s.contrast != Contrast.STANDARD); put("accessibility_mode", s.accessibilityMode)
-                put("biometric_method", s.biometricMethod.key)
+                put("reduced_motion", s.reducedMotion); put("color_vision", s.colorVision.key); put("biometric_method", s.biometricMethod.key)
             }
         },
         "update_setting" to { a, _ -> updateSetting(a) },
@@ -267,7 +268,7 @@ class ToolExecutor(
 
     // ---- Used by both the tools and the Confirm/Cancel buttons ----
 
-    suspend fun confirmPayment(draftId: String, userSaidYes: Boolean): ToolResult =
+    suspend fun confirmPayment(draftId: String, userSaidYes: Boolean, sayBalance: Boolean = true): ToolResult =
         when (val r = drafts.confirm(draftId, userSaidYes, lang)) {
             is PayResult.Success -> {
                 pending.clear(PendingAction.Pay(draftId))
@@ -280,7 +281,7 @@ class ToolExecutor(
                 }
                 ok(
                     AssistantCard.Success(t, r.newBalance),
-                    what + lang.pick(" এখন ব্যালান্স ${money(r.newBalance)}।", " Your balance is now ${money(r.newBalance)}."),
+                    what + if (sayBalance) lang.pick(" এখন ব্যালান্স ${money(r.newBalance)}।", " Your balance is now ${money(r.newBalance)}.") else "",
                     final = true,
                 ) { put("status", "success"); put("transaction", t.toJson()); amount("new_balance", r.newBalance) }
             }
@@ -502,6 +503,14 @@ class ToolExecutor(
             settings.update { it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }
             done(if (on) lang.pick("হাই কনট্রাস্ট চালু করেছি।", "High contrast is on.") else lang.pick("হাই কনট্রাস্ট বন্ধ করেছি।", "High contrast is off."))
         }
+        "reduced_motion" -> a.bool("value")?.let { on ->
+            settings.update { it.copy(reducedMotion = on) }
+            done(if (on) lang.pick("নড়াচড়া কমিয়েছি।", "Reduced motion is on.") else lang.pick("নড়াচড়া আগের মতো করেছি।", "Reduced motion is off."))
+        }
+        "color_vision" -> ColorVision.fromKey(a.str("value")?.lowercase())?.let { v ->
+            settings.update { it.copy(colorVision = v) }
+            done(lang.pick("রং বদলেছি: ${v.bn}।", "Colours changed: ${v.en}."))
+        }
         // Anything else is deliberately out of the model's reach.
         else -> fail(AppError("UNKNOWN_SETTING", "এই সেটিংটা বদলানো যায় না।", "That setting can't be changed."))
     } ?: fail(INVALID_ARGUMENT)
@@ -565,7 +574,7 @@ class ToolExecutor(
 
     companion object {
         const val HOTLINE = "09600000000"
-        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "high_contrast", "accessibility_mode", "biometric_method")
+        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "high_contrast", "accessibility_mode", "reduced_motion", "color_vision", "biometric_method")
 
         private val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")

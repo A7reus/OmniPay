@@ -57,17 +57,18 @@ fun DateField(label: String, value: LocalDate?, latest: LocalDate, onPick: (Loca
     val shown = value?.let { BanglaFormat.date(it, lang) }
     val none = tr("বেছে নেওয়া হয়নি", "Not chosen")
     val action = tr("ক্যালেন্ডার খুলুন", "Open the calendar")
-    Box {
+    val touch = rememberTouch()
+    Box(Modifier.bouncy(touch, 0.98f)) {
         OutlinedTextField(
             shown.orEmpty(), {}, Modifier.fillMaxWidth().clearAndSetSemantics { }, readOnly = true, enabled = enabled, singleLine = true, shape = OutlinedTextFieldDefaults.roundedShape,
             label = { Text(label) }, leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
         )
         // Covers the field, so a tap anywhere opens the calendar and TalkBack finds one button instead of a text box that can't be typed in.
         Box(
-            Modifier.matchParentSize().padding(end = 56.dp).clickable(enabled, onClickLabel = action, role = Role.Button) { open = true }
+            Modifier.matchParentSize().padding(end = 56.dp).clickable(touch, null, enabled, action, Role.Button) { open = true }
                 .semantics { contentDescription = label; stateDescription = shown ?: none },
         )
-        IconButton(onMic, IconButtonDefaults.shapes(), Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp), enabled = enabled) { Icon(Icons.Rounded.Mic, tr("$label মুখে বলুন", "Say your ${label.lowercase()}")) }
+        RoundButton(MicIcon, tr("$label মুখে বলুন", "Say your ${label.lowercase()}"), onMic, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp, top = 8.dp), enabled)
     }
     if (open) Calendar(label, value, latest, { open = false }) { open = false; onPick(it) }
 }

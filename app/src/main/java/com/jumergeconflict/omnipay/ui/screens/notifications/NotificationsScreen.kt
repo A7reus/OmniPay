@@ -1,5 +1,10 @@
 package com.jumergeconflict.omnipay.ui.screens.notifications
 
+import androidx.compose.ui.semantics.contentDescription
+import com.jumergeconflict.omnipay.ui.components.rememberTouch
+import com.jumergeconflict.omnipay.ui.components.hideMoney
+import com.jumergeconflict.omnipay.ui.components.MoneyEye
+import com.jumergeconflict.omnipay.ui.components.RoundButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,9 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -43,6 +45,8 @@ fun NotificationsScreen(c: AppContainer, onBack: () -> Unit) {
     val lang = LocalLang.current
     val scope = rememberCoroutineScope()
     val notices by c.notices.notices.collectAsStateWithLifecycle(null)
+    val shown by c.ui.moneyShown.collectAsStateWithLifecycle()
+    val hidden = tr("লুকানো", "hidden")
     val unread = notices.orEmpty().count { !it.read }
     ScreenSummary(
         c.ui,
@@ -50,7 +54,8 @@ fun NotificationsScreen(c: AppContainer, onBack: () -> Unit) {
     )
     val count = if (unread > 0) tr("${BanglaFormat.toBangla("$unread")}টা নতুন", "$unread new") else tr("সব পড়া হয়েছে", "All read")
     OmniScaffold(Screen.NOTIFICATIONS.title(lang), onBack, tall = true, subtitle = count, actions = {
-        if (unread > 0) IconButton({ scope.launch { c.notices.markRead() } }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.DoneAll, tr("সব পড়া হয়েছে", "Mark all as read")) }
+        MoneyEye(c.ui)
+        if (unread > 0) RoundButton(Icons.Rounded.DoneAll, tr("সব পড়া হয়েছে", "Mark all as read"), { scope.launch { c.notices.markRead() } })
     }) { padding ->
         val list = notices ?: return@OmniScaffold
         if (list.isEmpty()) EmptyState(tr("কোনো নোটিফিকেশন নেই", "No notifications"))
@@ -59,12 +64,13 @@ fun NotificationsScreen(c: AppContainer, onBack: () -> Unit) {
                 val state = if (n.read) tr("পড়া হয়েছে", "Read") else tr("নতুন", "New")
                 SegmentedListItem(
                     { scope.launch { c.notices.markRead(listOf(n.id)) } }, ListItemDefaults.segmentedShapes(i, list.size), Modifier.semantics { stateDescription = state },
-                    colors = ListItemDefaults.segmentedColors(containerColor = cardColor),
+                    colors = ListItemDefaults.segmentedColors(containerColor = cardColor), interactionSource = rememberTouch(),
                     leadingContent = { IconBadge(Icons.Rounded.Notifications, container = if (n.read) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer) },
                     trailingContent = if (n.read) null else ({ Badge(containerColor = MaterialTheme.colorScheme.primary) }),
                     supportingContent = {
                         Column {
-                            Text(lang.pick(n.bodyBn, n.bodyEn))
+                            val body = lang.pick(n.bodyBn, n.bodyEn)
+                            if (shown) Text(body) else Text(hideMoney(body), Modifier.semantics { contentDescription = hideMoney(body, hidden) })
                             Text(BanglaFormat.dateTime(n.timestamp, lang), style = MaterialTheme.typography.bodySmall)
                         }
                     },

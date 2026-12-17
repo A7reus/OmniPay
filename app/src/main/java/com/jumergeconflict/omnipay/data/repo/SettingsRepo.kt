@@ -19,12 +19,26 @@ enum class BiometricMethod(val key: String, val bn: String, val en: String) {
     FACE("face", "মুখ", "Face"),
 }
 
+/** Which colours someone can tell apart. Each has its own scheme, see tools/generate_color_vision.py. */
+enum class ColorVision(val key: String, val bn: String, val en: String, val hintBn: String, val hintEn: String) {
+    STANDARD("standard", "সব রং চিনি", "I see all colours", "OmniPay-র নিজের রং", "OmniPay's own colours"),
+    PROTAN("red_weak", "লাল কম দেখি", "Red-weak", "প্রোটান: লাল গাঢ় লাগে, সবুজের সাথে মিশে যায়", "Protan: red looks dark and mixes with green"),
+    DEUTAN("green_weak", "সবুজ কম দেখি", "Green-weak", "ডিউটান: লাল আর সবুজ একই রকম লাগে", "Deutan: red and green look alike"),
+    TRITAN("blue_weak", "নীল কম দেখি", "Blue-weak", "ট্রাইটান: নীল-সবুজ আর হলুদ-গোলাপি একই রকম লাগে", "Tritan: blue and green, or yellow and pink, look alike"),
+    NONE("no_colour", "কোনো রং দেখি না", "I don't see colours", "শুধু হালকা আর গাঢ় দিয়ে আলাদা করা", "Told apart by light and dark alone");
+
+    companion object { fun fromKey(key: String?) = entries.firstOrNull { it.key == key } }
+}
+
 data class AppSettings(
     val language: Lang = Lang.BN,
     val voiceLanguage: Lang = Lang.BN,
     val speechRate: Float = 1f,
     val contrast: Contrast = Contrast.STANDARD,
     val accessibilityMode: Boolean = false,
+    /** The phone's own "remove animations" does the same. */
+    val reducedMotion: Boolean = false,
+    val colorVision: ColorVision = ColorVision.STANDARD,
     /** Tried first. The PIN is always there as the last resort. */
     val biometricMethod: BiometricMethod = BiometricMethod.FACE,
 ) {
@@ -49,6 +63,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
             p[RATE] = s.speechRate.coerceIn(0.5f, 2f)
             p[CONTRAST] = s.contrast.name
             p[ACCESSIBILITY] = s.accessibilityMode
+            p[REDUCED_MOTION] = s.reducedMotion
+            p[COLOR_VISION] = s.colorVision.key
             p[METHOD] = s.biometricMethod.key
         }
         _settings.value = read(prefs)
@@ -60,6 +76,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         speechRate = p[RATE] ?: 1f,
         contrast = Contrast.entries.firstOrNull { it.name == p[CONTRAST] } ?: Contrast.STANDARD,
         accessibilityMode = p[ACCESSIBILITY] ?: false,
+        reducedMotion = p[REDUCED_MOTION] ?: false,
+        colorVision = ColorVision.fromKey(p[COLOR_VISION]) ?: ColorVision.STANDARD,
         biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FACE,
     )
 
@@ -69,6 +87,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         val RATE = floatPreferencesKey("speech_rate")
         val CONTRAST = stringPreferencesKey("contrast")
         val ACCESSIBILITY = booleanPreferencesKey("accessibility_mode")
+        val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val COLOR_VISION = stringPreferencesKey("color_vision")
         val METHOD = stringPreferencesKey("verify_first")
     }
 }

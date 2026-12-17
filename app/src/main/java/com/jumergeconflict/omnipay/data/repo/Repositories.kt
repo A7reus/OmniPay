@@ -41,7 +41,7 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
 
     /** False when the server can't be reached. Doesn't ask again within [maxAgeMs]. */
     suspend fun refresh(maxAgeMs: Long): Boolean = lock.withLock {
-        (!stale.value && asked != 0L && clock() - asked in 0..maxAgeMs) || send { load() } is Answer.Ok
+        (!stale.value && asked != 0L && clock() - asked in 0 until maxAgeMs) || send { load() } is Answer.Ok
     }
 
     private suspend fun send(question: suspend Wallet.() -> Answer): Answer {

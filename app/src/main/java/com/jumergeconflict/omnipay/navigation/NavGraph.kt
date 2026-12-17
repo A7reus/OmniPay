@@ -1,5 +1,13 @@
 package com.jumergeconflict.omnipay.navigation
 
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import com.jumergeconflict.omnipay.ui.screens.settings.AccountScreen
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import com.jumergeconflict.omnipay.ui.components.rememberTouch
+import com.jumergeconflict.omnipay.ui.components.bouncy
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +71,9 @@ private val Screen.tabIcon
 private val AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs
     get() = listOf(initialState, targetState).all { Screen.fromKey(it.destination.route)?.isTab == true }
 
+private val LIVE = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS)
+private const val REFRESH_MS = 30_000L
+
 private fun NavHostController.open(screen: Screen) = navigate(screen.key) {
     launchSingleTop = true
     if (screen.isTab) popUpTo(graph.findStartDestination().id)
@@ -86,6 +97,13 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
         }
     }
 
+    // Money can arrive at any time. Only these screens show it, so only they keep asking.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(current) {
+        if (current in LIVE) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { c.account.refresh(); delay(REFRESH_MS) } }
+    }
+
+    val still = LocalReducedMotion.current
     val motion = MaterialTheme.motionScheme
     val fade = motion.defaultEffectsSpec<Float>()
     val quick = motion.fastEffectsSpec<Float>()
@@ -97,10 +115,12 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
         bottomBar = {
             if (current.isTab) ShortNavigationBar {
                 Screen.entries.filter { it.isTab }.forEach { tab ->
+                    val touch = rememberTouch()
                     ShortNavigationBarItem(
                         selected = tab == current,
                         onClick = { open(tab) },
-                        icon = { Icon(tab.tabIcon, contentDescription = null) },
+                        icon = { Icon(tab.tabIcon, contentDescription = null, Modifier.bouncy(touch, 0.8f)) },
+                        interactionSource = touch,
                         label = { Text(tab.title(LocalLang.current), maxLines = 1) },
                     )
                 }
@@ -111,16 +131,17 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
     ) { padding ->
         NavHost(
             nav, startDestination = Screen.HOME.key, modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-            // Tabs fade through. Going deeper moves forward, going back moves back.
-            enterTransition = { if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { it / 4 } },
-            exitTransition = { if (betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { -it / 4 } },
-            popEnterTransition = { if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { -it / 4 } },
-            popExitTransition = { if (betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { it / 4 } },
+            // Tabs fade through. Going deeper moves forward, going back moves back. With reduced motion, everything only fades.
+            enterTransition = { if (still) fadeIn(fade) else if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { it / 4 } },
+            exitTransition = { if (still || betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { -it / 4 } },
+            popEnterTransition = { if (still) fadeIn(fade) else if (betweenTabs) fadeIn(fade) + scaleIn(move(), 0.92f) else fadeIn(fade) + slideInHorizontally(move()) { -it / 4 } },
+            popExitTransition = { if (still || betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { it / 4 } },
         ) {
             composable(Screen.HOME.key) { HomeScreen(c, open) }
             composable(Screen.ACTIVITIES.key) { ActivitiesScreen(c) }
             composable(Screen.SCAN_QR.key) { ScanQrScreen(c) { open(Screen.QR_PAY) } }
             composable(Screen.SETTINGS.key) { SettingsScreen(c, open) }
+            composable(Screen.ACCOUNT.key) { AccountScreen(c, back, open) }
             composable(Screen.SEND_MONEY.key) { SendMoneyScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MOBILE_RECHARGE.key) { RechargeScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.QR_PAY.key) { QrPayScreen(c, back) { open(Screen.HOME) } }
