@@ -1,10 +1,10 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -65,7 +65,7 @@ fun rememberFaceReader(): FaceReader {
 /** Front cameras have no flash, so in the dark the screen itself lights the face. */
 @Composable
 fun LightTheFace(on: Boolean) {
-    val window = (LocalContext.current as? Activity)?.window ?: return
+    val window = LocalActivity.current?.window ?: return
     if (on) DisposableEffect(window) {
         fun set(level: Float) { window.attributes = window.attributes.apply { screenBrightness = level } }
         set(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL)
