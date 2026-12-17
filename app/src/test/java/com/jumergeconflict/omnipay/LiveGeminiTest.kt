@@ -19,11 +19,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The mentor demo script against the real Gemini API. Opt in: OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' */
+/** The README voice commands, as text, against the real Gemini API. Opt in: OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class LiveGeminiTest {
-    @Test fun `mentor demo script`() = runBlocking {
+    @Test fun `readme voice commands`() = runBlocking {
         assumeTrue(System.getenv("OMNIPAY_LIVE") == "1" && BuildConfig.GEMINI_API_KEY.isNotBlank())
         org.robolectric.shadows.ShadowLog.stream = System.out
         val models = listOf(BuildConfig.GEMINI_MODEL) + BuildConfig.GEMINI_FALLBACK_MODELS.split(",")
