@@ -1,0 +1,104 @@
+package com.jumergeconflict.omnipay.net
+
+import android.os.SystemClock
+import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.byteArrayPreferencesKey
+import androidx.datastore.preferences.core.edit
+import com.jumergeconflict.omnipay.security.Sealer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.util.concurrent.TimeUnit
+
+class HttpError(val code: Int) : IOException("HTTP $code")
+
+/**
+ * The OmniPay server (see /backend). The app carries no keys: each install asks for its own random token
+ * the first time, and keeps it encrypted. Calls throw [IOException] for network trouble and [IllegalArgumentException] for odd JSON.
+ */
+class Backend(private val baseUrl: String, private val store: DataStore<Preferences>, private val sealer: Sealer) {
+    private val http = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
+    private val lock = Mutex()
+    @Volatile private var token: String? = null
+    @Volatile private var lastAnswer = 0L
+
+    val configured get() = baseUrl.isNotBlank()
+
+    /** Free hosts sleep after 15 quiet minutes and then need about half a minute. */
+    val awake get() = lastAnswer != 0L && SystemClock.elapsedRealtime() - lastAnswer < 14 * 60_000
+
+    /** Called when the app comes to the front, so the server is up, and the token is ready, by the first question. */
+    suspend fun wake() {
+        if (!configured || (awake && token != null)) return
+        try {
+            send("health", null, null, 90_000)
+            currentToken(10_000)
+        } catch (e: IOException) {
+            Log.w(TAG, "The server didn't wake up: ${e.message}")
+        } catch (_: IllegalArgumentException) {
+            Log.w(TAG, "Unexpected reply from the server")
+        }
+    }
+
+    /** POSTs [body], or GETs when it is null. */
+    suspend fun call(path: String, body: JsonObject? = null, timeoutMs: Long = 4_000): JsonObject {
+        val mine = currentToken(timeoutMs)
+        return try {
+            send(path, body, mine, timeoutMs)
+        } catch (e: HttpError) {
+            if (e.code != 401) throw e
+            // The server no longer knows this install, for example after its database was reset.
+            lock.withLock { if (token == mine) { token = null; store.edit { it -= TOKEN } } }
+            send(path, body, currentToken(timeoutMs), timeoutMs)
+        }
+    }
+
+    private suspend fun currentToken(timeoutMs: Long): String = token ?: lock.withLock {
+        token ?: (saved() ?: register(timeoutMs)).also { token = it }
+    }
+
+    private suspend fun saved(): String? = store.data.first()[TOKEN]?.let {
+        try { sealer.open(it).decodeToString() } catch (_: GeneralSecurityException) { null }
+    }
+
+    private suspend fun register(timeoutMs: Long): String {
+        val new = requireNotNull(send("v1/installs", JsonObject(emptyMap()), null, timeoutMs)["token"]) { "No token" }.jsonPrimitive.content
+        try {
+            store.edit { it[TOKEN] = sealer.seal(new.encodeToByteArray()) }
+        } catch (e: GeneralSecurityException) {
+            Log.w(TAG, "Can't save the token, so it is used until the app closes", e)
+        }
+        return new
+    }
+
+    private suspend fun send(path: String, body: JsonObject?, bearer: String?, timeoutMs: Long): JsonObject = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("${baseUrl.trimEnd('/')}/$path").apply {
+            bearer?.let { header("Authorization", "Bearer $it") }
+            body?.let { post(it.toString().toRequestBody("application/json".toMediaType())) }
+        }.build()
+        val call = http.newCall(request).apply { timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS) }
+        call.execute().use { r ->
+            if (!r.isSuccessful) throw HttpError(r.code)
+            Json.parseToJsonElement(r.body.string()).jsonObject.also { lastAnswer = SystemClock.elapsedRealtime() }
+        }
+    }
+
+    private companion object {
+        const val TAG = "Backend"
+        val TOKEN = byteArrayPreferencesKey("install_token")
+    }
+}

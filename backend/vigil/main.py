@@ -1,6 +1,7 @@
-"""The API. /v1 is for the app (X-App-Key), /admin is for analysts (X-Admin-Key). Interactive docs at /docs."""
+"""The API. /v1 is for the app (a token per install), /admin is for analysts (X-Admin-Key). Interactive docs at /docs."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -13,9 +14,11 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from pydantic import AfterValidator, BaseModel, Field
+from fastapi.concurrency import run_in_threadpool
+from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
 from vigil import db, risk
+from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
 from vigil.features import compute
 from vigil.seed import seed_demo
@@ -25,9 +28,8 @@ log = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.keys = {"app": require("VIGIL_APP_KEY"), "admin": require("VIGIL_ADMIN_KEY")}
-    if app.state.keys["app"] == app.state.keys["admin"]:
-        raise RuntimeError("VIGIL_APP_KEY ships inside the app, so VIGIL_ADMIN_KEY must be different.")
+    app.state.admin_key = require("VIGIL_ADMIN_KEY")
+    app.state.gemini = Gemini()
     app.state.model = risk.Model()
     app.state.pool = db.open_pool(require("DATABASE_URL"))
     if os.getenv("VIGIL_SEED_DEMO") == "1":
@@ -35,6 +37,7 @@ async def lifespan(app: FastAPI):
             if seed_demo(c):
                 log.info("loaded the demo accounts")
     yield
+    await app.state.gemini.http.aclose()
     app.state.pool.close()
 
 
@@ -77,34 +80,31 @@ class StatusChange(BaseModel):
     analyst: str = Field(min_length=2, max_length=64)
 
 
-_hits: dict[str, deque] = defaultdict(deque)
+_hits: dict[tuple[str, str], deque] = defaultdict(deque)
 _hits_lock = threading.Lock()
 
 
-def _limit(request: Request, per_minute: int = 120) -> None:
+def _address(request: Request) -> str:
+    """Render sits behind Cloudflare, which sets this header itself. Without it every user would share one limit."""
+    if os.getenv("RENDER"):
+        if ip := request.headers.get("cf-connecting-ip"):
+            return ip
+        log.warning("No CF-Connecting-IP header: callers share one rate limit")
+    return request.client.host if request.client else "?"
+
+
+def _limit(request: Request, what: str = "any", most: int = 120, seconds: int = 60) -> None:
     """Simple per-address limit. It is per process, which is enough for one small instance."""
-    ip, now = request.client.host if request.client else "?", time.monotonic()
+    key, now = (what, _address(request)), time.monotonic()
     with _hits_lock:
         if len(_hits) > 10_000:
             _hits.clear()
-        q = _hits[ip]
-        while q and now - q[0] > 60:
+        q = _hits[key]
+        while q and now - q[0] > seconds:
             q.popleft()
-        if len(q) >= per_minute:
+        if len(q) >= most:
             raise HTTPException(429, "Too many requests")
         q.append(now)
-
-
-def app_key(request: Request, x_app_key: Annotated[str, Header()] = "") -> None:
-    _limit(request)
-    if not secrets.compare_digest(x_app_key.encode(), request.app.state.keys["app"].encode()):
-        raise HTTPException(401, "Wrong or missing X-App-Key")
-
-
-def admin_key(request: Request, x_admin_key: Annotated[str, Header()] = "") -> None:
-    _limit(request)
-    if not secrets.compare_digest(x_admin_key.encode(), request.app.state.keys["admin"].encode()):
-        raise HTTPException(401, "Wrong or missing X-Admin-Key")
 
 
 def connection(request: Request):
@@ -113,13 +113,78 @@ def connection(request: Request):
 
 
 Conn = Annotated[db.Connection, Depends(connection)]
-FOR_APP, FOR_ADMIN = [Depends(app_key)], [Depends(admin_key)]
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _bearer(request: Request) -> str:
+    kind, _, token = request.headers.get("authorization", "").partition(" ")
+    return _hash(token) if kind.lower() == "bearer" and token else ""
+
+
+def install(request: Request, c: Conn) -> None:
+    _limit(request)
+    if not c.execute("SELECT 1 FROM installs WHERE token_hash = %s", (_bearer(request),)).fetchone():
+        raise HTTPException(401, "Unknown install")
+
+
+def admin_key(request: Request, x_admin_key: Annotated[str, Header()] = "") -> None:
+    _limit(request)
+    if not secrets.compare_digest(x_admin_key.encode(), request.app.state.admin_key.encode()):
+        raise HTTPException(401, "Wrong or missing X-Admin-Key")
+
+
+FOR_APP, FOR_ADMIN = [Depends(install)], [Depends(admin_key)]
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health(c: Conn):
     c.execute("SELECT 1")
     return {"ok": True}
+
+
+@app.post("/v1/installs", status_code=201)
+def register(request: Request, c: Conn):
+    """Gives a new install its own token. It tells installs apart and limits them; it doesn't prove who the user is."""
+    _limit(request, "installs", most=30, seconds=3600)
+    token = secrets.token_urlsafe(32)
+    c.execute("INSERT INTO installs (token_hash) VALUES (%s)", (_hash(token),))
+    return {"token": token}
+
+
+def _count_ai_call(request: Request) -> None:
+    """Uses its own short connection, so a slow AI reply doesn't hold one."""
+    with request.app.state.pool.connection() as c:
+        install(request, c)
+        if not request.app.state.gemini.key:
+            raise HTTPException(503, "GEMINI_API_KEY is not set on the server")
+        c.execute("SELECT pg_advisory_xact_lock(20261218)")  # so parallel calls can't beat the limits
+        today = c.execute(
+            "SELECT coalesce(sum(ai_calls), 0) total, coalesce(sum(ai_calls) FILTER (WHERE token_hash = %s), 0) mine FROM installs WHERE ai_day = current_date",
+            (_bearer(request),)).fetchone()
+        if today["mine"] >= RULES["assistant"]["per_install_per_day"] or today["total"] >= RULES["assistant"]["per_day"]:
+            raise HTTPException(429, "Daily AI limit reached")
+        c.execute(
+            "UPDATE installs SET ai_calls = CASE WHEN ai_day = current_date THEN ai_calls + 1 ELSE 1 END, ai_day = current_date WHERE token_hash = %s",
+            (_bearer(request),))
+
+
+@app.post("/v1/assistant")
+async def assistant(request: Request):
+    """One turn of the voice assistant. Body: system, contents, tools (Gemini's formats). Returns Gemini's candidates."""
+    await run_in_threadpool(_count_ai_call, request)
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            raise HTTPException(413, "Too long")
+    try:
+        turn = Turn.model_validate_json(bytes(body))
+    except ValidationError as e:
+        raise HTTPException(422, [x["msg"] for x in e.errors()][:5]) from None
+    return await request.app.state.gemini.generate(turn)
 
 
 @app.post("/v1/assess", dependencies=FOR_APP)

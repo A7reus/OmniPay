@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from vigil import config, db, main
 
-APP, ADMIN = {"X-App-Key": "test-app"}, {"X-Admin-Key": "test-admin"}
+APP, ADMIN = {}, {"X-Admin-Key": "test-admin"}  # APP gets a fresh install token before every test
 TABLES = ", ".join(db.TABLES)
 
 
@@ -24,10 +24,10 @@ def url():
 @pytest.fixture
 def client(url, monkeypatch):
     with psycopg.connect(url, autocommit=True) as c:
-        if c.execute("SELECT to_regclass('accounts') t").fetchone()[0]:
-            c.execute(f"TRUNCATE {TABLES} CASCADE")
-    for k, v in {"DATABASE_URL": url, "VIGIL_APP_KEY": "test-app", "VIGIL_ADMIN_KEY": "test-admin", "VIGIL_SEED_DEMO": "1"}.items():
+        c.execute(f"DROP TABLE IF EXISTS {TABLES} CASCADE")
+    for k, v in {"DATABASE_URL": url, "GEMINI_API_KEY": "test-gemini", "VIGIL_ADMIN_KEY": "test-admin", "VIGIL_SEED_DEMO": "1"}.items():
         monkeypatch.setitem(os.environ, k, v)
     main._hits.clear()
     with TestClient(main.app) as t:
+        APP["Authorization"] = "Bearer " + t.post("/v1/installs").json()["token"]
         yield t

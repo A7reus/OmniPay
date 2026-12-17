@@ -50,8 +50,12 @@ CREATE TABLE IF NOT EXISTS reports (
   UNIQUE (reporter, phone), CHECK (reporter <> phone)
 );
 CREATE INDEX IF NOT EXISTS reports_phone ON reports (phone);
+CREATE TABLE IF NOT EXISTS installs (  -- each copy of the app gets its own token; only its hash is kept
+  token_hash TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ai_day DATE, ai_calls INT NOT NULL DEFAULT 0
+);
 """
-TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports")
+TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs")
 
 
 def open_pool(url: str) -> ConnectionPool:

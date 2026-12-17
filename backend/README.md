@@ -1,13 +1,15 @@
 # Vigil for OmniPay
 
-The fraud service. It keeps a record of every account (payments, reports, analyst decisions) and tells the app, before the user confirms, whether a payment looks risky and why, in Bangla and English.
+OmniPay's server. It does two things: it keeps the Gemini key and makes the voice assistant's AI calls, and it checks payments for fraud.
 
-Adapted from [Vigil](https://github.com/A7reus/Vigil), which was built for fraud analysts.
+For fraud, it keeps a record of every account (payments, reports, analyst decisions) and tells the app, before the user confirms, whether a payment looks risky and why, in Bangla and English.
+
+The fraud part is adapted from [Vigil](https://github.com/A7reus/Vigil), which was built for fraud analysts.
 
 ## Run
 
 ```bash
-./make-env.sh                  # .env with random keys
+./make-env.sh                  # .env with a random admin key. Add your GEMINI_API_KEY
 docker compose up -d --build   # API on localhost:8000, Postgres on localhost:5433
 curl localhost:8000/health     # interactive docs: http://localhost:8000/docs
 docker compose down -v         # stop and wipe the data; the demo accounts are reloaded next time
@@ -25,7 +27,8 @@ pytest                         # uses a separate vigil_test database
 | `.env` | |
 |---|---|
 | `DATABASE_URL` | Postgres. Tables are created on first start |
-| `VIGIL_APP_KEY` | Sent by the app. It is inside the APK, so it only keeps out casual traffic |
+| `GEMINI_API_KEY` | For the voice assistant, from [AI Studio](https://aistudio.google.com). Without it the app only knows simple commands |
+| `GEMINI_MODELS` | Optional. Models to try in order, separated by commas |
 | `VIGIL_ADMIN_KEY` | For analysts. Never put it in the app |
 | `VIGIL_SEED_DEMO` | `1` loads fictional demo accounts into an empty database |
 
@@ -44,10 +47,19 @@ Safeguards:
 - Clearing an account (`normal`) cancels its earlier reports. Every decision is logged with who made it and why.
 - People who *paid* a scammer aren't treated as suspects. Reporters' identities are never sent to the app.
 
+## The assistant
+
+`POST /v1/assistant` passes one conversation turn to Gemini and returns the reply. If a model is overloaded, the next one is tried. The conversation is neither stored nor logged here. Only text and function calls are accepted, up to 256 KB.
+
+Limits are in `thresholds.yaml`: 400 requests a day per install and 4,000 for everyone, so a misused token can't run up the bill. At the limit, the app falls back to simple commands.
+
 ## API
 
-| For the app (`X-App-Key`) | |
+Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30 an hour per address) and sends it as `Authorization: Bearer …`. Only a hash is stored.
+
+| For the app (install token) | |
 |---|---|
+| `POST /v1/assistant` | One turn of the voice assistant |
 | `POST /v1/assess` | Judge a payment before it happens. Changes no records |
 | `POST /v1/transactions` | Record a finished payment. Safe to repeat |
 | `POST /v1/reports` | Report a number |
@@ -80,22 +92,22 @@ What changed from Vigil: live Postgres records replace the CSV history, reasons 
 
 ## Hosting
 
-The team's copy runs at `https://omnipay-vigil.onrender.com`: a free Render web service in Singapore with a free Supabase database in Mumbai. Every push to `main` that touches `backend/` deploys itself. Ask a teammate for `VIGIL_APP_KEY`; never commit it.
+The team's copy runs at `https://omnipay-vigil.onrender.com`: a free Render web service in Singapore with a free Supabase database in Mumbai. Every push to `main` that touches `backend/` deploys itself.
 
 To host your own:
 1. **Supabase:** create a project, then Connect → **Session pooler** (port 5432). Add `?sslmode=require` to the end of that address. The direct address needs IPv6, which Render doesn't have, and the transaction pooler (6543) doesn't support prepared statements.
-2. **Render:** New → Web Service → this repo. Root directory `backend`, runtime Docker, plan Free, health check path `/health`. Add the four variables above, with that address as `DATABASE_URL` and new random keys (`openssl rand -hex 24`).
-3. **App:** set `VIGIL_URL=https://<your-service>.onrender.com` and the same `VIGIL_APP_KEY` in `local.properties`, then rebuild.
+2. **Render:** New → Web Service → this repo. Root directory `backend`, runtime Docker, plan Free, health check path `/health`. Add the variables above, with that address as `DATABASE_URL` and a new random admin key (`openssl rand -hex 24`).
+3. **App:** set `BACKEND_URL=https://<your-service>.onrender.com` in `local.properties`, then rebuild.
 
 Good to know:
-- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about a minute to start again. The app wakes it on launch. Until it's up, the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this, and also stops Supabase from pausing the database after a quiet week.
+- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, the assistant only knows simple commands and the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this, and also stops Supabase from pausing the database after a quiet week.
 - **The tables are locked.** Supabase exposes tables through its own web API, so row-level security is on for all of them with no policies. Keep it on for any table you add (`TABLES` in `vigil/db.py`).
 - **The demo account is shared.** Everyone who opens it is 01710000000, so they share its history and its limit of 5 reports a day. People who sign up have their own.
-- **Run one instance.** The rate limit is kept in memory. The service needs about 150 MB of memory.
+- **Run one instance.** The per-minute limits are kept in memory. On Render they use Cloudflare's `CF-Connecting-IP` header; on another host behind a proxy, change `_address` in `vigil/main.py`, or all users will share one limit. The service needs about 150 MB of memory.
 
 Any other host that runs a Dockerfile and offers Postgres works too. The container listens on `$PORT`.
 
 Before real users:
-- **Sign-in.** The app's claim of who is paying isn't verified, so someone with the app key could send fake reports or payments.
+- **Sign-in.** The app's claim of who is paying isn't verified, and anyone can get an install token, so someone could send fake reports or payments.
 - **Enforce on the server.** Once balances move to a backend, it must run this check itself.
 - **Privacy.** Phone numbers and payment history are stored. Decide on consent, retention and access.

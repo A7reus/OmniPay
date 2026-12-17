@@ -127,13 +127,15 @@ class FraudShieldTest {
         val requests = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { x ->
-            requests += "${x.requestURI} ${x.requestHeaders.getFirst("X-App-Key")} ${x.requestBody.readBytes().decodeToString()}"
-            val bytes = body.toByteArray()
-            x.sendResponseHeaders(status, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
+            val sent = x.requestBody.readBytes().decodeToString()
+            val register = x.requestURI.path == "/v1/installs"
+            if (!register) requests += "${x.requestURI} ${x.requestHeaders.getFirst("Authorization")} $sent"
+            val bytes = (if (register) """{"token":"t1"}""" else body).toByteArray()
+            x.sendResponseHeaders(if (register) 201 else status, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
         }
         server.start()
         try {
-            runBlocking { block(VigilClient("http://127.0.0.1:${server.address.port}/", "k", "dev", { "01710000000" }, CoroutineScope(Dispatchers.IO)), requests) }
+            runBlocking { block(VigilClient(testBackend("http://127.0.0.1:${server.address.port}/"), "dev", { "01710000000" }, CoroutineScope(Dispatchers.IO)), requests) }
         } finally {
             server.stop(0)
         }
@@ -142,14 +144,14 @@ class FraudShieldTest {
     @Test fun `client sends poisha and reads the verdict`() = withServer(200, """{"assessment_id":"a1","level":"danger","reasons":[],"message":{"bn":"বাংলা","en":"English"}}""") { client, requests ->
         assertEquals(Risk(RiskLevel.DANGER, "বাংলা", "English", "a1"), client.assess(DraftKind.QR_PAYMENT, "01910000103", 250_50))
         val sent = requests.single()
-        assertTrue(sent, sent.startsWith("/v1/assess k ") && "\"amount_poisha\":25050" in sent && "\"kind\":\"payment\"" in sent)
+        assertTrue(sent, sent.startsWith("/v1/assess Bearer t1 ") && "\"amount_poisha\":25050" in sent && "\"kind\":\"payment\"" in sent)
     }
 
     @Test fun `server trouble is reported as unchecked, never as safe`() {
         for ((status, body) in listOf(500 to "", 401 to "{}", 200 to "<html>", 200 to """{"level":"new-level"}""", 200 to "{}")) {
             withServer(status, body) { client, _ -> assertEquals("$status $body", Risk.UNCHECKED, client.assess(DraftKind.SEND, "01910000103", 100)) }
         }
-        val dead = VigilClient("http://127.0.0.1:1", "k", "d", { "01710000000" }, CoroutineScope(Dispatchers.IO))
+        val dead = VigilClient(testBackend("http://127.0.0.1:1"), "d", { "01710000000" }, CoroutineScope(Dispatchers.IO))
         assertEquals(Risk.UNCHECKED, runBlocking { dead.assess(DraftKind.SEND, "01910000103", 100) })
         assertNull(runBlocking { dead.lookUp("01910000103") })
     }

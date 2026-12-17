@@ -71,7 +71,6 @@ class FakeLlm(vararg replies: String) : LlmClient {
 class FakeShield(var risk: Risk? = null) : FraudShield {
     val paid = mutableListOf<Pair<Draft, Txn>>()
     val reported = mutableListOf<String>()
-    override fun wake() = Unit
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long) = risk
     override suspend fun lookUp(phone: String) = risk
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
@@ -84,12 +83,15 @@ object FakeSealer : com.jumergeconflict.omnipay.security.Sealer {
     override fun open(sealed: ByteArray) = seal(sealed)
 }
 
+fun testStore() = PreferenceDataStoreFactory.create { File.createTempFile("settings", ".preferences_pb").apply { delete() } }
+
+fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, testStore(), FakeSealer)
+
 fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val file = File.createTempFile("settings", ".preferences_pb").apply { delete() }
     return AppContainer(
         db = Room.inMemoryDatabaseBuilder(context, OmniPayDb::class.java).allowMainThreadQueries().build(),
-        store = PreferenceDataStoreFactory.create { file },
+        store = testStore(),
         realBiometrics = bio,
         speechInput = lazy { FakeSpeechInput() },
         speechOutput = lazy { speech },

@@ -127,11 +127,28 @@ def test_look_up_never_reveals_reporters(client):
 
 def test_keys(client):
     body = {"sender": ME, "receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
-    assert client.post("/v1/assess", json=body).status_code == 401
-    assert client.post("/v1/assess", json=body, headers=ADMIN).status_code == 401
+    for wrong in ({}, ADMIN, {"Authorization": "Bearer nope"}, {"Authorization": "Bearer "}, {"Authorization": APP["Authorization"].removeprefix("Bearer ")}):
+        assert client.post("/v1/assess", json=body, headers=wrong).status_code == 401, wrong
     assert client.get("/admin/accounts", headers=APP).status_code == 401
-    assert client.get("/admin/accounts", headers={"X-Admin-Key": "test-app"}).status_code == 401
+    assert client.get("/admin/accounts", headers={"X-Admin-Key": "nope"}).status_code == 401
     assert client.get("/health").json() == {"ok": True}
+
+
+def test_installs_get_their_own_token_and_only_the_hash_is_stored(client):
+    tokens = [client.post("/v1/installs").json()["token"] for _ in range(2)]
+    assert len(set(tokens)) == 2
+    with client.app.state.pool.connection() as c:
+        stored = str(c.execute("SELECT * FROM installs").fetchall())
+    assert not any(t in stored for t in tokens)
+    assert 429 in [client.post("/v1/installs").status_code for _ in range(30)]
+
+
+def test_behind_render_the_limit_is_per_caller(client, monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    def new(ip):
+        return client.post("/v1/installs", headers={"CF-Connecting-IP": ip, "X-Forwarded-For": "9.9.9.9"}).status_code
+    assert [new("1.1.1.1") for _ in range(31)][-1] == 429
+    assert new("2.2.2.2") == 201
 
 
 def test_bad_input_is_refused(client):

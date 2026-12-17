@@ -7,10 +7,15 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// GEMINI_API_KEY lives in local.properties (git-ignored). See README for why this is demo-only.
-val localProps = Properties().apply {
-    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+fun properties(file: String) = Properties().apply {
+    rootProject.file(file).takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+val localProps = properties("local.properties")
+val signing = properties("keystore.properties")
+
+// The one place to change the version is gradle.properties. 1.2.3 becomes version code 10203.
+val appVersion = providers.gradleProperty("omnipay.version").get()
+val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
 
 android {
     namespace = "com.jumergeconflict.omnipay"
@@ -20,18 +25,21 @@ android {
         applicationId = "com.jumergeconflict.omnipay"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-mvp"
-        // The bundled scanners are large. For a smaller APK to share: ./gradlew assembleDebug -Pabi=arm64-v8a,armeabi-v7a
+        versionCode = major * 10_000 + minor * 100 + patch
+        versionName = appVersion
+        // The bundled scanners are large. For a smaller APK to share: ./gradlew assembleRelease -Pabi=arm64-v8a,armeabi-v7a
         providers.gradleProperty("abi").orNull?.let { ndk.abiFilters += it.split(",") }
-        buildConfigField("String", "GEMINI_API_KEY", "\"${localProps.getProperty("GEMINI_API_KEY", "")}\"")
-        buildConfigField("String", "GEMINI_MODEL", "\"${localProps.getProperty("GEMINI_MODEL", "gemini-3.5-flash-lite")}\"")
-        // The fraud backend in /backend. Leave the URL empty to run without fraud checks.
-        buildConfigField("String", "VIGIL_URL", "\"${localProps.getProperty("VIGIL_URL", "")}\"")
-        buildConfigField("String", "VIGIL_APP_KEY", "\"${localProps.getProperty("VIGIL_APP_KEY", "")}\"")
-        // Tried in order when the main model is overloaded (HTTP 429/5xx).
-        buildConfigField("String", "GEMINI_FALLBACK_MODELS", "\"gemini-3.8-flash,gemini-3.6-flash\"")
+        // The server in /backend. An address, not a secret: nothing secret may go into BuildConfig, because anyone can read an APK.
+        buildConfigField("String", "BACKEND_URL", "\"${localProps.getProperty("BACKEND_URL", "https://omnipay-vigil.onrender.com")}\"")
     }
+    // Without keystore.properties (git-ignored) a release build is unsigned and can't be installed.
+    if (!signing.isEmpty) signingConfigs.create("release") {
+        storeFile = rootProject.file(signing.getProperty("storeFile"))
+        storePassword = signing.getProperty("password")
+        keyAlias = signing.getProperty("keyAlias")
+        keyPassword = signing.getProperty("password")
+    }
+    buildTypes.named("release") { signingConfig = signingConfigs.findByName("release") }
     buildFeatures {
         compose = true
         buildConfig = true

@@ -16,3 +16,7 @@ model:
   # Cut-offs are picked on validation data at these false-alarm rates (see train.py).
   caution_false_alarm_rate: 0.01
   danger_false_alarm_rate: 0.001
+assistant:
+  # Requests to Gemini. One spoken command takes one to three.
+  per_install_per_day: 400
+  per_day: 4000       # everyone together, so a misused token can't run up the bill

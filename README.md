@@ -4,29 +4,33 @@
 
 Android · Kotlin · Jetpack Compose · Gemini function calling · native Android speech. All money and data are mocked on the device.
 
-## Setup
+## Install
+
+Download the APK from [**Releases**](https://github.com/A7reus/OmniPay/releases/latest) on an Android 8.0+ phone and open it. Android asks you to allow installs from your browser. Nothing needs to be set up: the app talks to the team's server.
+
+If you have an older build shared before version 0.2.0, uninstall it first. It was signed differently, so Android refuses to update it.
+
+## Setup for development
 
 1. Install the current stable **Android Studio** (it must support Android Gradle Plugin 9.5) and JDK 17 or newer. Gradle downloads the rest, including SDK platform 37.2.
-2. `git clone https://github.com/A7reus/OmniPay.git`, then create `local.properties` in the project root (git-ignored):
-   ```properties
-   sdk.dir=/path/to/Android/Sdk
-   GEMINI_API_KEY=your-key-from-aistudio.google.com
-   # optional, default gemini-3.5-flash-lite
-   GEMINI_MODEL=gemini-3.8-flash
-   # optional: the fraud backend, see "Fraud protection". Leave out to run without it
-   VIGIL_URL=http://localhost:8000
-   VIGIL_APP_KEY=same-value-as-in-backend/.env
-   ```
+2. `git clone https://github.com/A7reus/OmniPay.git` and open it. Android Studio creates `local.properties` with your SDK path. **No API key is needed.**
 3. Build and test:
    ```bash
    ./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
-   ./gradlew assembleDebug -Pabi=arm64-v8a,armeabi-v7a   # smaller, phones only (no emulator)
    ./gradlew test
    ```
 
-> **API key warning.** The key is compiled into the APK, and anyone with the APK can extract it. That is acceptable for an MVP demo only. Production must send LLM calls through a backend that holds the key. Rotate the key after the demo.
+The app uses the team's server unless `local.properties` says otherwise: `BACKEND_URL=http://localhost:8000` for your own (see "Run the server yourself"), or `BACKEND_URL=` for none.
 
-Without a key, or offline, the app still runs. Balance, recent transactions and navigation work through a small keyword fallback.
+Offline, the app still runs. Balance, recent transactions and navigation work through a small keyword fallback.
+
+## No secrets in the app
+
+Anyone can unpack an APK, so nothing secret may go into it.
+
+- The **Gemini key** is only on the server. The app sends the conversation to the server, which calls Gemini.
+- Each install asks the server for **its own random token** the first time it runs, and keeps it encrypted. The server stores only a hash of it.
+- The token tells installs apart and limits them (400 AI requests a day each, 4,000 for everyone). It doesn't prove who the user is, or that the caller is really the app.
 
 ## Run on a real phone (recommended)
 
@@ -82,17 +86,7 @@ Before every payment the app asks the backend in [`backend/`](backend/) what is 
 | Danger | 5+ reports, flagged by an analyst, or very unusual | A warning, then a **second yes** before the fingerprint |
 | Blocked | An analyst froze the account | The payment is refused, with the reason |
 
-The team's copy is hosted at `https://omnipay-vigil.onrender.com`. To use it, put that address in `VIGIL_URL` and ask a teammate for `VIGIL_APP_KEY`.
-
-To run your own on this computer (needs Docker):
-```bash
-cd backend
-./make-env.sh               # creates backend/.env with random keys
-docker compose up -d --build
-grep VIGIL_APP_KEY .env     # copy this line into ../local.properties, with VIGIL_URL=http://localhost:8000
-adb reverse tcp:8000 tcp:8000   # lets a USB phone or emulator reach this computer; repeat after reconnecting
-```
-Then rebuild the app. Try sending ৳500 to these made-up numbers:
+Try sending ৳500 to these made-up numbers:
 
 | Number | Result |
 |---|---|
@@ -102,7 +96,19 @@ Then rebuild the app. Try sending ৳500 to these made-up numbers:
 | 01940000303 | Blocked |
 | 01799999999, with ৳9,000 | Caution: unusual amount, new number |
 
-Users can also ask "০১৭৪০০০০৩০১ নম্বরটা কি নিরাপদ?", say "এই নম্বরের নামে অভিযোগ করো", or report from a transaction's details. If the backend can't be reached, the app says the check didn't work and still lets the user decide. The API, analyst tools, hosting and model are described in [`backend/README.md`](backend/README.md).
+Users can also ask "০১৭৪০০০০৩০১ নম্বরটা কি নিরাপদ?", say "এই নম্বরের নামে অভিযোগ করো", or report from a transaction's details. If the backend can't be reached, the app says the check didn't work and still lets the user decide.
+
+### Run the server yourself
+
+The team's copy is at `https://omnipay-vigil.onrender.com`. To run one on your computer (needs Docker):
+```bash
+cd backend
+./make-env.sh               # creates backend/.env; add your GEMINI_API_KEY to it
+docker compose up -d --build
+echo 'BACKEND_URL=http://localhost:8000' >> ../local.properties
+adb reverse tcp:8000 tcp:8000   # lets a USB phone or emulator reach this computer; repeat after reconnecting
+```
+Then rebuild the debug app; release builds only accept `https`. The API, analyst tools, hosting and model are described in [`backend/README.md`](backend/README.md).
 
 ## How money is protected
 
@@ -118,24 +124,36 @@ Read-backs and success messages are built from the draft, not from model text. T
 
 | Path | What |
 |---|---|
-| `agent/` | Gemini client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
-| `security/` | `DraftManager`, biometrics, `FraudShield` (backend client), `FaceVault` |
+| `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
+| `security/` | `DraftManager`, biometrics, `FraudShield` (fraud checks), `FaceVault` |
+| `net/` | `Backend`: the server connection and this install's token |
 | `kyc/` | Reading the NID, the face scan, face matching |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |
 | `data/` | Room, DataStore, repositories, seed data |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
-| `/backend` | Fraud service: FastAPI, Postgres, scikit-learn |
+| `/backend` | Server: Gemini access and fraud checks. FastAPI, Postgres, scikit-learn |
 
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`.
 - **Copy:** strings sit next to their use as `tr("বাংলা", "English")`, so the language switches instantly and speech shares the same text.
 - **Adding a tool:** declare it in `ToolDeclarations` and add a handler in `ToolExecutor`. A test fails if the two don't match.
 - **Agent logos:** add `agent_grokbot.png` and `agent_openai_dots.png` to `res/drawable/`. They are picked up automatically.
-- **Live agent test:** `OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' -i` runs the voice commands above, as text, against the real API. It is skipped otherwise.
+- **Live agent test:** `OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' -i` runs the voice commands above, as text, against the real server and Gemini. It is skipped otherwise.
+
+## Releases
+
+Versions follow [semantic versioning](https://semver.org): new features raise the middle number, fixes the last one, and 1.0.0 will be the first version for real users. [`CHANGELOG.md`](CHANGELOG.md) lists the changes.
+
+1. Set `omnipay.version` in `gradle.properties`. It is the only place: the app's version name and code, the tag and the file name come from it.
+2. Add a section for it to `CHANGELOG.md`. It becomes the release notes.
+3. Commit, push, then run `tools/release.sh`. It runs the tests, builds and signs the APK, checks it for secrets, tags the commit and publishes the release.
+
+Signing needs `release.keystore` and `keystore.properties` in the project root (git-ignored; ask a teammate). **Keep a backup.** Without that keystore, nobody can install an update over an existing install.
 
 ## Known limitations and next steps
 
-- The Gemini key is in the app. **Next:** a backend proxy with auth and rate limits.
+- The server doesn't verify who is calling, so its limits are what prevents misuse. **Next:** real sign-in, and Play Integrity to check that the caller is the app.
+- The free server sleeps when unused and takes about half a minute to start. The app wakes it on opening; until then the assistant only knows simple commands.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
 - No wake word. The user taps the mic to start.
 - Agent links (GrokBot, OpenAI Dots) are mocked. **Next:** real integrations with scoped tokens.

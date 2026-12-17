@@ -2,14 +2,13 @@ package com.jumergeconflict.omnipay.security
 
 import android.util.Log
 import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.net.Backend
+import com.jumergeconflict.omnipay.net.HttpError
 import com.jumergeconflict.omnipay.util.Lang
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -18,12 +17,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /** UNKNOWN means the check itself failed. The user is told, because silence would sound like "safe". */
 enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED, UNKNOWN }
@@ -40,8 +34,6 @@ enum class ReportResult { SENT, ALREADY_REPORTED, LIMIT_REACHED, FAILED }
 
 /** The fraud backend (see /backend). */
 interface FraudShield {
-    /** Free hosts sleep when idle. Called when the app opens, so the backend is awake by the first payment. */
-    fun wake()
     /** Null when no backend is configured. Never throws for network trouble. */
     suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
@@ -51,7 +43,6 @@ interface FraudShield {
     fun paid(draft: Draft, txn: Txn)
 
     object Off : FraudShield {
-        override fun wake() = Unit
         override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = null
         override suspend fun lookUp(phone: String): Risk? = null
         override suspend fun report(phone: String) = ReportResult.FAILED
@@ -60,27 +51,19 @@ interface FraudShield {
 }
 
 class VigilClient(
-    private val baseUrl: String,
-    private val appKey: String,
+    private val backend: Backend,
     private val deviceId: String,
     private val myPhone: suspend () -> String,
     private val scope: CoroutineScope,
 ) : FraudShield {
-    // Short, because the user is waiting to hear the read-back.
-    private val http = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(4, TimeUnit.SECONDS).build()
-
-    private class HttpError(val code: Int) : IOException("HTTP $code")
-
-    override fun wake() { scope.launch { attempt { call("health") } } }
-
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = attempt {
-        parseRisk(call("v1/assess", transfer(kind, phone, amount)))
+        parseRisk(backend.call("v1/assess", transfer(kind, phone, amount)))
     } ?: Risk.UNCHECKED
 
-    override suspend fun lookUp(phone: String): Risk? = attempt { parseRisk(call("v1/accounts/$phone")) }
+    override suspend fun lookUp(phone: String): Risk? = attempt { parseRisk(backend.call("v1/accounts/$phone")) }
 
     override suspend fun report(phone: String): ReportResult = try {
-        val recorded = call("v1/reports", buildJsonObject { put("reporter", myPhone()); put("phone", phone) })["recorded"]
+        val recorded = backend.call("v1/reports", buildJsonObject { put("reporter", myPhone()); put("phone", phone) })["recorded"]
         if (recorded?.jsonPrimitive?.contentOrNull == "true") ReportResult.SENT else ReportResult.ALREADY_REPORTED
     } catch (e: HttpError) {
         if (e.code == 429) ReportResult.LIMIT_REACHED else ReportResult.FAILED
@@ -97,7 +80,7 @@ class VigilClient(
             // The transaction id makes repeats harmless.
             repeat(3) { n ->
                 val done = attempt {
-                    call("v1/transactions", transfer(draft.kind, txn.phone, txn.amount) {
+                    backend.call("v1/transactions", transfer(draft.kind, txn.phone, txn.amount) {
                         put("id", txn.id)
                         draft.risk?.assessmentId?.let { put("assessment_id", it) }
                     })
@@ -125,15 +108,6 @@ class VigilClient(
         Log.w("VigilClient", "Fraud check failed: ${e.message}"); null
     } catch (e: IllegalArgumentException) { // unexpected JSON
         Log.w("VigilClient", "Unexpected reply from the fraud backend"); null
-    }
-
-    private suspend fun call(path: String, body: JsonObject? = null): JsonObject = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("${baseUrl.trimEnd('/')}/$path").header("X-App-Key", appKey)
-            .apply { body?.let { post(it.toString().toRequestBody("application/json".toMediaType())) } }.build()
-        http.newCall(request).execute().use { r ->
-            if (!r.isSuccessful) throw HttpError(r.code)
-            Json.parseToJsonElement(r.body.string()).jsonObject
-        }
     }
 
     companion object {

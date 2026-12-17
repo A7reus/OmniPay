@@ -19,16 +19,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The README voice commands, as text, against the real Gemini API. Opt in: OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' */
+/** The README voice commands, as text, against the real server and Gemini. Opt in: OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class LiveGeminiTest {
     @Test fun `readme voice commands`() = runBlocking {
-        assumeTrue(System.getenv("OMNIPAY_LIVE") == "1" && BuildConfig.GEMINI_API_KEY.isNotBlank())
+        assumeTrue(System.getenv("OMNIPAY_LIVE") == "1")
         org.robolectric.shadows.ShadowLog.stream = System.out
-        val models = listOf(BuildConfig.GEMINI_MODEL) + BuildConfig.GEMINI_FALLBACK_MODELS.split(",")
+        val backend = testBackend(BuildConfig.BACKEND_URL)
+        backend.wake()
         val bio = FakeBiometrics()
-        val c = testContainer(bio, GeminiClient(BuildConfig.GEMINI_API_KEY, models))
+        val c = testContainer(bio, GeminiClient(backend))
         val events = mutableListOf<UiEvent>()
         c.scope.launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { c.ui.events.collect { events += it } }
         c.account.get()

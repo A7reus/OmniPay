@@ -22,6 +22,7 @@ import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
 import com.jumergeconflict.omnipay.data.seed.SeedData
 import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricHelper
 import com.jumergeconflict.omnipay.security.DraftManager
@@ -45,6 +46,8 @@ private val Context.settingsStore: DataStore<Preferences> by preferencesDataStor
 class OmniPayApp : Application() {
     val biometricHelper by lazy { BiometricHelper(this) }
 
+    private val backend by lazy { Backend(BuildConfig.BACKEND_URL, settingsStore, KeystoreSealer) }
+
     val container by lazy {
         AppContainer(
             db = Room.databaseBuilder(this, OmniPayDb::class.java, "omnipay.db").build(),
@@ -52,14 +55,8 @@ class OmniPayApp : Application() {
             realBiometrics = biometricHelper,
             speechInput = lazy { AndroidSpeechInput(this) },
             speechOutput = lazy { AndroidSpeechOutput(this) },
-            llm = GeminiClient(
-                BuildConfig.GEMINI_API_KEY,
-                (listOf(BuildConfig.GEMINI_MODEL) + BuildConfig.GEMINI_FALLBACK_MODELS.split(",")).filter { it.isNotBlank() }.distinct(),
-            ),
-            shield = { myPhone, scope ->
-                if (BuildConfig.VIGIL_URL.isBlank()) FraudShield.Off
-                else VigilClient(BuildConfig.VIGIL_URL, BuildConfig.VIGIL_APP_KEY, deviceId(), myPhone, scope)
-            },
+            llm = GeminiClient(backend),
+            shield = { myPhone, scope -> if (backend.configured) VigilClient(backend, deviceId(), myPhone, scope) else FraudShield.Off },
         )
     }
 
@@ -70,8 +67,9 @@ class OmniPayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container.scope.launch { SeedData.seedIfEmpty(container.db) }
-        container.shield.wake()
     }
+
+    fun wakeServer() { container.scope.launch { backend.wake() } }
 }
 
 /** Manual DI: one object graph. Tests build it with an in-memory DB and fakes. */

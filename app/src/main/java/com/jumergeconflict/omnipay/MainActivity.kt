@@ -15,6 +15,11 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
         setContent { OmniPayRoot(app.container) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as OmniPayApp).wakeServer()
+    }
+
     override fun onStop() {
         super.onStop()
         // Never keep the mic or the voice running in the background.
