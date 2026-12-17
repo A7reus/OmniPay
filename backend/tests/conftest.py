@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from vigil import access, config, db, main
 
-APP, ADMIN = {}, {"X-Admin-Key": "test-admin"}  # APP gets a fresh install token before every test
+APP, ADMIN = {}, {"X-Admin-Key": "test-admin"}  # APP is a fresh install with the demo account open, before every test
 TABLES = ", ".join(db.TABLES)
 
 
@@ -30,4 +30,18 @@ def client(url, monkeypatch):
     access.hits.clear()
     with TestClient(main.app) as t:
         APP["Authorization"] = "Bearer " + t.post("/v1/installs").json()["token"]
+        assert t.post("/v1/demo", headers=APP).status_code == 201
         yield t
+
+
+def sql(client, query, *args):
+    with client.app.state.pool.connection() as c:
+        r = c.execute(query, args or None)
+        return r.fetchall() if r.description else None
+
+
+def logged_in(client, phone, name="Test Person"):
+    """Headers of a phone logged in to [phone]'s account, without going through sign-up."""
+    sql(client, "INSERT INTO people (phone, name, nid_last4, pin_hash) VALUES (%s, %s, '7890', '') ON CONFLICT DO NOTHING", phone, name)
+    sql(client, "INSERT INTO installs (token_hash, phone, verified_at) VALUES (%s, %s, now()) ON CONFLICT DO NOTHING", access.hashed(phone), phone)
+    return {"Authorization": f"Bearer {phone}"}

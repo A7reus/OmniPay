@@ -1,4 +1,4 @@
-from conftest import ADMIN, APP
+from conftest import ADMIN, APP, logged_in, sql
 
 from vigil import db
 from vigil.seed import COLLECTOR, CONTACTS, FROZEN, ME, REPORTED, SCAMMER, SHOPS
@@ -6,8 +6,8 @@ from vigil.seed import COLLECTOR, CONTACTS, FROZEN, ME, REPORTED, SCAMMER, SHOPS
 STRANGER = "01799999999"
 
 
-def assess(client, receiver, taka=500, kind="send", sender=ME, device="phone-1"):
-    r = client.post("/v1/assess", headers=APP, json={"sender": sender, "receiver": receiver, "amount_poisha": taka * 100, "kind": kind, "device_id": device})
+def assess(client, receiver, taka=500, kind="send", headers=APP, device="phone-1"):
+    r = client.post("/v1/assess", headers=headers, json={"receiver": receiver, "amount_poisha": taka * 100, "kind": kind, "device_id": device})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -17,15 +17,15 @@ def codes(a):
 
 
 def report(client, reporter, phone):
-    return client.post("/v1/reports", headers=APP, json={"reporter": reporter, "phone": phone})
+    return client.post("/v1/reports", headers=APP if reporter == ME else logged_in(client, reporter), json={"phone": phone})
 
 
 def decide(client, phone, status):
     return client.post(f"/admin/accounts/{phone}/status", headers=ADMIN, json={"status": status, "reason": "reviewed", "analyst": "tester"})
 
 
-def pay(client, txn, receiver, taka=500, **extra):
-    return client.post("/v1/transactions", headers=APP, json={"id": txn, "sender": ME, "receiver": receiver, "amount_poisha": taka * 100, "kind": "send", "device_id": "phone-1", **extra})
+def pay(client, assessment, headers=APP, **extra):
+    return client.post("/v1/payments", headers=headers, json={"assessment_id": assessment["assessment_id"], "name_bn": "কেউ", "name_en": "Someone", **extra})
 
 
 def test_everyday_payments_are_silent(client):
@@ -61,7 +61,7 @@ def test_reports_build_up_and_one_person_cannot_condemn_a_number(client):
 
 def test_reports_alone_never_block(client):
     for n in range(40):
-        client.post("/v1/reports", headers=APP, json={"reporter": f"0166000{n:04d}", "phone": STRANGER})
+        report(client, f"0166000{n:04d}", STRANGER)
     assert assess(client, STRANGER)["level"] == "danger"
 
 
@@ -97,8 +97,9 @@ def test_victims_of_a_scammer_are_not_suspects(client):
 def test_shops_may_have_many_customers_but_a_personal_number_is_questioned(client):
     for n in range(9):
         for receiver in (SHOPS[0], STRANGER):
-            r = client.post("/v1/transactions", headers=APP, json={"id": f"T-{n}-{receiver}", "sender": f"0166000{n:04d}", "receiver": receiver, "amount_poisha": 50_000, "kind": "send", "device_id": "d"})
-            assert r.status_code == 201
+            sender = f"0166000{n:04d}"
+            sql(client, "INSERT INTO accounts (phone) VALUES (%s), (%s) ON CONFLICT DO NOTHING", sender, receiver)
+            sql(client, "INSERT INTO transactions (id, sender, receiver, amount_poisha, kind) VALUES (%s, %s, %s, 50000, 'send')", f"T-{n}-{receiver}", sender, receiver)
     assert "MANY_SENDERS" in codes(assess(client, STRANGER))
     assert "MANY_SENDERS" not in codes(assess(client, SHOPS[0]))
 
@@ -109,14 +110,8 @@ def test_checking_changes_nothing_but_completed_payments_do(client):
     assert client.get(f"/v1/accounts/{STRANGER}", headers=APP).json()["level"] == "safe"
     assert client.get(f"/admin/accounts/{STRANGER}", headers=ADMIN).json()["transactions"] == []
     a = assess(client, STRANGER)
-    assert pay(client, "TXN1", STRANGER, assessment_id=a["assessment_id"]).json() == {"recorded": True}
-    assert pay(client, "TXN1", STRANGER, assessment_id=a["assessment_id"]).json() == {"recorded": False}
+    assert [pay(client, a).status_code for _ in range(2)] == [201, 201]
     assert len(client.get(f"/admin/accounts/{STRANGER}", headers=ADMIN).json()["transactions"]) == 1
-
-
-def test_an_assessment_cannot_be_reused_for_another_payment(client):
-    a = assess(client, CONTACTS[0], 100)
-    assert pay(client, "TXN2", CONTACTS[0], 9000, assessment_id=a["assessment_id"]).status_code == 409
 
 
 def test_look_up_never_reveals_reporters(client):
@@ -126,7 +121,7 @@ def test_look_up_never_reveals_reporters(client):
 
 
 def test_keys(client):
-    body = {"sender": ME, "receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
+    body = {"receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
     for wrong in ({}, ADMIN, {"Authorization": "Bearer nope"}, {"Authorization": "Bearer "}, {"Authorization": APP["Authorization"].removeprefix("Bearer ")}):
         assert client.post("/v1/assess", json=body, headers=wrong).status_code == 401, wrong
     assert client.get("/admin/accounts", headers=APP).status_code == 401
@@ -152,7 +147,7 @@ def test_behind_render_the_limit_is_per_caller(client, monkeypatch):
 
 
 def test_bad_input_is_refused(client):
-    good = {"sender": ME, "receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
+    good = {"receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
     for bad in ({"amount_poisha": 0}, {"amount_poisha": -5}, {"amount_poisha": 10**12}, {"receiver": "123"}, {"receiver": "' OR 1=1 --"}, {"kind": "loan"}, {"device_id": ""}):
         assert client.post("/v1/assess", headers=APP, json={**good, **bad}).status_code == 422, bad
 
@@ -177,7 +172,7 @@ def test_other_database_roles_see_nothing(client, url):
 
 
 def test_a_new_user_is_not_warned_about_every_first_payment(client):
-    new = "01711111111"
-    assert assess(client, STRANGER, 500, sender=new)["level"] == "safe"
-    assert assess(client, STRANGER, 9000, sender=new)["level"] == "caution"
-    assert assess(client, SCAMMER, 500, sender=new)["level"] == "danger"  # the receiver's record still counts
+    new = logged_in(client, "01711111111")
+    assert assess(client, STRANGER, 500, headers=new)["level"] == "safe"
+    assert assess(client, STRANGER, 9000, headers=new)["level"] == "caution"
+    assert assess(client, SCAMMER, 500, headers=new)["level"] == "danger"  # the receiver's record still counts

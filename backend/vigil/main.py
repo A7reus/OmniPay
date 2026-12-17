@@ -7,18 +7,18 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
-from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import db, people, risk
-from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, acts_for, bearer, hashed, install, limit
+from vigil import db, people, risk, wallet
+from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
 from vigil.features import compute
 from vigil.seed import seed_demo
+from vigil.wallet import Mine
 
 log = logging.getLogger("uvicorn.error")
 
@@ -39,8 +39,9 @@ async def lifespan(app: FastAPI):
     app.state.pool.close()
 
 
-app = FastAPI(title="Vigil for OmniPay", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
 app.include_router(people.router)
+app.include_router(wallet.router)
 
 
 Kind = Literal["send", "payment", "recharge"]
@@ -48,20 +49,13 @@ Status = Literal["normal", "flagged", "frozen"]
 
 
 class Transfer(BaseModel):
-    sender: Phone
     receiver: Phone
     amount_poisha: int = Field(gt=0, le=100_000_00)
     kind: Kind
     device_id: str = Field(min_length=1, max_length=64)
 
 
-class Completed(Transfer):
-    id: str = Field(min_length=4, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
-    assessment_id: UUID | None = None
-
-
 class Report(BaseModel):
-    reporter: Phone
     phone: Phone
     category: Literal["scam", "impersonation", "wrong_number", "other"] = "scam"
 
@@ -121,46 +115,27 @@ async def assistant(request: Request):
 
 
 @app.post("/v1/assess", dependencies=FOR_APP)
-def assess(t: Transfer, request: Request, c: Conn):
-    """Call before the user confirms. Nothing here changes anyone's record."""
-    acts_for(request, c, t.sender)
-    features = compute(db.history(c, t.sender, t.receiver), now=time.time(), amount=t.amount_poisha / 100, receiver=t.receiver, kind=t.kind, device=t.device_id)
-    result = risk.assess(db.record(c, t.sender), db.record(c, t.receiver), features, request.app.state.model)
+def assess(t: Transfer, request: Request, c: Conn, my: Mine):
+    """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns."""
+    features = compute(db.history(c, my.phone, t.receiver), now=time.time(), amount=t.amount_poisha / 100, receiver=t.receiver, kind=t.kind, device=t.device_id)
+    result = risk.assess(db.record(c, my.phone), db.record(c, t.receiver), features, request.app.state.model)
     codes = [r["code"] for r in result["reasons"]]
-    ident = db.save_assessment(c, {**t.model_dump(), "level": result["level"], "score": result["score"], "reasons": codes, "features": features})
-    return {"assessment_id": ident, **{k: result[k] for k in ("level", "reasons", "message")}}
-
-
-@app.post("/v1/transactions", dependencies=FOR_APP, status_code=201)
-def completed(t: Completed, request: Request, c: Conn):
-    """Call after the money moved. This is what builds each account's record. Safe to repeat."""
-    acts_for(request, c, t.sender)
-    if t.assessment_id:
-        a = c.execute("SELECT sender, receiver, amount_poisha, kind FROM assessments WHERE id = %s", (t.assessment_id,)).fetchone()
-        if a != {"sender": t.sender, "receiver": t.receiver, "amount_poisha": t.amount_poisha, "kind": t.kind}:
-            raise HTTPException(409, "That assessment is for a different payment")
-    db.ensure_account(c, t.sender)
-    db.ensure_account(c, t.receiver)
-    c.execute("INSERT INTO devices (phone, device_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (t.sender, t.device_id))
-    new = c.execute(
-        "INSERT INTO transactions (id, sender, receiver, amount_poisha, kind, assessment_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-        (t.id, t.sender, t.receiver, t.amount_poisha, t.kind, t.assessment_id)).rowcount
-    return {"recorded": bool(new)}
+    ident = db.save_assessment(c, {**t.model_dump(), "owner": my.owner, "sender": my.phone, "level": result["level"], "score": result["score"], "reasons": codes, "features": features})
+    return {"assessment_id": ident, "strong": wallet.needs_strong(t.amount_poisha), **{k: result[k] for k in ("level", "reasons", "message")}}
 
 
 @app.post("/v1/reports", dependencies=FOR_APP, status_code=201)
-def report(r: Report, request: Request, c: Conn):
+def report(r: Report, c: Conn, my: Mine):
     """One report per person per number. A single report never triggers a warning by itself."""
-    if r.reporter == r.phone:
+    if my.phone == r.phone:
         raise HTTPException(422, "You can't report your own number")
-    acts_for(request, c, r.reporter)
-    db.ensure_account(c, r.reporter)
-    c.execute("SELECT 1 FROM accounts WHERE phone = %s FOR UPDATE", (r.reporter,))  # so parallel reports can't beat the limit
-    today = c.execute("SELECT count(*) n FROM reports WHERE reporter = %s AND created_at > now() - interval '1 day'", (r.reporter,)).fetchone()["n"]
+    db.ensure_account(c, my.phone)
+    c.execute("SELECT 1 FROM accounts WHERE phone = %s FOR UPDATE", (my.phone,))  # so parallel reports can't beat the limit
+    today = c.execute("SELECT count(*) n FROM reports WHERE reporter = %s AND created_at > now() - interval '1 day'", (my.phone,)).fetchone()["n"]
     if today >= RULES["reports"]["per_reporter_per_day"]:
         raise HTTPException(429, "Daily report limit reached")
     db.ensure_account(c, r.phone)
-    new = c.execute("INSERT INTO reports (reporter, phone, category) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (r.reporter, r.phone, r.category)).rowcount
+    new = c.execute("INSERT INTO reports (reporter, phone, category) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (my.phone, r.phone, r.category)).rowcount
     return {"recorded": bool(new)}
 
 

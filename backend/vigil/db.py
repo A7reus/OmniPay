@@ -61,9 +61,32 @@ CREATE TABLE IF NOT EXISTS people (  -- OmniPay accounts. How each column is pro
 );
 ALTER TABLE installs  -- the account this phone is logged in to, and its fingerprint key
   ADD COLUMN IF NOT EXISTS phone TEXT, ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS finger_key TEXT,
-  ADD COLUMN IF NOT EXISTS challenge TEXT, ADD COLUMN IF NOT EXISTS challenge_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS challenge TEXT, ADD COLUMN IF NOT EXISTS challenge_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS demo BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE assessments  -- whose payment it is, and when they approved it
+  ADD COLUMN IF NOT EXISTS owner TEXT, ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS approved_by TEXT;
+CREATE INDEX IF NOT EXISTS transactions_assessment ON transactions (assessment_id);
+CREATE TABLE IF NOT EXISTS wallets (  -- everything the app shows about an account: wallet.py
+  owner TEXT PRIMARY KEY, balance BIGINT NOT NULL CHECK (balance >= 0), created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS entries (  -- one person's side of a payment, under the name they know the other by
+  owner TEXT NOT NULL REFERENCES wallets ON DELETE CASCADE, id TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('sent', 'received', 'recharge', 'payment')),
+  name_bn TEXT NOT NULL, name_en TEXT NOT NULL, phone TEXT NOT NULL, amount BIGINT NOT NULL CHECK (amount > 0), note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner, id)
+);
+CREATE INDEX IF NOT EXISTS entries_recent ON entries (owner, created_at DESC);
+CREATE TABLE IF NOT EXISTS notices (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, owner TEXT NOT NULL REFERENCES wallets ON DELETE CASCADE,
+  title_bn TEXT NOT NULL, title_en TEXT NOT NULL, body_bn TEXT NOT NULL, body_en TEXT NOT NULL,
+  read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notices_recent ON notices (owner, created_at DESC);
+CREATE TABLE IF NOT EXISTS agents (
+  owner TEXT NOT NULL REFERENCES wallets ON DELETE CASCADE, agent TEXT NOT NULL, permissions TEXT[] NOT NULL, PRIMARY KEY (owner, agent)
+);
 """
-TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people")
+TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices", "agents")
 
 
 def open_pool(url: str) -> ConnectionPool:
@@ -128,6 +151,6 @@ def set_status(c: Connection, phone: str, status: str, reason: str, analyst: str
 
 def save_assessment(c: Connection, a: dict) -> str:
     return str(c.execute(
-        "INSERT INTO assessments (sender, receiver, amount_poisha, kind, device_id, level, score, reasons, features) "
-        "VALUES (%(sender)s, %(receiver)s, %(amount_poisha)s, %(kind)s, %(device_id)s, %(level)s, %(score)s, %(reasons)s, %(features)s) RETURNING id",
+        "INSERT INTO assessments (owner, sender, receiver, amount_poisha, kind, device_id, level, score, reasons, features) "
+        "VALUES (%(owner)s, %(sender)s, %(receiver)s, %(amount_poisha)s, %(kind)s, %(device_id)s, %(level)s, %(score)s, %(reasons)s, %(features)s) RETURNING id",
         {**a, "features": Jsonb(a["features"])}).fetchone()["id"])

@@ -14,6 +14,7 @@ import hmac
 import os
 import secrets
 from typing import Annotated, Literal
+from uuid import UUID
 
 import numpy as np
 from cryptography.exceptions import InvalidSignature, InvalidTag
@@ -24,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, Field
 
-from vigil import db
+from vigil import db, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, limit
 from vigil.config import RULES, require
 from vigil.seed import ME
@@ -74,6 +75,7 @@ class Proof(BaseModel):
     pin: str = Field("", max_length=8)
     frames: list[Face] = Field([], max_length=10)
     signature: str = Field("", max_length=200)
+    assessment_id: UUID | None = None  # the payment this approves, if it is for one
 
 
 class FingerKey(BaseModel):
@@ -158,7 +160,7 @@ def _profile(c: db.Connection, request: Request, phone: str) -> dict:
 def _log_in(c: db.Connection, request: Request, phone: str) -> None:
     """A fingerprint key belongs to one account on one phone, so switching accounts drops it."""
     c.execute(
-        "UPDATE installs SET finger_key = CASE WHEN phone = %(p)s THEN finger_key END, phone = %(p)s, verified_at = now() WHERE token_hash = %(t)s",
+        "UPDATE installs SET finger_key = CASE WHEN phone = %(p)s THEN finger_key END, phone = %(p)s, verified_at = now(), demo = false WHERE token_hash = %(t)s",
         {"p": phone, "t": bearer(request)})
 
 
@@ -203,12 +205,19 @@ def challenge(request: Request, c: Conn):
 
 @router.post("/v1/verify", dependencies=FOR_APP)
 def verify(proof: Proof, request: Request, c: Conn):
-    """Logs in, unlocks or approves a payment. The answer never says how close a face was, so it can't be used to search for a match."""
+    """Logs in, unlocks or approves one payment. The answer never says how close a face was, so it can't be used to search for a match."""
     limit(request, "verify", most=30)
     rules = RULES["identity"]
     person = c.execute("SELECT *, greatest(0, extract(epoch FROM pin_locked_until - now()))::float8 AS wait FROM people WHERE phone = %s FOR UPDATE", (proof.phone,)).fetchone()
     if not person:
         return _refuse("no_account", 404)
+    payment = None
+    if proof.assessment_id:
+        payment = c.execute("SELECT id, amount_poisha FROM assessments WHERE id = %s AND owner = %s", (proof.assessment_id, proof.phone)).fetchone()
+        if not payment:
+            return _refuse("no_assessment", 404)
+        if proof.method == "face" and wallet.needs_strong(payment["amount_poisha"]):
+            return _refuse("face_not_enough")
 
     if proof.method == "pin":
         if person["wait"]:
@@ -237,6 +246,8 @@ def verify(proof: Proof, request: Request, c: Conn):
     # Too many wrong faces turn face login off until the owner proves themselves another way.
     c.execute("UPDATE people SET face_fails = 0, pin_fails = CASE WHEN %s THEN pin_fails ELSE 0 END WHERE phone = %s", (proof.method == "face", proof.phone))
     _log_in(c, request, proof.phone)
+    if payment:
+        c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = %s", (proof.method, payment["id"]))
     return _profile(c, request, proof.phone)
 
 
@@ -278,12 +289,13 @@ def change_pin(n: ChangePin, request: Request, c: Conn):
 
 def _delete(c: db.Connection, phone: str) -> bool:
     c.execute("UPDATE installs SET phone = NULL, finger_key = NULL, verified_at = NULL WHERE phone = %s", (phone,))
+    wallet.delete(c, phone)
     return bool(c.execute("DELETE FROM people WHERE phone = %s", (phone,)).rowcount)
 
 
 @router.delete("/v1/me", dependencies=FOR_APP)
 def delete_me(request: Request, c: Conn):
-    """Removes the account, face, PIN and fingerprint keys. Fraud records about the number stay, or scammers could wipe theirs."""
+    """Removes the account, its balance and history, the face, the PIN and the fingerprint keys. Fraud records about the number stay, or scammers could wipe theirs."""
     return {"deleted": _delete(c, _just_verified(c, request))}
 
 

@@ -78,14 +78,6 @@ def install(request: Request, c: Conn) -> None:
         raise HTTPException(401, "Unknown install")
 
 
-def acts_for(request: Request, c: db.Connection, phone: str) -> None:
-    """Once a number has an OmniPay account, only a phone logged in to it may pay or report as that number."""
-    if c.execute(
-        "SELECT 1 FROM people p WHERE phone = %s AND NOT EXISTS (SELECT 1 FROM installs i WHERE i.token_hash = %s AND i.phone = p.phone)",
-        (phone, bearer(request))).fetchone():
-        raise HTTPException(403, "This phone isn't logged in to that account")
-
-
 def admin_key(request: Request, x_admin_key: Annotated[str, Header()] = "") -> None:
     limit(request)
     if not secrets.compare_digest(x_admin_key.encode(), request.app.state.admin_key.encode()):

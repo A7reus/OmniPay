@@ -1,4 +1,5 @@
-"""Fictional accounts that match the app's demo user, so every kind of warning can be tried. Numbers are patterned as fake."""
+"""Fictional data: what a new account starts with, and accounts with bad records, so every kind of warning can be tried.
+Numbers are patterned as fake."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -12,14 +13,23 @@ CONTACTS = ["01710000101", "01810000102", "01910000103", "01610000104", "0151000
 SHOPS = ["01730000201", "01830000202", "01930000203"]
 REPORTED, SCAMMER, FROZEN, COLLECTOR = "01740000301", "01840000302", "01940000303", "01640000304"
 
-# The same history the app shows for the demo user: (days ago, sender, receiver, taka, kind)
-PAST = [
-    (0.1, CONTACTS[6], ME, 3000, "send"), (0.3, ME, SHOPS[2], 120, "payment"), (1.1, ME, CONTACTS[2], 500, "send"),
-    (2, ME, ME, 50, "recharge"), (3.2, ME, SHOPS[0], 845, "payment"), (5, ME, CONTACTS[5], 2000, "send"),
-    (6.2, CONTACTS[4], ME, 750, "send"), (8, ME, SHOPS[1], 430, "payment"), (10.1, ME, CONTACTS[0], 1000, "send"),
-    (12, ME, CONTACTS[5], 100, "recharge"), (15, CONTACTS[1], ME, 1500, "send"), (18, ME, CONTACTS[3], 650, "send"),
-    (21.2, ME, SHOPS[0], 1260, "payment"), (25, ME, ME, 200, "recharge"), (29, CONTACTS[6], ME, 5000, "send"),
+NAMES = dict(zip(CONTACTS + SHOPS, [
+    ("রহিম", "Rahim"), ("রহিম উদ্দিন", "Rahim Uddin"), ("করিম", "Karim"), ("ফাতেমা", "Fatema"), ("সুমি", "Sumi"), ("আম্মু", "Ammu"), ("আব্বু", "Abbu"),
+    ("নাসরিন আক্তার", "Nasrin Akter"), ("মায়ের দোয়া স্টোর", "Mayer Doa Store"), ("সেবা ফার্মেসি", "Sheba Pharmacy"), ("বটতলা ক্যান্টিন", "Bottola Canteen"),
+]))
+
+# What every new account starts with, newest first: (days ago, type, other number, taka, note). ME stands for the owner's own number.
+START_POISHA = 12_450_75
+STARTER = [
+    (0.125, "received", CONTACTS[6], 3000, "হাতখরচ"), (0.3, "payment", SHOPS[2], 120, None), (1.1, "sent", CONTACTS[2], 500, None),
+    (2, "recharge", ME, 50, None), (3.2, "payment", SHOPS[0], 845, None), (5, "sent", CONTACTS[5], 2000, "বাজার খরচ"),
+    (6.2, "received", CONTACTS[4], 750, None), (8, "payment", SHOPS[1], 430, None), (10.1, "sent", CONTACTS[0], 1000, None),
+    (12, "recharge", CONTACTS[5], 100, None), (15, "received", CONTACTS[1], 1500, None), (18, "sent", CONTACTS[3], 650, None),
+    (21.2, "payment", SHOPS[0], 1260, None), (25, "recharge", ME, 200, None), (29, "received", CONTACTS[6], 5000, None),
 ]
+# The same history in the fraud records of the shared demo number: (days ago, sender, receiver, taka, kind)
+PAST = [(days, other, ME, taka, "send") if kind == "received" else (days, ME, other, taka, "send" if kind == "sent" else kind)
+        for days, kind, other, taka, _ in STARTER]
 
 
 def seed_demo(c: Connection) -> bool:

@@ -26,3 +26,9 @@ identity:
   face_tries: 10          # wrong faces before face login is off until the PIN or fingerprint is used
   pin_tries: 5
   pin_lock_minutes: 15
+  login_hours: 24         # how long a phone stays logged in without a new proof. The app asks for one each time it opens.
+payments:
+  strong_taka: 5000       # from this amount a face isn't enough: the PIN or the fingerprint is needed
+  max_taka: 25000
+  recharge_min_taka: 20
+  recharge_max_taka: 1000

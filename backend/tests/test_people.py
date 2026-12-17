@@ -2,7 +2,7 @@ import base64
 
 import numpy as np
 import pytest
-from conftest import ADMIN, APP
+from conftest import ADMIN, APP, sql
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -39,12 +39,6 @@ def verify(client, method, headers=APP, **more):
 
 def by_face(client, similarity, frames=3, headers=APP):
     return verify(client, "face", headers, frames=[face(i + 10, OWNER, similarity) for i in range(frames)])
-
-
-def sql(client, query):
-    with client.app.state.pool.connection() as c:
-        r = c.execute(query)
-        return r.fetchall() if r.description else None
 
 
 @pytest.fixture
@@ -160,12 +154,28 @@ def test_deleting_an_account(client, finger):
 
 
 def test_only_a_logged_in_phone_acts_for_an_account(client):
-    pay = {"sender": PHONE, "receiver": "01799999999", "amount_poisha": 100, "kind": "send", "device_id": "d"}
+    check = {"receiver": "01799999999", "amount_poisha": 100, "kind": "send", "device_id": "d"}
     sign_up(client)
-    stranger = new_phone(client)
-    assert client.post("/v1/assess", headers=APP, json=pay).status_code == 200
-    assert client.post("/v1/assess", headers=stranger, json=pay).status_code == 403
-    assert client.post("/v1/transactions", headers=stranger, json={**pay, "id": "T-1234"}).status_code == 403
-    assert client.post("/v1/reports", headers=stranger, json={"reporter": PHONE, "phone": "01799999999"}).status_code == 403
-    by_face(client, 0.9, headers=stranger)
-    assert client.post("/v1/assess", headers=stranger, json=pay).status_code == 200
+    other = new_phone(client)
+
+    def allowed(headers):
+        calls = (client.get("/v1/me", headers=headers), client.post("/v1/assess", headers=headers, json=check), client.post("/v1/reports", headers=headers, json={"phone": "01799999999"}))
+        return {r.status_code < 300 for r in calls}
+    assert allowed(APP) == {True}
+    assert allowed(other) == {False}
+    by_face(client, 0.9, headers=other)
+    assert allowed(other) == {True}
+    client.post("/v1/me/logout", headers=other)
+    assert (allowed(other), allowed(APP)) == ({False}, {True})
+    sql(client, "UPDATE installs SET verified_at = now() - interval '25 hours'")
+    assert client.get("/v1/me", headers=APP).json()["detail"] == {"reason": "log_in"}
+
+
+def test_logging_out_keeps_the_fingerprint_for_next_time(client, finger):
+    sign_up(client)
+    add_finger(client, finger)
+    client.post("/v1/me/logout", headers=APP)
+    assert client.put("/v1/me/pin", headers=APP, json={"pin": "97531"}).status_code == 403
+    code = client.post("/v1/challenge", headers=APP).json()["challenge"]
+    assert verify(client, "fingerprint", signature=finger[1](code)).status_code == 200
+    assert client.get("/v1/me", headers=APP).status_code == 200
