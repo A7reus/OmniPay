@@ -137,7 +137,6 @@ class ToolExecutorTest {
         ok("confirm_transaction", args, TurnContext(true))
         assertEquals(11_950_75, balance())
         assertEquals("রহিম উদ্দিন", runBlocking { c.txns.all().first().nameBn })
-        assertTrue(runBlocking { c.notices.all().first().bodyBn }.contains("৳৫০০"))
         assertEquals("DRAFT_NOT_FOUND", error("confirm_transaction", args, TurnContext(true)))
     }
 

@@ -131,7 +131,7 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
     Box(Modifier.fillMaxSize().semantics { paneTitle = title }) {
         if (s.verifying) {
             val known by produceState<Boolean?>(null, s.phone) { value = vm.onThisPhone(s.phone) }
-            known?.let { VerifyScreen(c, s.phone, tr("OmniPay-তে লগ ইন", "Log in to OmniPay"), BanglaFormat.digits(s.phone, lang), { vm.stopVerifying() }, it, vm::stopVerifying, vm::onVerified) }
+            known?.let { VerifyScreen(c, s.phone, tr("OmniPay-তে লগ ইন", "Log in to OmniPay"), BanglaFormat.digits(s.phone, lang), { vm.stopVerifying() }, it, onNoAccount = vm::stopVerifying, onOk = vm::onVerified) }
         } else when (s.step) {
             AuthStep.NID -> NidStep(c, vm)
             AuthStep.FACE -> FaceStep(c, AuthStep.FACE, { vm.back(registered) }, vm::onFaceDone)
@@ -144,7 +144,6 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
 private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicAccess, registered: Boolean, canGoBack: Boolean) {
     val lang = LocalLang.current
     val context = LocalContext.current
-    val settings by c.settings.settings.collectAsStateWithLifecycle()
     val speech by vm.speech.collectAsStateWithLifecycle()
     val listening = speech as? SpeechState.Listening
     val withMic = mic.touch
@@ -224,7 +223,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                     }
                 }
                 if (s.step == AuthStep.WELCOME || s.step == AuthStep.CONSENT) ErrorText(s.error?.text(lang))
-                if (BuildConfig.DEBUG && s.step in setOf(AuthStep.WELCOME, AuthStep.LOGIN)) DebugTools(c, vm, settings.fakeBiometrics)
+                if (BuildConfig.DEBUG && s.step in setOf(AuthStep.WELCOME, AuthStep.LOGIN)) DebugTools(vm)
             }
         }
         if (s.step != AuthStep.PIN) Column(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.End) {
@@ -301,13 +300,9 @@ internal fun android.content.Context.openFingerprintSettings() {
 }
 
 @Composable
-private fun DebugTools(c: AppContainer, vm: AuthViewModel, fake: Boolean) {
-    val scope = rememberCoroutineScope()
+private fun DebugTools(vm: AuthViewModel) {
     Spacer(Modifier.height(8.dp))
     TextButton(vm::openDemo) { Text("DEBUG: open the demo account, no NID", style = MaterialTheme.typography.labelSmall) }
-    TextButton({ scope.launch { c.settings.update { it.copy(fakeBiometrics = !it.fakeBiometrics) } } }) {
-        Text("DEBUG: fake biometrics ${if (fake) "ON" else "OFF"}", style = MaterialTheme.typography.labelSmall)
-    }
 }
 
 /** Speaks camera guidance. Waits for the last hint to finish, ignores flicker, and repeats while nothing changes. TalkBack reads the same text from the screen. */

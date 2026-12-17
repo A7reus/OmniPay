@@ -28,22 +28,23 @@ class FraudShieldTest {
     private val bio = FakeBiometrics()
     private val shield = FakeShield()
     private val llm = FakeLlm()
-    private val c = testContainer(bio, llm, shield = shield).also { runBlocking { it.account.get() } }
+    private val wallet = FakeWallet()
+    private val c = testContainer(bio, llm, shield = shield, wallet = wallet)
     private val cards = mutableListOf<AssistantCard>()
     private val start = 12_450_75L
 
-    private fun risk(level: RiskLevel) = Risk(level, "সাবধান বার্তা।", "Warning text.")
+    private fun risk(level: RiskLevel) = Risk(level, "সাবধান বার্তা।", "Warning text.", "a1")
     private fun say(text: String) = runBlocking { c.orchestrator.handle(text) { cards += it } }
     private fun balance() = runBlocking { c.account.balance() }
     private fun sendKarim() { llm.enqueue(FakeLlm.call("prepare_send_money", """{"recipient":"করিম","amount":500}""")) }
 
-    @Test fun `a safe payment says nothing about risk and is added to the records`() {
+    @Test fun `a safe payment says nothing about risk`() {
         shield.risk = Risk(RiskLevel.SAFE)
         sendKarim()
         assertTrue(say("করিমকে ৫০০ টাকা পাঠাও").text.startsWith("করিম"))
         say("হ্যাঁ")
         assertEquals(start - 500_00, balance())
-        assertEquals(listOf("01910000103"), shield.paid.map { it.second.phone })
+        assertEquals(listOf("01910000103"), wallet.paid.map { it.phone })
     }
 
     @Test fun `a caution is spoken before the question and one yes is enough`() {
@@ -73,7 +74,7 @@ class FraudShieldTest {
         say("করিমকে ৫০০ টাকা পাঠাও"); say("হ্যাঁ"); say("না")
         assertNull(c.pending.current.value)
         assertEquals(start, balance())
-        assertTrue(shield.paid.isEmpty())
+        assertTrue(wallet.paid.isEmpty())
     }
 
     @Test fun `the model cannot answer both questions from one yes`() {
@@ -97,12 +98,12 @@ class FraudShieldTest {
         assertNull(c.pending.current.value)
     }
 
-    @Test fun `when the check fails the user is told but can still pay`() {
-        shield.risk = Risk.UNCHECKED
+    @Test fun `when the check fails the user is told and nothing can be paid`() {
+        shield.risk = null
         sendKarim()
-        assertTrue("চেক করা যায়নি" in say("করিমকে ৫০০ টাকা পাঠাও").text)
-        say("হ্যাঁ")
-        assertEquals(start - 500_00, balance())
+        assertTrue("টাকা কাটা হয়নি" in say("করিমকে ৫০০ টাকা পাঠাও").text)
+        assertNull(c.pending.current.value)
+        assertEquals(start, balance())
     }
 
     @Test fun `a report is only sent after a yes`() {
@@ -135,24 +136,24 @@ class FraudShieldTest {
         }
         server.start()
         try {
-            runBlocking { block(VigilClient(testBackend("http://127.0.0.1:${server.address.port}/"), "dev", { "01710000000" }, CoroutineScope(Dispatchers.IO)), requests) }
+            runBlocking { block(VigilClient(testBackend("http://127.0.0.1:${server.address.port}/"), "dev"), requests) }
         } finally {
             server.stop(0)
         }
     }
 
-    @Test fun `client sends poisha and reads the verdict`() = withServer(200, """{"assessment_id":"a1","level":"danger","reasons":[],"message":{"bn":"বাংলা","en":"English"}}""") { client, requests ->
-        assertEquals(Risk(RiskLevel.DANGER, "বাংলা", "English", "a1"), client.assess(DraftKind.QR_PAYMENT, "01910000103", 250_50))
+    @Test fun `client sends poisha and reads the verdict`() = withServer(200, """{"assessment_id":"a1","level":"danger","strong":true,"reasons":[],"message":{"bn":"বাংলা","en":"English"}}""") { client, requests ->
+        assertEquals(Risk(RiskLevel.DANGER, "বাংলা", "English", "a1", strong = true), client.assess(DraftKind.QR_PAYMENT, "01910000103", 250_50))
         val sent = requests.single()
         assertTrue(sent, sent.startsWith("/v1/assess Bearer t1 ") && "\"amount_poisha\":25050" in sent && "\"kind\":\"payment\"" in sent)
     }
 
-    @Test fun `server trouble is reported as unchecked, never as safe`() {
-        for ((status, body) in listOf(500 to "", 401 to "{}", 200 to "<html>", 200 to """{"level":"new-level"}""", 200 to "{}")) {
-            withServer(status, body) { client, _ -> assertEquals("$status $body", Risk.UNCHECKED, client.assess(DraftKind.SEND, "01910000103", 100)) }
+    @Test fun `server trouble is never reported as safe`() {
+        for ((status, body) in listOf(500 to "", 401 to "{}", 200 to "<html>", 200 to """{"level":"new-level"}""", 200 to "{}", 200 to """{"level":"safe"}""")) {
+            withServer(status, body) { client, _ -> assertNull("$status $body", client.assess(DraftKind.SEND, "01910000103", 100)) }
         }
-        val dead = VigilClient(testBackend("http://127.0.0.1:1"), "d", { "01710000000" }, CoroutineScope(Dispatchers.IO))
-        assertEquals(Risk.UNCHECKED, runBlocking { dead.assess(DraftKind.SEND, "01910000103", 100) })
+        val dead = VigilClient(testBackend("http://127.0.0.1:1"), "d")
+        assertNull(runBlocking { dead.assess(DraftKind.SEND, "01910000103", 100) })
         assertNull(runBlocking { dead.lookUp("01910000103") })
     }
 

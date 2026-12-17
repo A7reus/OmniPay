@@ -42,9 +42,9 @@ class VerifyModelTest {
     private val c = testContainer(null, identity = server, sensor = sensor)
     private var opened: Profile? = null
     private var gone: AppError? = null
-    private fun model(session: Session = Session(true, true, "7890", face = true, fingerprint = true), known: Boolean = true): VerifyModel {
+    private fun model(session: Session = Session(true, true, "7890", face = true, fingerprint = true), known: Boolean = true, approves: String? = null, strong: Boolean = false): VerifyModel {
         runBlocking { c.session.save(session) }
-        return VerifyModel(c, ME, known, { opened = it }, { gone = it })
+        return VerifyModel(c, ME, known, approves, strong, { opened = it }, { gone = it })
     }
 
     @Test fun `the face is tried first and opens the app by itself`() = runBlocking {
@@ -52,6 +52,14 @@ class VerifyModelTest {
         assertEquals(Way.FACE, m.way)
         m.face(List(5) { FACE })
         assertEquals("Rahim", opened!!.name); assertEquals(0, sensor.prompts); assertEquals(listOf("Face"), server.asked)
+    }
+
+    @Test fun `a large payment goes to the fingerprint or the PIN, never the face`() = runBlocking {
+        val m = model(approves = "a1", strong = true)
+        assertTrue(m.fingerFirst); assertEquals(Way.PIN, m.way); assertFalse(m.offerFace)
+        m.fingerprint("", "", ""); m.pin(PIN)
+        assertEquals(listOf("a1", "a1"), server.approved)
+        assertFalse(model(Session(true, true, "7890", face = true), strong = true).fingerFirst)
     }
 
     @Test fun `some bad frames don't refuse the owner`() = runBlocking {
@@ -115,7 +123,7 @@ class VerifyModelTest {
 class VerifyScreenTest {
     @get:Rule val rule = createComposeRule()
     private val server = FakeIdentity().apply { people[ME] = FakeIdentity.Person("Rahim", "7890", PIN, FACE) }
-    private val c = testContainer(null, identity = server).also { c -> runBlocking { c.account.openFor("Rahim", ME); c.session.save(Session(true, true, "7890")) } }
+    private val c = testContainer(null, identity = server).also { c -> runBlocking { server.here = server.people[ME]; c.account.open(); c.session.save(Session(true, true, "7890")) } }
 
     private fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
     private fun type(digits: String) = digits.forEach { d -> rule.onNodeWithContentDescription("${'০' + (d - '0')}").performScrollTo().performClick() }

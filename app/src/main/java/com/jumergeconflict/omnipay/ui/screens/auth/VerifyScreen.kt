@@ -69,19 +69,20 @@ import kotlinx.coroutines.launch
 /**
  * The rules of proving who you are, without any UI: the face first, then the PIN, with the fingerprint always one tap away if it is set up.
  * The server decides each try. [known] is false when logging in to an account this phone hasn't seen.
+ * [approves] is the payment this is for; for a large one, [strong] leaves out the face.
  */
-class VerifyModel(private val c: AppContainer, private val phone: String, private val known: Boolean, private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit) {
+class VerifyModel(private val c: AppContainer, private val phone: String, private val known: Boolean, private val approves: String? = null, val strong: Boolean = false, private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit) {
     enum class Way { FACE, PIN }
 
     private val session get() = c.session.current
     val canFinger get() = known && session.fingerprint && c.fingerprint.state() == SensorState.READY
     /** On a new phone nobody knows yet whether the account has a face, so it is tried. */
-    private val canFace get() = !known || session.face
+    private val canFace get() = !strong && (!known || session.face)
 
     var way by mutableStateOf(if (canFace && c.ui.tryFace.value && !fingerFirst) Way.FACE else Way.PIN)
         private set
     /** Go straight to the fingerprint prompt, for people who chose that in Settings. */
-    val fingerFirst get() = canFinger && c.settings.current.biometricMethod == BiometricMethod.FINGERPRINT
+    val fingerFirst get() = canFinger && (strong || c.settings.current.biometricMethod == BiometricMethod.FINGERPRINT)
     var error by mutableStateOf<AppError?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -97,7 +98,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
     suspend fun face(frames: List<FloatArray>) {
         if (busy || way != Way.FACE) return
         busy = true
-        val verdict = c.identity.verify(phone, Proof.Face(frames))
+        val verdict = c.identity.verify(phone, Proof.Face(frames), approves)
         busy = false
         when (verdict) {
             is Verdict.Wrong -> if (++refusals >= MAX_REFUSALS) usePin(NOT_YOU)
@@ -109,7 +110,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
     suspend fun pin(value: String) {
         if (busy) return
         busy = true; error = null
-        val verdict = c.identity.verify(phone, Proof.Pin(value))
+        val verdict = c.identity.verify(phone, Proof.Pin(value), approves)
         busy = false; pin = ""
         finish(verdict)
     }
@@ -119,7 +120,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
         busy = true; error = null
         val challenge = c.identity.challenge()
         val signed = challenge?.let { c.fingerprint.sign(it, title, subtitle, cancel) }
-        val verdict = (signed as? Signed.Ok)?.let { c.identity.verify(phone, Proof.Fingerprint(it.signature)) }
+        val verdict = (signed as? Signed.Ok)?.let { c.identity.verify(phone, Proof.Fingerprint(it.signature), approves) }
         busy = false
         when {
             challenge == null -> usePin(Verdict.Unreachable.error())
@@ -155,11 +156,11 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
  * [title] is null when opening the app: then it looks like a splash screen, not a lock. [onCancel] is null when there is nowhere to go back to.
  */
 @Composable
-fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: String, onCancel: (() -> Unit)?, known: Boolean = true, onNoAccount: (AppError) -> Unit = {}, onOk: (Profile) -> Unit) {
+fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: String, onCancel: (() -> Unit)?, known: Boolean = true, approves: String? = null, strong: Boolean = false, onNoAccount: (AppError) -> Unit = {}, onOk: (Profile) -> Unit) {
     val ok by rememberUpdatedState(onOk)
     val none by rememberUpdatedState(onNoAccount)
     val scope = rememberCoroutineScope()
-    val m = remember(phone) { VerifyModel(c, phone, known, { ok(it) }, { none(it) }) }
+    val m = remember(phone) { VerifyModel(c, phone, known, approves, strong, { ok(it) }, { none(it) }) }
     val heading = title ?: tr("OmniPay খুলুন", "Open OmniPay")
     val usePin = tr("PIN দিন", "Use PIN")
     val context = LocalContext.current
@@ -182,7 +183,7 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
                 VerifyModel.Way.FACE -> LookForOwner(c, m)
                 VerifyModel.Way.PIN -> {
                     Mascot(96.dp)
-                    val ask = tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
+                    val ask = if (m.strong) tr("বড় অঙ্কের টাকা, তাই আপনার ৫ সংখ্যার OmniPay PIN দিন", "This is a large amount, so enter your 5-digit OmniPay PIN") else tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
                     val why = m.error?.text(LocalLang.current)
                     LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }).joinToString(" ")) } }
                     ErrorText(why)

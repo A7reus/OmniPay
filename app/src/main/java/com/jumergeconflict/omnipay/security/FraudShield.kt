@@ -1,16 +1,11 @@
 package com.jumergeconflict.omnipay.security
 
 import android.util.Log
-import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.net.HttpError
 import com.jumergeconflict.omnipay.util.Lang
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -19,51 +14,37 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
 
-/** UNKNOWN means the check itself failed. The user is told, because silence would sound like "safe". */
-enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED, UNKNOWN }
+enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED }
 
-data class Risk(val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null) {
+/** [strong] means a face isn't enough to approve this payment, because it is a large one. */
+data class Risk(val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false) {
     fun text(lang: Lang) = lang.pick(bn, en)
-
-    companion object {
-        val UNCHECKED = Risk(RiskLevel.UNKNOWN, "প্রতারণার ঝুঁকি চেক করা যায়নি। প্রাপককে চিনলে তবেই পাঠান।", "The fraud check didn't work. Only continue if you know this person.")
-    }
 }
 
 enum class ReportResult { SENT, ALREADY_REPORTED, LIMIT_REACHED, FAILED }
 
-/** The fraud backend (see /backend). */
+/** The fraud check on the server (see /backend). */
 interface FraudShield {
-    /** Null when no backend is configured. Never throws for network trouble. */
+    /** Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe". */
     suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
     suspend fun lookUp(phone: String): Risk?
     suspend fun report(phone: String): ReportResult
-    /** Adds a finished payment to the account records, in the background. */
-    fun paid(draft: Draft, txn: Txn)
-
-    object Off : FraudShield {
-        override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = null
-        override suspend fun lookUp(phone: String): Risk? = null
-        override suspend fun report(phone: String) = ReportResult.FAILED
-        override fun paid(draft: Draft, txn: Txn) = Unit
-    }
 }
 
-class VigilClient(
-    private val backend: Backend,
-    private val deviceId: String,
-    private val myPhone: suspend () -> String,
-    private val scope: CoroutineScope,
-) : FraudShield {
+class VigilClient(private val backend: Backend, private val deviceId: String) : FraudShield {
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = attempt {
-        parseRisk(backend.call("v1/assess", transfer(kind, phone, amount)))
-    } ?: Risk.UNCHECKED
+        val body = buildJsonObject {
+            put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
+            put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge" })
+        }
+        parseRisk(backend.call("v1/assess", body, WAIT)).also { requireNotNull(it.assessmentId) { "No assessment id" } }
+    }
 
-    override suspend fun lookUp(phone: String): Risk? = attempt { parseRisk(backend.call("v1/accounts/$phone")) }
+    override suspend fun lookUp(phone: String): Risk? = attempt { parseRisk(backend.call("v1/accounts/$phone", timeoutMs = WAIT)) }
 
     override suspend fun report(phone: String): ReportResult = try {
-        val recorded = backend.call("v1/reports", buildJsonObject { put("reporter", myPhone()); put("phone", phone) })["recorded"]
+        val recorded = backend.call("v1/reports", buildJsonObject { put("phone", phone) }, WAIT)["recorded"]
         if (recorded?.jsonPrimitive?.contentOrNull == "true") ReportResult.SENT else ReportResult.ALREADY_REPORTED
     } catch (e: HttpError) {
         if (e.code == 429) ReportResult.LIMIT_REACHED else ReportResult.FAILED
@@ -75,31 +56,6 @@ class VigilClient(
         ReportResult.FAILED
     }
 
-    override fun paid(draft: Draft, txn: Txn) {
-        scope.launch {
-            // The transaction id makes repeats harmless.
-            repeat(3) { n ->
-                val done = attempt {
-                    backend.call("v1/transactions", transfer(draft.kind, txn.phone, txn.amount) {
-                        put("id", txn.id)
-                        draft.risk?.assessmentId?.let { put("assessment_id", it) }
-                    })
-                }
-                if (done != null) return@launch
-                delay(3_000L * (n + 1))
-            }
-        }
-    }
-
-    private suspend fun transfer(kind: DraftKind, phone: String, amount: Long, more: JsonObjectBuilder.() -> Unit = {}): JsonObject {
-        val sender = myPhone()
-        return buildJsonObject {
-            put("sender", sender); put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
-            put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge" })
-            more()
-        }
-    }
-
     private suspend fun <T : Any> attempt(block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
@@ -107,17 +63,19 @@ class VigilClient(
     } catch (e: IOException) {
         Log.w("VigilClient", "Fraud check failed: ${e.message}"); null
     } catch (e: IllegalArgumentException) { // unexpected JSON
-        Log.w("VigilClient", "Unexpected reply from the fraud backend"); null
+        Log.w("VigilClient", "Unexpected reply from the server"); null
     }
 
     companion object {
+        private const val WAIT = 12_000L
+
         fun parseRisk(json: JsonObject): Risk {
             fun JsonObject.text(key: String) = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
             val level = requireNotNull(RiskLevel.entries.firstOrNull { it.name == json.text("level").uppercase() }) { "Unknown level" }
             val message = json["message"]?.jsonObject
             val reasons = json["reasons"]?.jsonArray?.map { it.jsonObject }.orEmpty()
             fun words(lang: String) = message?.text(lang) ?: reasons.joinToString(" ") { it.text(lang) }
-            return Risk(level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null })
+            return Risk(level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null }, json.text("strong") == "true")
         }
     }
 }

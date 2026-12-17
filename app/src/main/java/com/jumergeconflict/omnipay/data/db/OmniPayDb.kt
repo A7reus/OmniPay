@@ -3,7 +3,6 @@ package com.jumergeconflict.omnipay.data.db
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
@@ -20,17 +19,14 @@ interface AccountDao {
     @Query("SELECT * FROM account WHERE id = 1") fun observe(): Flow<Account?>
     @Query("SELECT * FROM account WHERE id = 1") suspend fun get(): Account?
     @Upsert suspend fun upsert(account: Account)
-
-    /** Deducts only if the money is there. Returns the number of rows changed (0 = insufficient balance). */
-    @Query("UPDATE account SET balance = balance - :amount WHERE id = 1 AND balance >= :amount")
-    suspend fun deduct(amount: Long): Int
 }
 
 @Dao
 interface ContactDao {
     @Query("SELECT * FROM contacts ORDER BY nameEn") fun observe(): Flow<List<Contact>>
     @Query("SELECT * FROM contacts ORDER BY nameEn") suspend fun all(): List<Contact>
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(items: List<Contact>)
+    @Query("DELETE FROM contacts") suspend fun clear()
+    @Insert suspend fun insert(items: List<Contact>)
 }
 
 @Dao
@@ -38,6 +34,7 @@ interface TxnDao {
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC") fun observe(): Flow<List<Txn>>
     @Query("SELECT * FROM transactions ORDER BY timestamp DESC") suspend fun all(): List<Txn>
     @Query("SELECT * FROM transactions WHERE id = :id") suspend fun get(id: String): Txn?
+    @Query("DELETE FROM transactions") suspend fun clear()
     @Insert suspend fun insert(items: List<Txn>)
 }
 
@@ -45,18 +42,19 @@ interface TxnDao {
 interface NoticeDao {
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC") fun observe(): Flow<List<Notice>>
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC") suspend fun all(): List<Notice>
+    @Query("DELETE FROM notifications") suspend fun clear()
     @Insert suspend fun insert(items: List<Notice>)
-    @Query("UPDATE notifications SET read = 1") suspend fun markAllRead()
-    @Query("UPDATE notifications SET read = 1 WHERE id IN (:ids)") suspend fun markRead(ids: List<Long>)
 }
 
 @Dao
 interface AgentDao {
     @Query("SELECT * FROM agents") fun observe(): Flow<List<AgentConnection>>
     @Query("SELECT * FROM agents WHERE agent = :agent") suspend fun get(agent: AgentKind): AgentConnection?
-    @Upsert suspend fun upsert(item: AgentConnection)
+    @Query("DELETE FROM agents") suspend fun clear()
+    @Insert suspend fun insert(items: List<AgentConnection>)
 }
 
+/** A copy of what the server last said, so there is something to show at once and without internet. The server's version always wins. */
 @Database(
     entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentConnection::class],
     version = 1,

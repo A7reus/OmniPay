@@ -7,6 +7,7 @@ import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.DraftResult
+import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Ledger
 import com.jumergeconflict.omnipay.security.PayResult
 import kotlinx.coroutines.async
@@ -21,18 +22,19 @@ class DraftManagerTest {
     private class FakeLedger(var money: Long = 12_450_75) : Ledger {
         val executed = mutableListOf<Draft>()
         override suspend fun balance() = money
-        override suspend fun execute(draft: Draft): Txn? {
-            if (draft.amount > money) return null
+        override suspend fun execute(draft: Draft): PayResult {
+            if (draft.amount > money) return PayResult.Failed(Errors.INSUFFICIENT_BALANCE)
             money -= draft.amount
             executed += draft
-            return Txn("TXN1", TxnType.SENT, draft.nameBn, draft.nameEn, draft.phone, draft.amount, 0)
+            return PayResult.Success(Txn("TXN1", TxnType.SENT, draft.nameBn, draft.nameEn, draft.phone, draft.amount, 0), money)
         }
     }
 
     private val ledger = FakeLedger()
     private val bio = FakeBiometrics()
+    private val shield = FakeShield()
     private var now = 0L
-    private val drafts = DraftManager(ledger, bio) { now }
+    private val drafts = DraftManager(ledger, bio, shield) { now }
 
     private suspend fun create(amount: Long, kind: DraftKind = DraftKind.SEND) = drafts.create(kind, "রহিম", "Rahim", "01710000101", amount)
     private suspend fun draft(amount: Long = 500_00) = (create(amount) as DraftResult.Ok).draft
@@ -51,6 +53,12 @@ class DraftManagerTest {
         assertEquals(11_950_75, paid.newBalance)
         assertEquals("DRAFT_NOT_FOUND", drafts.confirm(d.id, userSaidYes = true).code())
         assertEquals(1, ledger.executed.size)
+        assertEquals("the owner approves this payment and no other", "a1", bio.approved)
+    }
+
+    @Test fun `nothing can be paid when the fraud check didn't work`() = runTest {
+        shield.risk = null
+        assertEquals("NOT_CHECKED", create(500_00).code())
     }
 
     @Test fun `two confirmations at once still pay once`() = runTest {

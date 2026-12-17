@@ -1,0 +1,106 @@
+package com.jumergeconflict.omnipay.net
+
+import com.jumergeconflict.omnipay.data.Account
+import com.jumergeconflict.omnipay.data.AgentConnection
+import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Notice
+import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.security.Draft
+import com.jumergeconflict.omnipay.security.RiskLevel
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import java.io.IOException
+
+/** Everything the server knows about the account, at one moment. */
+data class Snapshot(val account: Account, val txns: List<Txn>, val notices: List<Notice>, val contacts: List<Contact>, val agents: List<AgentConnection>)
+
+sealed interface Answer {
+    /** [paid] is the transaction, after a payment. */
+    data class Ok(val now: Snapshot, val paid: Txn? = null) : Answer
+    data class Refused(val reason: String) : Answer
+    /** Nothing came back. The server may still have done it. */
+    data object Unreachable : Answer
+}
+
+/** The money and history of the account this phone is logged in to. They live on the server; the app can only ask. */
+interface Wallet {
+    suspend fun load(): Answer
+    /** Safe to repeat: the server makes each draft's payment once. */
+    suspend fun pay(draft: Draft): Answer
+    /** Null marks them all. */
+    suspend fun markRead(ids: List<Long>?): Answer
+    suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>): Answer
+    suspend fun disconnect(agent: AgentKind): Answer
+    suspend fun rename(name: String): Answer
+    /** Back to the sample balance and history. */
+    suspend fun reset(): Answer
+    suspend fun logOut()
+    /** Debug builds only: an account of its own for this install, without an NID. */
+    suspend fun openDemo(): Answer
+}
+
+class ServerWallet(private val backend: Backend) : Wallet {
+    override suspend fun load() = ask("v1/me", null)
+    override suspend fun pay(draft: Draft) = ask("v1/payments", buildJsonObject {
+        put("assessment_id", draft.risk.assessmentId); put("name_bn", draft.nameBn); put("name_en", draft.nameEn)
+        draft.note?.let { put("note", it) }
+        put("accepted_risk", draft.risk.level == RiskLevel.DANGER) // DraftManager has asked a second time by now
+    })
+    override suspend fun markRead(ids: List<Long>?) = ask("v1/me/notices/read", buildJsonObject { put("ids", ids?.let { l -> JsonArray(l.map { JsonPrimitive(it) }) } ?: JsonNull) })
+    override suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>) =
+        ask("v1/me/agents/${agent.key}", buildJsonObject { put("permissions", JsonArray(permissions.map { JsonPrimitive(it.key) })) }, "PUT")
+    override suspend fun disconnect(agent: AgentKind) = ask("v1/me/agents/${agent.key}", null, "DELETE")
+    override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
+    override suspend fun reset() = ask("v1/me/reset", NOTHING)
+    override suspend fun logOut() { try { backend.call("v1/me/logout", NOTHING, WAIT) } catch (_: IOException) {} catch (_: IllegalArgumentException) {} }
+    override suspend fun openDemo() = ask("v1/demo", NOTHING)
+
+    private suspend fun ask(path: String, body: JsonObject?, method: String = if (body == null) "GET" else "POST"): Answer = try {
+        val r = backend.call(path, body, WAIT, method)
+        Answer.Ok(snapshot(r), r["transaction"]?.let { txn(it.jsonObject) })
+    } catch (e: HttpError) {
+        e.reason?.let { Answer.Refused(it) } ?: Answer.Unreachable
+    } catch (_: IOException) {
+        Answer.Unreachable
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) { // unexpected JSON
+        Answer.Unreachable
+    }
+
+    companion object {
+        private const val WAIT = 12_000L
+        private val NOTHING = JsonObject(emptyMap())
+
+        private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+        private fun JsonObject.number(key: String) = getValue(key).jsonPrimitive.long
+        private fun <T> JsonObject.each(key: String, read: (JsonObject) -> T) = getValue(key).jsonArray.map { read(it.jsonObject) }
+
+        private fun txn(j: JsonObject) = Txn(
+            j.text("id"), requireNotNull(TxnType.fromKey(j.text("type"))), j.text("name_bn"), j.text("name_en"), j.text("phone"),
+            j.number("amount"), j.number("timestamp"), note = j["note"]?.jsonPrimitive?.contentOrNull,
+        )
+
+        fun snapshot(j: JsonObject) = Snapshot(
+            account = j.getValue("account").jsonObject.let { Account(nameBn = it.text("name_bn"), nameEn = it.text("name_en"), phone = it.text("phone"), balance = it.number("balance")) },
+            txns = j.each("transactions", ::txn),
+            notices = j.each("notices") { Notice(it.number("id"), it.text("title_bn"), it.text("title_en"), it.text("body_bn"), it.text("body_en"), it.number("timestamp"), it.getValue("read").jsonPrimitive.boolean) },
+            contacts = j.each("contacts") { Contact(it.text("id"), it.text("name_bn"), it.text("name_en"), it.text("phone")) },
+            agents = j.each("agents") { a -> AgentKind.fromKey(a.text("agent"))?.let { AgentConnection(it, true, a.getValue("permissions").jsonArray.joinToString(",") { p -> p.jsonPrimitive.content }) } }.filterNotNull(),
+        )
+    }
+}

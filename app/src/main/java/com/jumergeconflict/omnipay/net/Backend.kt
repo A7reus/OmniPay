@@ -8,12 +8,16 @@ import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import com.jumergeconflict.omnipay.security.Sealer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,7 +29,9 @@ import java.security.GeneralSecurityException
 import java.util.concurrent.TimeUnit
 
 /** [body] is the server's explanation, when it sent one. */
-class HttpError(val code: Int, val body: JsonObject? = null) : IOException("HTTP $code")
+class HttpError(val code: Int, val body: JsonObject? = null) : IOException("HTTP $code") {
+    val reason: String? get() = ((body?.get("reason") ?: (body?.get("detail") as? JsonObject)?.get("reason")) as? JsonPrimitive)?.contentOrNull
+}
 
 /**
  * The OmniPay server (see /backend). The app carries no keys: each install asks for its own random token
@@ -36,6 +42,9 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
     private val lock = Mutex()
     @Volatile private var token: String? = null
     @Volatile private var lastAnswer = 0L
+    private val _loggedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The server wants to see the owner again before it opens the account. */
+    val loggedOut = _loggedOut.asSharedFlow()
 
     val configured get() = baseUrl.isNotBlank()
 
@@ -60,6 +69,7 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
         return try {
             send(path, body, mine, timeoutMs, method)
         } catch (e: HttpError) {
+            if (e.reason == "log_in") _loggedOut.tryEmit(Unit)
             if (e.code != 401) throw e
             // The server no longer knows this install, for example after its database was reset.
             lock.withLock { if (token == mine) { token = null; store.edit { it -= TOKEN } } }

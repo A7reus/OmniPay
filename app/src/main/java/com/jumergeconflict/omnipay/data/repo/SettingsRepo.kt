@@ -27,8 +27,6 @@ data class AppSettings(
     val accessibilityMode: Boolean = false,
     /** Tried first. The PIN is always there as the last resort. */
     val biometricMethod: BiometricMethod = BiometricMethod.FACE,
-    /** Debug builds only; ignored in release. */
-    val fakeBiometrics: Boolean = false,
 ) {
     val effectiveContrast get() = if (accessibilityMode) Contrast.HIGH else contrast
 }
@@ -52,7 +50,6 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
             p[CONTRAST] = s.contrast.name
             p[ACCESSIBILITY] = s.accessibilityMode
             p[METHOD] = s.biometricMethod.key
-            p[FAKE_BIO] = s.fakeBiometrics
         }
         _settings.value = read(prefs)
     }
@@ -64,7 +61,6 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         contrast = Contrast.entries.firstOrNull { it.name == p[CONTRAST] } ?: Contrast.STANDARD,
         accessibilityMode = p[ACCESSIBILITY] ?: false,
         biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FACE,
-        fakeBiometrics = p[FAKE_BIO] ?: false,
     )
 
     private companion object {
@@ -74,6 +70,5 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         val CONTRAST = stringPreferencesKey("contrast")
         val ACCESSIBILITY = booleanPreferencesKey("accessibility_mode")
         val METHOD = stringPreferencesKey("verify_first")
-        val FAKE_BIO = booleanPreferencesKey("fake_biometrics")
     }
 }

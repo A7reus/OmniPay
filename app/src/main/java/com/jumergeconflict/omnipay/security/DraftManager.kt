@@ -24,8 +24,8 @@ data class Draft(
     val note: String? = null,
     val operator: PhoneOperator? = null,
     val createdAt: Long = 0,
-    /** What the fraud check said. Null when no fraud backend is configured. */
-    val risk: Risk? = null,
+    /** What the server's fraud check said. Its id is also what the owner approves and what gets paid. */
+    val risk: Risk,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
@@ -43,18 +43,21 @@ data class Draft(
             )
         }
         // The warning comes first, so it is heard before the question.
-        val warning = risk?.text(lang).orEmpty().let { if (it.isEmpty()) "" else "$it " }
-        return warning + what + lang.pick(
+        val warning = risk.text(lang).let { if (it.isEmpty()) "" else "$it " }
+        return warning + what + if (risk.strong) lang.pick(
+            " \"হ্যাঁ\" বলুন, তারপর ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করুন।",
+            " Say \"yes\", then verify with your fingerprint or PIN.",
+        ) else lang.pick(
             " \"হ্যাঁ\" বলুন, তারপর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করুন।",
             " Say \"yes\", then verify that it's you.",
         )
     }
 }
 
-/** The account side of a payment. [execute] must be atomic and return null when the balance is too low. */
+/** The account side of a payment. [execute] must pay a draft at most once, however often it is tried. */
 interface Ledger {
     suspend fun balance(): Long
-    suspend fun execute(draft: Draft): Txn?
+    suspend fun execute(draft: Draft): PayResult
 }
 
 sealed interface DraftResult {
@@ -68,14 +71,14 @@ sealed interface PayResult {
 }
 
 /**
- * The only way money moves in OmniPay, for both the voice and the manual flow.
+ * The app's only way to a payment, for both the voice and the manual flow. The server repeats every check that matters (backend/vigil/wallet.py).
  * A payment needs: a live draft, an explicit user yes, and a passed biometric check. In that order.
  * The fraud check runs when the draft is made: a blocked payment never becomes a draft, and a dangerous one needs a second yes.
  */
 class DraftManager(
     private val ledger: Ledger,
     private val biometrics: BiometricAuthenticator,
-    private val shield: FraudShield = FraudShield.Off,
+    private val shield: FraudShield,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val drafts = ConcurrentHashMap<String, Draft>()
@@ -98,8 +101,8 @@ class DraftManager(
         operator: PhoneOperator? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount)
-        if (risk?.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
+        val risk = shield.assess(kind, phone, amount) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
         val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk)
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
@@ -116,12 +119,13 @@ class DraftManager(
         if (isExpired(draft)) return expire(id)
         if (!userSaidYes) return PayResult.Failed(Errors.CONFIRMATION_REQUIRED)
         check(draft.kind, draft.amount)?.let { return PayResult.Failed(it) }
-        if (draft.risk?.level == RiskLevel.DANGER && warned.add(id)) return PayResult.Failed(Errors.RISK_SECOND_YES)
+        if (draft.risk.level == RiskLevel.DANGER && warned.add(id)) return PayResult.Failed(Errors.RISK_SECOND_YES)
 
         val money = BanglaFormat.money(draft.amount, lang)
         val auth = biometrics.authenticate(
             title = lang.pick("পেমেন্ট ভেরিফাই করুন", "Verify payment"),
             subtitle = "${if (draft.name(lang) == draft.phone) BanglaFormat.digits(draft.phone, lang) else draft.name(lang)} · $money",
+            approves = draft.risk.assessmentId, strong = draft.risk.strong,
         )
         when (auth) {
             BiometricResult.Success -> Unit
@@ -132,9 +136,7 @@ class DraftManager(
         if (drafts[id] == null) return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
         remove(id)
-        val txn = ledger.execute(draft) ?: return PayResult.Failed(Errors.INSUFFICIENT_BALANCE)
-        shield.paid(draft, txn)
-        PayResult.Success(txn, ledger.balance()).also { _completed.emit(id to it) }
+        ledger.execute(draft).also { if (it is PayResult.Success) _completed.emit(id to it) }
     }
 
     private fun expire(id: String): PayResult {
@@ -161,6 +163,29 @@ class DraftManager(
 }
 
 object Errors {
+    val NO_SERVER = AppError("NO_SERVER", "সার্ভারে কানেক্ট করা যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।", "Can't reach the server. Check your internet and try again.")
+    val NOT_CHECKED = AppError("NOT_CHECKED", "সার্ভারে কানেক্ট করা যাচ্ছে না, তাই নম্বরটা নিরাপদ কি না দেখা যায়নি। টাকা কাটা হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।", "Can't reach the server, so the number couldn't be checked for fraud. No money was moved. Check your internet and try again.")
+    /** The payment went out but no answer came back, three times. Saying "failed" could make someone pay twice. */
+    val OUTCOME_UNKNOWN = AppError("OUTCOME_UNKNOWN", "সার্ভার থেকে উত্তর আসেনি, তাই টাকা গেছে কি না এখনই বলা যাচ্ছে না। আবার পাঠানোর আগে অ্যাক্টিভিটি দেখে নিন।", "The server didn't answer, so I can't tell yet whether the money was sent. Check Activity before you try again.")
+    private val BLOCKED = AppError(RISK_BLOCKED, "নিরাপত্তার জন্য এই পেমেন্ট আটকে দেওয়া হয়েছে। টাকা কাটা হয়নি।", "This payment was stopped for safety. No money was moved.")
+    private val REFUSED = AppError("REFUSED", "সার্ভার এটা করতে দেয়নি। আবার চেষ্টা করুন।", "The server didn't allow that. Please try again.")
+    private val LOG_IN = AppError("LOG_IN", "নিরাপত্তার জন্য আবার ভেরিফাই করুন, তারপর চেষ্টা করুন।", "For your safety, verify that it's you again, then retry.")
+
+    /** The server's reasons, see backend/vigil/wallet.py. */
+    fun refused(reason: String): AppError = when (reason) {
+        "expired" -> DRAFT_EXPIRED
+        "no_assessment" -> DRAFT_NOT_FOUND
+        "blocked" -> BLOCKED
+        "risk" -> RISK_SECOND_YES
+        "limit" -> LIMIT_EXCEEDED
+        "recharge_limit" -> RECHARGE_LIMIT
+        "self" -> SELF_TRANSFER
+        "balance" -> INSUFFICIENT_BALANCE
+        "not_approved" -> BIOMETRIC_CANCELLED
+        "log_in" -> LOG_IN
+        else -> REFUSED
+    }
+
     const val RISK_BLOCKED = "RISK_BLOCKED"
     val RISK_SECOND_YES = AppError(
         "RISK_SECOND_YES",

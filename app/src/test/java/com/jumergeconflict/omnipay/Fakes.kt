@@ -10,7 +10,19 @@ import com.jumergeconflict.omnipay.agent.LlmReply
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricResult
+import com.jumergeconflict.omnipay.data.Account
+import com.jumergeconflict.omnipay.data.AgentConnection
+import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentPermission
 import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.net.Answer
+import com.jumergeconflict.omnipay.net.Snapshot
+import com.jumergeconflict.omnipay.net.Wallet
+import com.jumergeconflict.omnipay.security.RiskLevel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.FingerprintSensor
@@ -38,16 +50,19 @@ import java.io.File
 class FakeBiometrics(var result: BiometricResult = BiometricResult.Success) : BiometricAuthenticator {
     var calls = 0
     var onAuthenticate: () -> Unit = {}
-    override suspend fun authenticate(title: String, subtitle: String): BiometricResult { calls++; onAuthenticate(); return result }
+    var approved: String? = null
+    override suspend fun authenticate(title: String, subtitle: String, approves: String?, strong: Boolean): BiometricResult { calls++; approved = approves; onAuthenticate(); return result }
 }
 
 /** One account per number, with the server's rules that matter to the app. */
 class FakeIdentity : Identity {
-    class Person(val name: String, val nid: String, var pin: String, var face: FloatArray?, var finger: String? = null)
+    class Person(var name: String, val nid: String, var pin: String, var face: FloatArray?, var finger: String? = null)
     val people = mutableMapOf<String, Person>()
     var online = true
     var asked = mutableListOf<String>()
-    private var here: Person? = null
+    var here: Person? = null
+    /** The payments approved so far. */
+    val approved = mutableListOf<String>()
 
     private fun profile(p: Person) = Verdict.Ok(Profile(p.name, p.nid, p.face != null, p.finger != null))
     private fun change(block: (Person) -> Unit): Verdict { val p = here; return if (!online) Verdict.Unreachable else if (p == null) Verdict.TooLate else { block(p); profile(p) } }
@@ -58,7 +73,7 @@ class FakeIdentity : Identity {
         if (phone in people) return Verdict.Exists
         return profile(Person(name, nidLast4, pin, face).also { people[phone] = it; here = it })
     }
-    override suspend fun verify(phone: String, proof: Proof): Verdict {
+    override suspend fun verify(phone: String, proof: Proof, approves: String?): Verdict {
         asked += proof::class.simpleName!!
         if (!online) return Verdict.Unreachable
         val p = people[phone] ?: return Verdict.NoAccount
@@ -70,6 +85,7 @@ class FakeIdentity : Identity {
         }
         if (!ok) return Verdict.Wrong(if (proof is Proof.Pin) 4 else null)
         here = p
+        approves?.let { approved += it }
         return profile(p)
     }
     override suspend fun challenge() = "challenge".takeIf { online }
@@ -125,13 +141,54 @@ class FakeLlm(vararg replies: String) : LlmClient {
     }
 }
 
-class FakeShield(var risk: Risk? = null) : FraudShield {
-    val paid = mutableListOf<Pair<Draft, Txn>>()
+/** The server's side of the money, for whoever [identity] has logged in. */
+class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
+    var online = true
+    /** The server pays, but the answer gets lost this many times. */
+    var lostAnswers = 0
+    var asked = 0
+    val paid = mutableListOf<Draft>()
+    private var balance = SeedData.account.balance
+    private var txns = SeedData.transactions(System.currentTimeMillis())
+    private var notices = SeedData.notices(System.currentTimeMillis())
+    private var agents = emptyList<AgentConnection>()
+    private val done = mutableMapOf<String, Txn>()
+
+    private fun now(): Snapshot {
+        val me = identity.here
+        val phone = identity.people.entries.firstOrNull { it.value === me }?.key ?: SeedData.account.phone
+        return Snapshot(Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, SeedData.contacts, agents)
+    }
+    private fun answer(paid: Txn? = null, change: () -> Unit = {}): Answer { asked++; if (!online) return Answer.Unreachable; change(); return Answer.Ok(now(), paid) }
+
+    override suspend fun load() = answer()
+    override suspend fun pay(draft: Draft): Answer {
+        asked++
+        if (!online) return Answer.Unreachable
+        val txn = done.getOrPut(draft.id) {
+            if (draft.amount > balance) return Answer.Refused("balance")
+            balance -= draft.amount
+            paid += draft
+            val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT }
+            Txn("TXNFAKE${paid.size}", type, draft.nameBn, draft.nameEn, draft.phone, draft.amount, System.currentTimeMillis(), note = draft.note).also { txns = listOf(it) + txns }
+        }
+        if (lostAnswers > 0) { lostAnswers--; return Answer.Unreachable }
+        return Answer.Ok(now(), txn)
+    }
+    override suspend fun markRead(ids: List<Long>?) = answer { notices = notices.map { if (ids == null || it.id in ids) it.copy(read = true) else it } }
+    override suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>) = answer { agents = agents.filter { it.agent != agent } + AgentConnection(agent, true, permissions.joinToString(",") { it.key }) }
+    override suspend fun disconnect(agent: AgentKind) = answer { agents = agents.filter { it.agent != agent } }
+    override suspend fun rename(name: String) = answer { identity.here?.name = name }
+    override suspend fun reset() = answer { balance = SeedData.account.balance; txns = SeedData.transactions(System.currentTimeMillis()) }
+    override suspend fun logOut() { identity.here = null }
+    override suspend fun openDemo() = answer()
+}
+
+class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : FraudShield {
     val reported = mutableListOf<String>()
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long) = risk
     override suspend fun lookUp(phone: String) = risk
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
-    override fun paid(draft: Draft, txn: Txn) { paid += draft to txn }
 }
 
 /** The Android keystore doesn't exist in unit tests. Flips the bits, so a test can tell sealed from plain. */
@@ -146,8 +203,8 @@ fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, test
 
 /** [bio] null uses the real verify screen. */
 fun testContainer(
-    bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off,
-    identity: Identity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(),
+    bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FakeShield(),
+    identity: FakeIdentity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(), wallet: FakeWallet = FakeWallet(identity), loggedOut: Flow<Unit> = emptyFlow(),
 ): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
     return AppContainer(
@@ -158,8 +215,10 @@ fun testContainer(
         speechInput = lazy { FakeSpeechInput() },
         speechOutput = lazy { speech },
         llm = llm,
-        shield = { _, _ -> shield },
+        wallet = wallet,
+        shield = shield,
+        loggedOut = loggedOut,
         testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-    )
+    ).also { runBlocking { it.account.refresh() } }
 }

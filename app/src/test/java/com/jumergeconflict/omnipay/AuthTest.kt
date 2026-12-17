@@ -61,6 +61,7 @@ private val CARD = NidCard("Demo Rahman", "1234567890", LocalDate.of(1998, 3, 5)
 @Config(application = Application::class)
 class AuthViewModelTest {
     private val server = FakeIdentity()
+    private val wallet = FakeWallet(server)
     private val sensor = FakeSensor()
     private val speech = FakeSpeechOutput()
     private lateinit var c: AppContainer
@@ -68,7 +69,7 @@ class AuthViewModelTest {
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        c = testContainer(null, identity = server, sensor = sensor, speech = speech)
+        c = testContainer(null, identity = server, sensor = sensor, speech = speech, wallet = wallet)
         vm = AuthViewModel(c) { LocalDate.of(2026, 12, 17) }
         vm.begin(false)
     }
@@ -153,6 +154,7 @@ class AuthViewModelTest {
         vm.set(AuthField.PHONE, "01722222222"); vm.next(); until { vm.state.value.error != null }
         assertEquals("NO_ACCOUNT", vm.state.value.error!!.code); assertFalse(vm.state.value.verifying)
         vm.set(AuthField.PHONE, "01711111111"); vm.next(); until { vm.state.value.verifying }
+        server.here = server.people["01711111111"]
         vm.onVerified(Profile("Rahim", "1111", face = true, fingerprint = false)); until { !c.ui.locked.value }
         assertEquals("Rahim", account().nameEn); assertEquals("01711111111", account().phone)
         assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "1111", face = true), c.session.current)
@@ -180,8 +182,20 @@ class AuthViewModelTest {
 
     @Test fun `resetting the sample data keeps who registered`() {
         signUp(); until { c.session.current.loggedIn }
-        runBlocking { c.account.resetDemo(keepOwner = true) }
+        runBlocking { c.account.reset() }
         assertEquals("Demo Rahman", account().nameEn); assertEquals("01711111111", account().phone)
+    }
+
+    @Test fun `an account that can't be loaded after sign-up is there to log in to`() {
+        scanTo(AuthStep.PIN); wallet.online = false
+        vm.onPinFull(PIN); vm.onPinFull(PIN); until { step == AuthStep.LOGIN && !vm.state.value.busy }
+        assertEquals("NO_SERVER", vm.state.value.error!!.code); assertTrue("01711111111" in server.people); assertFalse(c.session.current.registered)
+        vm.next(); until { vm.state.value.verifying }
+        vm.onVerified(Profile("Demo Rahman", "7890", face = true, fingerprint = false)); until { !vm.state.value.verifying }
+        assertEquals("still nothing to show", "NO_SERVER", vm.state.value.error!!.code); assertTrue(c.ui.locked.value)
+        wallet.online = true; vm.next(); until { vm.state.value.verifying }
+        vm.onVerified(Profile("Demo Rahman", "7890", face = true, fingerprint = false)); until { !c.ui.locked.value }
+        assertEquals("01711111111", account().phone)
     }
 
     @Test fun `bad details are explained and spoken`() {

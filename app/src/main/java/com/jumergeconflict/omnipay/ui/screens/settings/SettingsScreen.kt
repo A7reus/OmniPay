@@ -137,12 +137,11 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
 
             // The debug demo account isn't on the server, so it has none of these.
             session?.takeUnless { it.isDemo }?.let { me -> WaysIn(c, me, s, { open(Screen.FACE_SETUP) }, { changingPin = true }) { v -> update { it.copy(biometricMethod = v) } } }
-            if (BuildConfig.DEBUG) ListGroup(listOf({ shapes -> Toggle(shapes, "Fake biometrics (debug)", tr("সেন্সর ছাড়া এমুলেটরের জন্য", "For emulators without a sensor"), s.fakeBiometrics) { on -> update { it.copy(fakeBiometrics = on) } } }))
 
             ListGroup(listOfNotNull(
                 { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Help, tr("সাপোর্টে যোগাযোগ", "Contact support")) { open(Screen.SUPPORT) } },
                 { shapes -> ActionRow(shapes, Icons.Rounded.RestartAlt, tr("ডেমো ডেটা রিসেট", "Reset demo data")) { resetting = true } },
-                { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Logout, tr("লগ আউট", "Log out")) { c.ui.tryFace.value = false; c.scope.launch { c.session.logOut(); c.ui.lock() } } },
+                { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Logout, tr("লগ আউট", "Log out")) { c.scope.launch { c.logOut() } } },
                 if (session?.isDemo != false) null else { shapes -> ActionRow(shapes, Icons.Rounded.DeleteForever, tr("অ্যাকাউন্ট মুছুন", "Delete account"), danger = true) { deleting = true } },
             ), title = tr("সাহায্য ও অ্যাকাউন্ট", "Help and account"))
 
@@ -161,7 +160,7 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
         text = { Text(tr("ব্যালান্স, লেনদেন আর AI এজেন্ট আগের অবস্থায় ফিরে যাবে।", "The balance, transactions and AI agents go back to how they started.")) },
         confirmButton = {
             val done = tr("ডেমো ডেটা রিসেট হয়েছে।", "Demo data has been reset.")
-            PlainButton(tr("রিসেট", "Reset"), { resetting = false; scope.launch { c.account.resetDemo(keepOwner = !c.session.current.isDemo); c.orchestrator.reset(); c.say(done) } })
+            PlainButton(tr("রিসেট", "Reset"), { resetting = false; c.scope.launch { val error = c.account.reset(); if (error == null) c.orchestrator.reset(); c.say(error?.text(lang) ?: done) } })
         },
         dismissButton = { PlainButton(tr("না", "No"), { resetting = false }) },
     )
@@ -174,7 +173,7 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     )
     if (changingPin) NewPinDialog({ changingPin = false }) { pin -> changingPin = false; c.scope.launch { c.changePin(pin) } }
     account?.let { a ->
-        if (editing) ProfileDialog(a.name(lang), { editing = false }) { name -> editing = false; scope.launch { c.account.rename(name) } }
+        if (editing) ProfileDialog(a.name(lang), { editing = false }) { name -> editing = false; c.scope.launch { c.account.rename(name)?.let { c.say(it.text(lang)) } } }
     }
 }
 

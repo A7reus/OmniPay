@@ -245,7 +245,11 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val s = state.value
         if (!s.verifying) return
         viewModelScope.launch {
-            if (!onThisPhone(s.phone)) { c.account.openFor(profile.name, s.phone); c.orchestrator.reset() }
+            val known = onThisPhone(s.phone)
+            val error = c.account.open()
+            // There is nothing to show yet for an account this phone hasn't seen. A known one opens with what was last loaded.
+            if (error != null && !known) return@launch stopVerifying(error)
+            if (!known) c.orchestrator.reset()
             enter(Session(registered = true, loggedIn = true, nidLast4 = profile.nidLast4, nidScanned = c.session.current.nidScanned, face = profile.face, fingerprint = profile.fingerprint))
         }
     }
@@ -256,8 +260,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val last4 = checkNotNull(NidParser.normalizeNumber(s.nid)).takeLast(4)
         when (val v = c.identity.signUp(s.phone, s.name.trim(), last4, pin, owner)) {
             is Verdict.Ok -> {
-                // Only now is an account already on this phone replaced.
-                c.account.openFor(s.name.trim(), s.phone)
+                // Only now is an account already on this phone replaced. If that fails the account exists all the same, so logging in is enough.
+                c.account.open()?.let { face = null; return@whileBusy again(AuthStep.LOGIN, it) }
                 c.orchestrator.reset()
                 // Not logged in yet: if the app closes during the next step, the account is there to log in to.
                 c.session.save(Session(registered = true, loggedIn = false, nidLast4 = last4, nidScanned = s.nidScanned, face = true))
@@ -284,10 +288,10 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
 
     private suspend fun finish() = enter(c.session.current.copy(loggedIn = true))
 
-    /** Debug builds only: the sample user, without an NID or the server. */
+    /** Debug builds only: an account without an NID, which the server makes for this install alone. */
     fun openDemo() = whileBusy {
-        c.settings.update { it.copy(fakeBiometrics = true) }
-        c.account.resetDemo(keepOwner = false)
+        c.account.openDemo()?.let { return@whileBusy fail(it) }
+        c.orchestrator.reset()
         enter(Session(registered = true, loggedIn = true))
     }
 

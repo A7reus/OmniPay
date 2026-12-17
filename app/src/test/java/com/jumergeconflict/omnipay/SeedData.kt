@@ -1,14 +1,12 @@
-package com.jumergeconflict.omnipay.data.seed
+package com.jumergeconflict.omnipay
 
-import androidx.room.withTransaction
 import com.jumergeconflict.omnipay.data.Account
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnType
-import com.jumergeconflict.omnipay.data.db.OmniPayDb
 
-/** Entirely fictional demo data. The numbers are patterned (…0000…) so they read as fake. */
+/** What the fake server starts with: the same as backend/vigil/seed.py. The numbers are patterned (…0000…) so they read as fake. */
 object SeedData {
     val account = Account(nameBn = "ডেমো ইউজার", nameEn = "Demo User", phone = "01710000000", balance = 12_450_75)
 
@@ -54,28 +52,20 @@ object SeedData {
         )
     }
 
-    private fun notices(now: Long) = listOf(
+    fun notices(now: Long) = listOf(
         Notice(
-            titleBn = "টাকা পেয়েছেন", titleEn = "Money received",
+            id = 3, titleBn = "টাকা পেয়েছেন", titleEn = "Money received",
             bodyBn = "আব্বু আপনাকে ৳৩,০০০ পাঠিয়েছেন", bodyEn = "Abbu sent you ৳3,000", timestamp = now - 3 * HOUR,
         ),
         Notice(
-            titleBn = "সিকিউরিটি টিপস", titleEn = "Security tip",
+            id = 2, titleBn = "সিকিউরিটি টিপস", titleEn = "Security tip",
             bodyBn = "OmniPay-র কেউ কখনো ফোনে বা মেসেজে আপনার PIN বা OTP চাইবে না। কাউকে বলবেন না।",
             bodyEn = "Nobody from OmniPay will ever call or message you for your PIN or OTP. Don't share them with anyone.", timestamp = now - 2 * DAY,
         ),
         Notice(
-            titleBn = "OmniPay-তে স্বাগতম", titleEn = "Welcome to OmniPay",
+            id = 1, titleBn = "OmniPay-তে স্বাগতম", titleEn = "Welcome to OmniPay",
             bodyBn = "এখন কথা বলেই ব্যাংকিং করুন, AI এজেন্টের সাথে।", bodyEn = "Bank by voice, with your AI agent.",
             timestamp = now - 29 * DAY, read = true,
         ),
     )
-
-    suspend fun seedIfEmpty(db: OmniPayDb, now: Long = System.currentTimeMillis(), owner: Account = account) = db.withTransaction {
-        if (db.account().get() != null) return@withTransaction
-        db.account().upsert(owner)
-        db.contacts().insert(contacts)
-        db.txns().insert(transactions(now, owner.phone))
-        db.notices().insert(notices(now))
-    }
 }

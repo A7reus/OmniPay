@@ -62,7 +62,8 @@ class ToolExecutor(
     private val biometrics: BiometricAuthenticator,
     private val ui: UiController,
     private val pending: PendingActions,
-    private val shield: FraudShield = FraudShield.Off,
+    private val shield: FraudShield,
+    private val logOut: suspend () -> Unit,
 ) {
     private val lang get() = settings.current.language
     private fun money(amount: Long) = BanglaFormat.money(amount, lang)
@@ -95,8 +96,12 @@ class ToolExecutor(
     private val accountTools = handlers(
         "get_balance" to { _, _ ->
             val balance = account.balance()
-            ok(AssistantCard.Balance(balance), lang.pick("আপনার ব্যালান্স ${money(balance)}।", "Your balance is ${money(balance)}.")) {
+            val old = account.stale.value
+            val say = if (old) lang.pick("এখন সার্ভারে কানেক্ট করা যাচ্ছে না। শেষবার আপনার ব্যালান্স ছিল ${money(balance)}।", "I can't reach the server right now. Your balance was ${money(balance)} when I last checked.")
+                else lang.pick("আপনার ব্যালান্স ${money(balance)}।", "Your balance is ${money(balance)}.")
+            ok(AssistantCard.Balance(balance), say) {
                 amount("balance", balance)
+                if (old) put("note", "Could not reach the server. This is the last known balance, so say that it may be out of date.")
             }.copy(quick = true)
         },
         "get_account_info" to { _, _ ->
@@ -108,8 +113,8 @@ class ToolExecutor(
     )
 
     private val transactionTools = handlers(
-        "get_recent_transactions" to { a, _ -> listTransactions(txns.all().take((a.num("limit")?.toInt() ?: 5).coerceIn(1, 20))) },
-        "search_transactions" to { a, _ -> search(a) },
+        "get_recent_transactions" to { a, _ -> account.refresh(); listTransactions(txns.all().take((a.num("limit")?.toInt() ?: 5).coerceIn(1, 20))) },
+        "search_transactions" to { a, _ -> account.refresh(); search(a) },
         "get_transaction_details" to { a, _ ->
             txns.get(a.str("transaction_id").orEmpty())?.let { listTransactions(listOf(it), detailed = true) } ?: fail(TXN_NOT_FOUND)
         },
@@ -188,8 +193,8 @@ class ToolExecutor(
         },
         "disconnect_agent" to { a, _ ->
             AgentKind.fromKey(a.str("agent"))?.let {
-                agents.disconnect(it)
-                ok(AssistantCard.Agents(listOf(agents.get(it))), lang.pick("${it.label} ডিসকানেক্ট করা হয়েছে।", "${it.label} is disconnected.")) { put("connected", false) }
+                val error = agents.disconnect(it)
+                if (error != null) fail(error) else ok(AssistantCard.Agents(listOf(agents.get(it))), lang.pick("${it.label} ডিসকানেক্ট করা হয়েছে।", "${it.label} is disconnected.")) { put("connected", false) }
             } ?: fail(INVALID_ARGUMENT)
         },
         "set_agent_permissions" to { a, _ -> setAgentPermissions(a) },
@@ -197,6 +202,7 @@ class ToolExecutor(
 
     private val notificationTools = handlers(
         "get_notifications" to { _, _ ->
+            account.refresh()
             val all = notices.all().take(10)
             val unread = all.count { !it.read }
             ok(
@@ -211,8 +217,8 @@ class ToolExecutor(
             }
         },
         "mark_notifications_read" to { a, _ ->
-            notices.markRead(a.strings("notification_ids").mapNotNull { it.toLongOrNull() }.ifEmpty { null })
-            done(lang.pick("নোটিফিকেশন পড়া হয়েছে হিসেবে মার্ক করেছি।", "Notifications marked as read."))
+            val error = notices.markRead(a.strings("notification_ids").mapNotNull { it.toLongOrNull() }.ifEmpty { null })
+            if (error != null) fail(error) else done(lang.pick("নোটিফিকেশন পড়া হয়েছে হিসেবে মার্ক করেছি।", "Notifications marked as read."))
         },
     )
 
@@ -229,7 +235,7 @@ class ToolExecutor(
         "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
         "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
         "lock_app" to { _, _ -> ui.lock(); done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
-        "log_out" to { _, _ -> ui.tryFace.value = false; session.logOut(); ui.lock(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+        "log_out" to { _, _ -> logOut(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
     )
 
     private val helpTools = handlers(
@@ -294,7 +300,7 @@ class ToolExecutor(
         pending.clear(PendingAction.ConnectAgent(agent))
         return when (val r = biometrics.authenticate(lang.pick("${agent.label} কানেক্ট করুন", "Connect ${agent.label}"), lang.pick("আপনার পারমিশন ভেরিফাই করুন", "Verify your permission"))) {
             BiometricResult.Success -> {
-                agents.connect(agent, permissions)
+                agents.connect(agent, permissions)?.let { return fail(it).copy(final = true) }
                 ok(
                     AssistantCard.Agents(listOf(agents.get(agent))),
                     lang.pick("${agent.label} কানেক্ট হয়েছে। এটা এখন আপনার পার্সোনাল ফাইন্যান্স এজেন্ট।", "${agent.label} is connected as your personal finance agent."),
@@ -465,7 +471,7 @@ class ToolExecutor(
             ok(AssistantCard.Confirm(d), d.readBack(lang), final = true) {
                 put("transaction_draft_id", d.id); put("recipient", d.name(lang)); put("phone", d.phone); amount("amount", d.amount)
                 put("status", "waiting_for_user_yes"); put("expires_in_seconds", DraftManager.TTL_MS / 1000)
-                d.risk?.let { put("fraud_risk", it.level.name.lowercase()) }
+                put("fraud_risk", d.risk.level.name.lowercase())
             }
         }
     }
@@ -479,7 +485,7 @@ class ToolExecutor(
         val agent = AgentKind.fromKey(a.str("agent")) ?: return fail(INVALID_ARGUMENT)
         val requested = a.strings("permissions").map { AgentPermission.fromKey(it) ?: return fail(INVALID_ARGUMENT) }.toSet()
         if (!agents.get(agent).connected) return fail(AppError("NOT_CONNECTED", "${agent.label} কানেক্ট করা নেই।", "${agent.label} isn't connected."))
-        agents.connect(agent, requested)
+        agents.connect(agent, requested)?.let { return fail(it) }
         val updated = agents.get(agent)
         return ok(AssistantCard.Agents(listOf(updated)), lang.pick("${agent.label}-এর পারমিশন আপডেট হয়েছে।", "${agent.label}'s permissions are updated.")) {
             put("agent", updated.toJson())
@@ -496,7 +502,7 @@ class ToolExecutor(
             settings.update { it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }
             done(if (on) lang.pick("হাই কনট্রাস্ট চালু করেছি।", "High contrast is on.") else lang.pick("হাই কনট্রাস্ট বন্ধ করেছি।", "High contrast is off."))
         }
-        // Anything else (such as the debug biometrics switch) is deliberately out of the model's reach.
+        // Anything else is deliberately out of the model's reach.
         else -> fail(AppError("UNKNOWN_SETTING", "এই সেটিংটা বদলানো যায় না।", "That setting can't be changed."))
     } ?: fail(INVALID_ARGUMENT)
 

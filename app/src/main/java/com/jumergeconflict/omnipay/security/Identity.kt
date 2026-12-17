@@ -46,7 +46,8 @@ interface Identity {
     /** Null when the server can't be reached. */
     suspend fun exists(phone: String): Boolean?
     suspend fun signUp(phone: String, name: String, nidLast4: String, pin: String, face: FloatArray): Verdict
-    suspend fun verify(phone: String, proof: Proof): Verdict
+    /** [approves] is the payment this is for, as the fraud check's id. Without it, the proof only opens the account. */
+    suspend fun verify(phone: String, proof: Proof, approves: String? = null): Verdict
     suspend fun challenge(): String?
 
     // These need a successful [verify] within the last ten minutes.
@@ -65,8 +66,9 @@ class ServerIdentity(private val backend: Backend) : Identity {
         put("phone", phone); put("name", name); put("nid_last4", nidLast4); put("pin", pin); put("face", face.json())
     })
 
-    override suspend fun verify(phone: String, proof: Proof) = ask("v1/verify", buildJsonObject {
+    override suspend fun verify(phone: String, proof: Proof, approves: String?) = ask("v1/verify", buildJsonObject {
         put("phone", phone)
+        approves?.let { put("assessment_id", it) }
         when (proof) {
             is Proof.Face -> { put("method", "face"); put("frames", JsonArray(proof.frames.map { it.json() })) }
             is Proof.Pin -> { put("method", "pin"); put("pin", proof.pin) }
@@ -88,10 +90,10 @@ class ServerIdentity(private val backend: Backend) : Identity {
         val r = backend.call(path, body, WAIT, method)
         Verdict.Ok(Profile(r.getValue("name").jsonPrimitive.content, r.getValue("nid_last4").jsonPrimitive.content, r.getValue("face").jsonPrimitive.boolean, r.getValue("fingerprint").jsonPrimitive.boolean))
     } catch (e: HttpError) {
-        when ((e.body?.get("reason") ?: (e.body?.get("detail") as? JsonObject)?.get("reason"))?.jsonPrimitive?.content) {
+        when (e.reason) {
             "wrong" -> Verdict.Wrong(e.body?.get("left")?.jsonPrimitive?.int)
             "locked" -> Verdict.Locked(e.body?.get("minutes")?.jsonPrimitive?.int ?: 15)
-            "face_off", "fingerprint_off" -> Verdict.Off
+            "face_off", "fingerprint_off", "face_not_enough" -> Verdict.Off
             "no_account" -> Verdict.NoAccount
             "exists" -> Verdict.Exists
             "verify_first" -> Verdict.TooLate
@@ -137,5 +139,5 @@ fun Verdict.error(): AppError? = when (this) {
     Verdict.NoAccount -> AppError("NO_ACCOUNT", "এই নম্বরে কোনো অ্যাকাউন্ট নেই। নম্বর মিলিয়ে দেখুন, অথবা নতুন অ্যাকাউন্ট খুলুন।", "There's no account for this number. Check it, or open a new account.")
     Verdict.Exists -> AppError("ACCOUNT_EXISTS", "এই নম্বরে আগে থেকেই অ্যাকাউন্ট আছে। লগ ইন করুন।", "This number already has an account. Log in instead.")
     Verdict.TooLate -> AppError("TOO_LATE", "অনেক সময় পার হয়ে গেছে। নিরাপত্তার জন্য সেটিংস থেকে আবার শুরু করুন।", "That took a while. For your safety, start again from Settings.")
-    Verdict.Unreachable -> AppError("NO_SERVER", "সার্ভারে কানেক্ট করা যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।", "Can't reach the server. Check your internet and try again.")
+    Verdict.Unreachable -> Errors.NO_SERVER
 }

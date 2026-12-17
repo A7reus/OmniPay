@@ -5,90 +5,101 @@ import com.jumergeconflict.omnipay.data.Account
 import com.jumergeconflict.omnipay.data.AgentConnection
 import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
-import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
-import com.jumergeconflict.omnipay.data.seed.SeedData
+import com.jumergeconflict.omnipay.net.Answer
+import com.jumergeconflict.omnipay.net.Snapshot
+import com.jumergeconflict.omnipay.net.Wallet
 import com.jumergeconflict.omnipay.security.Draft
-import com.jumergeconflict.omnipay.security.DraftKind
+import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Ledger
-import com.jumergeconflict.omnipay.util.BanglaFormat
-import com.jumergeconflict.omnipay.util.Lang
+import com.jumergeconflict.omnipay.security.PayResult
 import com.jumergeconflict.omnipay.util.PhoneNumber
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.random.Random
 
-class AccountRepo(private val db: OmniPayDb, private val clock: () -> Long) : Ledger {
+/** Asks the server, one question at a time so an older answer can't replace a newer one, and keeps a copy of each answer. */
+class Books(private val db: OmniPayDb, private val wallet: Wallet, private val clock: () -> Long) {
+    private val lock = Mutex()
+    private var asked = 0L
+    /** The last attempt didn't reach the server, so what is on the screen may be old. */
+    val stale = MutableStateFlow(false)
+
+    suspend fun ask(question: suspend Wallet.() -> Answer): Answer = lock.withLock { send(question) }
+
+    /** False when the server can't be reached. Doesn't ask again within [maxAgeMs]. */
+    suspend fun refresh(maxAgeMs: Long): Boolean = lock.withLock {
+        (!stale.value && asked != 0L && clock() - asked in 0..maxAgeMs) || send { load() } is Answer.Ok
+    }
+
+    private suspend fun send(question: suspend Wallet.() -> Answer): Answer {
+        val answer = wallet.question()
+        stale.value = answer == Answer.Unreachable
+        if (answer is Answer.Ok) { save(answer.now); asked = clock() }
+        return answer
+    }
+
+    private suspend fun save(now: Snapshot) = db.withTransaction {
+        db.account().upsert(now.account)
+        db.contacts().run { clear(); insert(now.contacts) }
+        db.txns().run { clear(); insert(now.txns) }
+        db.notices().run { clear(); insert(now.notices) }
+        db.agents().run { clear(); insert(now.agents) }
+    }
+
+    suspend fun forget() = lock.withLock { asked = 0; withContext(Dispatchers.IO) { db.clearAllTables() } }
+}
+
+/** Null when it worked. */
+private fun Answer.error(): AppError? = when (this) {
+    is Answer.Ok -> null
+    is Answer.Refused -> Errors.refused(reason)
+    Answer.Unreachable -> Errors.NO_SERVER
+}
+
+class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger {
     val account: Flow<Account> = db.account().observe().filterNotNull()
+    val stale: StateFlow<Boolean> = books.stale
 
-    suspend fun get(): Account {
-        SeedData.seedIfEmpty(db, clock())
-        return checkNotNull(db.account().get())
+    /** The copy on this phone. There is one once someone has logged in. */
+    suspend fun get(): Account = checkNotNull(db.account().get()) { "Nobody has logged in" }
+
+    suspend fun refresh(maxAgeMs: Long = 5_000): Boolean = books.refresh(maxAgeMs)
+
+    /** Loads the account this phone has just logged in to, in place of any other one. */
+    suspend fun open(): AppError? = books.ask { load() }.error()
+    suspend fun openDemo(): AppError? = books.ask { openDemo() }.error()
+    suspend fun rename(name: String): AppError? = books.ask { rename(name) }.error()
+    suspend fun reset(): AppError? = books.ask { reset() }.error()
+    suspend fun forget() = books.forget()
+
+    override suspend fun balance(): Long { refresh(); return get().balance }
+
+    /** Only DraftManager calls this, after its checks. The server checks everything again. */
+    override suspend fun execute(draft: Draft): PayResult {
+        repeat(TRIES) { n ->
+            when (val a = books.ask { pay(draft) }) {
+                is Answer.Ok -> return PayResult.Success(checkNotNull(a.paid), a.now.account.balance)
+                is Answer.Refused -> return PayResult.Failed(Errors.refused(a.reason))
+                Answer.Unreachable -> if (n < TRIES - 1) delay(1_500)
+            }
+        }
+        return PayResult.Failed(Errors.OUTCOME_UNKNOWN)
     }
 
-    override suspend fun balance(): Long = get().balance
-
-    suspend fun rename(name: String) = db.account().upsert(get().copy(nameBn = name, nameEn = name))
-
-    /** A newly registered user starts with the sample balance and history, under their own name and number. */
-    suspend fun openFor(name: String, phone: String) = startOver(SeedData.account.copy(nameBn = name, nameEn = name, phone = phone))
-
-    /** Only DraftManager calls this, after its checks. Deduct + transaction + notification are one DB transaction. */
-    override suspend fun execute(draft: Draft): Txn? = db.withTransaction {
-        if (db.account().deduct(draft.amount) == 0) return@withTransaction null
-        val now = clock()
-        val txn = Txn(
-            id = "TXN" + (1..7).map { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".random(Random) }.joinToString(""),
-            type = when (draft.kind) {
-                DraftKind.SEND -> TxnType.SENT
-                DraftKind.RECHARGE -> TxnType.RECHARGE
-                DraftKind.QR_PAYMENT -> TxnType.PAYMENT
-            },
-            nameBn = draft.nameBn, nameEn = draft.nameEn, phone = draft.phone,
-            amount = draft.amount, timestamp = now, note = draft.note,
-        )
-        db.txns().insert(listOf(txn))
-        val bn = BanglaFormat.money(draft.amount, Lang.BN)
-        val en = BanglaFormat.money(draft.amount, Lang.EN)
-        db.notices().insert(
-            listOf(
-                when (draft.kind) {
-                    DraftKind.RECHARGE -> Notice(
-                        titleBn = "রিচার্জ সফল", titleEn = "Recharge successful",
-                        bodyBn = "${BanglaFormat.toBangla(draft.phone)} নম্বরে $bn রিচার্জ হয়েছে",
-                        bodyEn = "$en recharged to ${draft.phone}", timestamp = now,
-                    )
-                    DraftKind.SEND -> Notice(
-                        titleBn = "টাকা পাঠানো হয়েছে", titleEn = "Money sent",
-                        bodyBn = "${BanglaFormat.ke(draft.nameBn)} $bn পাঠানো হয়েছে",
-                        bodyEn = "$en sent to ${draft.nameEn}", timestamp = now,
-                    )
-                    DraftKind.QR_PAYMENT -> Notice(
-                        titleBn = "পেমেন্ট সফল", titleEn = "Payment successful",
-                        bodyBn = "${BanglaFormat.ke(draft.nameBn)} $bn পেমেন্ট করা হয়েছে",
-                        bodyEn = "$en paid to ${draft.nameEn}", timestamp = now,
-                    )
-                },
-            ),
-        )
-        txn
-    }
-
-    /** Back to the sample data. Someone who registered keeps their name and number. */
-    suspend fun resetDemo(keepOwner: Boolean) =
-        startOver(if (keepOwner) SeedData.account.copy(nameBn = get().nameBn, nameEn = get().nameEn, phone = get().phone) else SeedData.account)
-
-    private suspend fun startOver(owner: Account) {
-        withContext(Dispatchers.IO) { db.clearAllTables() }
-        SeedData.seedIfEmpty(db, clock(), owner)
-    }
+    private companion object { const val TRIES = 3 }
 }
 
 class ContactRepo(private val db: OmniPayDb) {
@@ -103,23 +114,19 @@ class TxnRepo(private val db: OmniPayDb) {
     suspend fun get(id: String): Txn? = db.txns().get(id.trim().uppercase(Locale.ROOT))
 }
 
-class NoticeRepo(private val db: OmniPayDb) {
+class NoticeRepo(private val db: OmniPayDb, private val books: Books) {
     val notices: Flow<List<Notice>> = db.notices().observe()
     suspend fun all(): List<Notice> = db.notices().all()
-    suspend fun markRead(ids: List<Long>? = null) =
-        if (ids == null) db.notices().markAllRead() else db.notices().markRead(ids)
+    suspend fun markRead(ids: List<Long>? = null): AppError? = books.ask { markRead(ids) }.error()
 }
 
-class AgentRepo(private val db: OmniPayDb) {
+class AgentRepo(private val db: OmniPayDb, private val books: Books) {
     val agents: Flow<List<AgentConnection>> =
         db.agents().observe().map { rows -> AgentKind.entries.map { k -> rows.firstOrNull { it.agent == k } ?: AgentConnection(k) } }
 
     suspend fun get(agent: AgentKind): AgentConnection = db.agents().get(agent) ?: AgentConnection(agent)
-
-    suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>) =
-        db.agents().upsert(AgentConnection(agent, true, permissions.joinToString(",") { it.key }))
-
-    suspend fun disconnect(agent: AgentKind) = db.agents().upsert(AgentConnection(agent))
+    suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>): AppError? = books.ask { connect(agent, permissions) }.error()
+    suspend fun disconnect(agent: AgentKind): AppError? = books.ask { disconnect(agent) }.error()
 }
 
 /** Fuzzy matching on Bangla and English names, tolerant of the spelling variants STT produces. */

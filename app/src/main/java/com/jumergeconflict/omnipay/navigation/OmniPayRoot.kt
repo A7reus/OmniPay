@@ -48,7 +48,7 @@ fun OmniPayRoot(c: AppContainer) {
     val session by c.session.session.collectAsStateWithLifecycle()
     val locked by c.ui.locked.collectAsStateWithLifecycle()
     val request by c.verifier.request.collectAsStateWithLifecycle()
-    LaunchedEffect(locked) { if (locked) c.verifier.answer(BiometricResult.Cancelled) }
+    LaunchedEffect(locked) { if (locked) { c.verifier.answer(BiometricResult.Cancelled); c.ui.moneyShown.value = false } }
     LaunchedEffect(Unit) {
         c.ui.events.collect {
             val checking = c.verifier.request.value != null || c.ui.locked.value && c.session.current.loggedIn
@@ -70,7 +70,7 @@ fun OmniPayRoot(c: AppContainer) {
                 }
             }
             request?.let { r ->
-                key(r) { OwnerCheck(c, r.title, r.subtitle, { c.verifier.answer(BiometricResult.Cancelled) }) { c.verifier.answer(BiometricResult.Success) } }
+                key(r) { OwnerCheck(c, r.title, r.subtitle, r.approves, r.strong, { c.verifier.answer(BiometricResult.Cancelled) }) { c.verifier.answer(BiometricResult.Success) } }
             }
         }
     }
@@ -79,18 +79,18 @@ fun OmniPayRoot(c: AppContainer) {
 /** Opening the app: finds the owner by their face, so they don't have to do anything. */
 @Composable
 private fun Locked(c: AppContainer) {
-    if (!c.pretending) return OwnerCheck(c, null, "", null) { c.welcomeBack() }
+    if (!c.pretending) return OwnerCheck(c, null, "", null, false, null) { c.welcomeBack() }
     LaunchedEffect(Unit) { if (c.ui.tryFace.value) c.welcomeBack() }
     PrimaryButton("DEBUG: unlock", c::welcomeBack, Modifier.safeDrawingPadding().padding(24.dp))
 }
 
 @Composable
-private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, onCancel: (() -> Unit)?, onOk: () -> Unit) {
+private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, approves: String?, strong: Boolean, onCancel: (() -> Unit)?, onOk: () -> Unit) {
     val account by c.account.account.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     account?.let { a ->
         // The account was deleted on the server: start over.
-        VerifyScreen(c, a.phone, title, subtitle, onCancel, onNoAccount = { e -> c.say(e.text(c.settings.current.language)); c.ui.locked.value = true; scope.launch { c.session.save(Session()) } }) { onOk() }
+        VerifyScreen(c, a.phone, title, subtitle, onCancel, approves = approves, strong = strong, onNoAccount = { e -> c.say(e.text(c.settings.current.language)); c.ui.locked.value = true; scope.launch { c.session.save(Session()) } }) { onOk() }
     }
 }
 

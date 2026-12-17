@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallReceived
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Warning
@@ -137,7 +136,7 @@ fun RiskNotice(risk: Risk, modifier: Modifier = Modifier) {
     }
     Surface(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, MaterialTheme.shapes.large, container, content) {
         Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-            Icon(if (risk.level == RiskLevel.UNKNOWN) Icons.Rounded.Info else Icons.Rounded.Warning, tr("সতর্কতা", "Warning"))
+            Icon(Icons.Rounded.Warning, tr("সতর্কতা", "Warning"))
             Text(risk.text(LocalLang.current), style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -158,7 +157,7 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         draft.operator?.let { LabelValue(tr("অপারেটর", "Operator"), lang.pick(it.bn, it.en)) }
         draft.note?.let { LabelValue(tr("নোট", "Note"), it) }
         LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
-        draft.risk?.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
+        draft.risk.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
         Spacer(Modifier.height(16.dp))
         YesNo(tr("কনফার্ম", "Confirm"), onConfirm, tr("বাতিল", "Cancel"), onCancel, enabled = enabled, loading = loading)
     }

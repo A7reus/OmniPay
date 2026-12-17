@@ -2,6 +2,7 @@ package com.jumergeconflict.omnipay
 
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
@@ -48,7 +49,7 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
         super.onStart()
         val app = application as OmniPayApp
         app.wakeServer()
-        if (app.container.ui.locked.value) app.container.ui.tryFace.value = true
+        app.container.cameBack(SystemClock.elapsedRealtime())
     }
 
     override fun onStop() {
@@ -57,5 +58,6 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
         val container = (application as OmniPayApp).container
         container.speechInput.stop()
         container.speechOutput.stop()
+        if (!isChangingConfigurations) container.left(SystemClock.elapsedRealtime())
     }
 }

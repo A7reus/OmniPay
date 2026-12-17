@@ -92,8 +92,8 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
                 AgentCard(
                     a,
                     onConnect = { error = null; consent = a.agent },
-                    onDisconnect = { scope.launch { c.agents.disconnect(a.agent) } },
-                    onPermission = { p, on -> scope.launch { c.agents.connect(a.agent, if (on) a.permissions + p else a.permissions - p) } },
+                    onDisconnect = { scope.launch { error = c.agents.disconnect(a.agent)?.text(lang) } },
+                    onPermission = { p, on -> scope.launch { error = c.agents.connect(a.agent, if (on) a.permissions + p else a.permissions - p)?.text(lang) } },
                 )
             }
             Text(tr("ডেমো: এই কানেকশন শুধু দেখানোর জন্য, আসল ডেটা কোথাও যায় না।", "Demo: these connections are simulated. No data leaves your phone."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

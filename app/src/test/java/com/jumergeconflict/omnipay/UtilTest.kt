@@ -3,7 +3,7 @@ package com.jumergeconflict.omnipay
 import com.jumergeconflict.omnipay.agent.Affirmation
 import com.jumergeconflict.omnipay.agent.KeywordFallback
 import com.jumergeconflict.omnipay.data.repo.ContactMatcher
-import com.jumergeconflict.omnipay.data.seed.SeedData
+
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber

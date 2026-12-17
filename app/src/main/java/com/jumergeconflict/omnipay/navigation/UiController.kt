@@ -33,6 +33,9 @@ class UiController {
     val screenSummary = MutableStateFlow("")
     val moreExpanded = MutableStateFlow(false)
 
+    /** Amounts are hidden until the owner taps one, and again after leaving or locking the app. Spoken answers aren't affected. */
+    val moneyShown = MutableStateFlow(false)
+
     /** The last valid OmniPay QR the user scanned. */
     val scannedQr = MutableStateFlow<String?>(null)
 

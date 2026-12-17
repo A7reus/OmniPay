@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
  * [face] and [fingerprint] say which ways of logging in are set up. The server does the checking.
  */
 data class Session(val registered: Boolean = false, val loggedIn: Boolean = false, val nidLast4: String = "", val nidScanned: Boolean = false, val face: Boolean = false, val fingerprint: Boolean = false) {
-    /** The built-in demo user, opened without an NID. */
-    val isDemo get() = nidLast4.isEmpty()
+    /** The demo account of debug builds, opened without an NID. */
+    val isDemo get() = registered && nidLast4.isEmpty()
 }
 
 class SessionRepo(private val store: DataStore<Preferences>, scope: CoroutineScope) {
