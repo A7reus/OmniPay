@@ -1,0 +1,15 @@
+# Tune here. No retraining or code change needed; restart the service to apply.
+reports:
+  window_days: 180
+  caution: 2        # distinct people who reported the receiver
+  danger: 5
+  per_reporter_per_day: 5
+links:
+  window_days: 90
+  caution: 2        # flagged accounts that sent money TO the receiver (how mules collect)
+fan_in:
+  caution: 8        # distinct senders to a personal account within one hour
+model:
+  # Cut-offs are picked on validation data at these false-alarm rates (see train.py).
+  caution_false_alarm_rate: 0.01
+  danger_false_alarm_rate: 0.001

@@ -12,5 +12,10 @@ dist/
 *.apk
 *.aab
 .env*
+!.env.example
 keystore.properties
 google-services.json
+.venv/
+__pycache__/
+.pytest_cache/
+backend/artifacts/

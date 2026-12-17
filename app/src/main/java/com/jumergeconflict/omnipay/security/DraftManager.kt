@@ -24,6 +24,8 @@ data class Draft(
     val note: String? = null,
     val operator: PhoneOperator? = null,
     val createdAt: Long = 0,
+    /** What the fraud check said. Null when no fraud backend is configured. */
+    val risk: Risk? = null,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
@@ -40,7 +42,9 @@ data class Draft(
                 "Recharge $number, ${operator?.en.orEmpty()}, with $money?",
             )
         }
-        return what + lang.pick(
+        // The warning comes first, so it is heard before the question.
+        val warning = risk?.text(lang).orEmpty().let { if (it.isEmpty()) "" else "$it " }
+        return warning + what + lang.pick(
             " \"হ্যাঁ\" বলুন, তারপর ফিঙ্গারপ্রিন্ট বা ফেস ভেরিফাই করুন।",
             " Say \"yes\", then verify with your fingerprint or face.",
         )
@@ -66,13 +70,17 @@ sealed interface PayResult {
 /**
  * The only way money moves in OmniPay, for both the voice and the manual flow.
  * A payment needs: a live draft, an explicit user yes, and a passed biometric check. In that order.
+ * The fraud check runs when the draft is made: a blocked payment never becomes a draft, and a dangerous one needs a second yes.
  */
 class DraftManager(
     private val ledger: Ledger,
     private val biometrics: BiometricAuthenticator,
+    private val shield: FraudShield = FraudShield.Off,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val drafts = ConcurrentHashMap<String, Draft>()
+    /** Dangerous drafts whose first yes has been answered with "are you sure?". */
+    private val warned = ConcurrentHashMap.newKeySet<String>()
     private val ids = AtomicInteger()
     private val payLock = Mutex()
     private val _completed = MutableSharedFlow<Pair<String, PayResult.Success>>(extraBufferCapacity = 8)
@@ -90,20 +98,25 @@ class DraftManager(
         operator: PhoneOperator? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock())
+        val risk = shield.assess(kind, phone, amount)
+        if (risk?.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
+        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk)
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
     }
 
     fun get(id: String): Draft? = drafts[id]?.takeUnless { isExpired(it) }
 
-    fun cancel(id: String): Boolean = drafts.remove(id) != null
+    fun cancel(id: String): Boolean = remove(id) != null
+
+    private fun remove(id: String): Draft? { warned.remove(id); return drafts.remove(id) }
 
     suspend fun confirm(id: String, userSaidYes: Boolean, lang: Lang = Lang.BN): PayResult = payLock.withLock {
         val draft = drafts[id] ?: return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
         if (!userSaidYes) return PayResult.Failed(Errors.CONFIRMATION_REQUIRED)
         check(draft.kind, draft.amount)?.let { return PayResult.Failed(it) }
+        if (draft.risk?.level == RiskLevel.DANGER && warned.add(id)) return PayResult.Failed(Errors.RISK_SECOND_YES)
 
         val money = BanglaFormat.money(draft.amount, lang)
         val auth = biometrics.authenticate(
@@ -118,13 +131,14 @@ class DraftManager(
         // The prompt can stay open for a while, or the draft can be cancelled behind it: look again.
         if (drafts[id] == null) return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
-        drafts.remove(id)
+        remove(id)
         val txn = ledger.execute(draft) ?: return PayResult.Failed(Errors.INSUFFICIENT_BALANCE)
+        shield.paid(draft, txn)
         PayResult.Success(txn, ledger.balance()).also { _completed.emit(id to it) }
     }
 
     private fun expire(id: String): PayResult {
-        drafts.remove(id)
+        remove(id)
         return PayResult.Failed(Errors.DRAFT_EXPIRED)
     }
 
@@ -147,6 +161,12 @@ class DraftManager(
 }
 
 object Errors {
+    const val RISK_BLOCKED = "RISK_BLOCKED"
+    val RISK_SECOND_YES = AppError(
+        "RISK_SECOND_YES",
+        "এটা প্রতারণা হতে পারে। তারপরও টাকা দিতে চাইলে আবার \"হ্যাঁ\" বলুন বা কনফার্ম চাপুন। না চাইলে \"না\" বলুন।",
+        "This may be a scam. If you still want to pay, say \"yes\" or tap Confirm again. To stop, say \"no\".",
+    )
     val INVALID_AMOUNT = AppError("INVALID_AMOUNT", "টাকার পরিমাণ ঠিক নেই। আবার বলুন।", "That amount isn't valid. Please try again.")
     val LIMIT_EXCEEDED = AppError("LIMIT_EXCEEDED", "একবারে সর্বোচ্চ ৳২৫,০০০ পাঠানো যায়।", "You can send at most ৳25,000 at a time.")
     val RECHARGE_LIMIT = AppError("RECHARGE_LIMIT", "রিচার্জ ৳২০ থেকে ৳১,০০০ এর মধ্যে হতে হবে।", "A recharge must be between ৳20 and ৳1,000.")

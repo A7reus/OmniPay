@@ -55,6 +55,9 @@ object ToolDeclarations {
             ),
             fn("confirm_transaction", "Run a draft after the user said yes to it. Triggers a fingerprint or face check.", "transaction_draft_id!" to str("Draft id")),
             fn("cancel_transaction", "Cancel a draft.", "transaction_draft_id!" to str("Draft id")),
+            // Fraud
+            fn("check_number", "Look up whether a number has been reported or flagged for fraud. Use when the user asks if a person or number is safe.", "recipient!" to str("A contact's name or id, or an 11-digit number")),
+            fn("report_number", "Start a fraud report about a number. The app asks the user to confirm.", "recipient!" to str("A contact's name or id, or an 11-digit number")),
             // Recharge
             fn(
                 "prepare_mobile_recharge", "Create a mobile recharge draft. Does not move money.",

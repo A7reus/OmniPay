@@ -96,6 +96,6 @@ private fun RechargeForm(state: PayFlowState, vm: PaymentFlowViewModel, myNumber
             label = { Text(tr("অন্য পরিমাণ (২০–১,০০০)", "Other amount (20–1,000)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
         ErrorText(state.error?.text(lang))
-        PrimaryButton(tr("পরের ধাপ", "Next"), { vm.recharge(number, operator, amount) }, enabled = number.isNotBlank() && amount.isNotBlank())
+        PrimaryButton(tr("পরের ধাপ", "Next"), { vm.recharge(number, operator, amount) }, enabled = number.isNotBlank() && amount.isNotBlank(), loading = state.busy)
     }
 }

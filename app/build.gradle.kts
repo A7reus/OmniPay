@@ -24,6 +24,9 @@ android {
         versionName = "0.1.0-mvp"
         buildConfigField("String", "GEMINI_API_KEY", "\"${localProps.getProperty("GEMINI_API_KEY", "")}\"")
         buildConfigField("String", "GEMINI_MODEL", "\"${localProps.getProperty("GEMINI_MODEL", "gemini-3.5-flash-lite")}\"")
+        // The fraud backend in /backend. Leave the URL empty to run without fraud checks.
+        buildConfigField("String", "VIGIL_URL", "\"${localProps.getProperty("VIGIL_URL", "")}\"")
+        buildConfigField("String", "VIGIL_APP_KEY", "\"${localProps.getProperty("VIGIL_APP_KEY", "")}\"")
         // Tried in order when the main model is overloaded (HTTP 429/5xx).
         buildConfigField("String", "GEMINI_FALLBACK_MODELS", "\"gemini-3.8-flash,gemini-3.6-flash\"")
     }

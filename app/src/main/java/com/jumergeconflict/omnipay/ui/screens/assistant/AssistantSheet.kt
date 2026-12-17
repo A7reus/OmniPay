@@ -247,6 +247,21 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
                 }
             }
         }
+        is AssistantCard.Report -> {
+            val active = pending == card.action
+            OmniCard(Modifier.fillMaxWidth()) {
+                Text(tr("প্রতারণার অভিযোগ", "Report fraud"), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    listOf(lang.pick(card.action.nameBn, card.action.nameEn), card.action.phone).distinct().joinToString(" · ") { BanglaFormat.digits(it, lang) },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(tr("না", "No"), { onResolve(card.action, false) }, Modifier.weight(1f), active && !busy)
+                    PrimaryButton(tr("অভিযোগ করুন", "Report"), { onResolve(card.action, true) }, Modifier.weight(1f), active, active && busy)
+                }
+            }
+        }
         is AssistantCard.Agents -> OmniCard(Modifier.fillMaxWidth()) {
             card.items.forEach { a ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

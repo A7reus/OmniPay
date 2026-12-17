@@ -15,13 +15,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +53,8 @@ import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
+import com.jumergeconflict.omnipay.security.Risk
+import com.jumergeconflict.omnipay.security.RiskLevel
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.BanglaFormat
@@ -121,6 +128,23 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.QR_PAYMENT -> tr("QR পেমেন্ট", "QR payment")
 }
 
+/** The fraud warning. Never colour alone: an icon and the words carry the meaning. */
+@Composable
+fun RiskNotice(risk: Risk, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val (container, content) = when (risk.level) {
+        RiskLevel.DANGER, RiskLevel.BLOCKED -> scheme.errorContainer to scheme.onErrorContainer
+        RiskLevel.CAUTION -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        else -> scheme.surfaceContainerHigh to scheme.onSurface
+    }
+    Surface(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, RoundedCornerShape(16.dp), container, content) {
+        Row(Modifier.padding(12.dp), Arrangement.spacedBy(12.dp)) {
+            Icon(if (risk.level == RiskLevel.UNKNOWN) Icons.Rounded.Info else Icons.Rounded.Warning, tr("সতর্কতা", "Warning"))
+            Text(risk.text(LocalLang.current), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 /** Shows the draft's own data, used by both the chat and the manual flows. */
 @Composable
 fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
@@ -136,6 +160,7 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         draft.operator?.let { LabelValue(tr("অপারেটর", "Operator"), lang.pick(it.bn, it.en)) }
         draft.note?.let { LabelValue(tr("নোট", "Note"), it) }
         LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
+        draft.risk?.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SecondaryButton(tr("বাতিল", "Cancel"), onCancel, Modifier.weight(1f), enabled && !loading)

@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
+import android.provider.Settings
 import com.jumergeconflict.omnipay.agent.AgentOrchestrator
 import com.jumergeconflict.omnipay.agent.GeminiClient
 import com.jumergeconflict.omnipay.agent.LlmClient
@@ -23,7 +24,9 @@ import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricHelper
 import com.jumergeconflict.omnipay.security.DraftManager
+import com.jumergeconflict.omnipay.security.FraudShield
 import com.jumergeconflict.omnipay.security.SwitchableBiometrics
+import com.jumergeconflict.omnipay.security.VigilClient
 import com.jumergeconflict.omnipay.voice.AndroidSpeechInput
 import com.jumergeconflict.omnipay.voice.AndroidSpeechOutput
 import com.jumergeconflict.omnipay.voice.SpeechInput
@@ -49,8 +52,16 @@ class OmniPayApp : Application() {
                 BuildConfig.GEMINI_API_KEY,
                 (listOf(BuildConfig.GEMINI_MODEL) + BuildConfig.GEMINI_FALLBACK_MODELS.split(",")).filter { it.isNotBlank() }.distinct(),
             ),
+            shield = { myPhone, scope ->
+                if (BuildConfig.VIGIL_URL.isBlank()) FraudShield.Off
+                else VigilClient(BuildConfig.VIGIL_URL, BuildConfig.VIGIL_APP_KEY, deviceId(), myPhone, scope)
+            },
         )
     }
+
+    /** Random per phone and app signing key. Only used to notice an account being used on a new phone. */
+    @android.annotation.SuppressLint("HardwareIds")
+    private fun deviceId() = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
 
     override fun onCreate() {
         super.onCreate()
@@ -66,6 +77,7 @@ class AppContainer(
     speechInput: Lazy<SpeechInput>,
     speechOutput: Lazy<SpeechOutput>,
     llm: LlmClient,
+    shield: (myPhone: suspend () -> String, scope: CoroutineScope) -> FraudShield = { _, _ -> FraudShield.Off },
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -83,8 +95,9 @@ class AppContainer(
 
     val biometrics: BiometricAuthenticator =
         SwitchableBiometrics(realBiometrics) { BuildConfig.DEBUG && settings.current.fakeBiometrics }
-    val drafts = DraftManager(account, biometrics, clock)
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, drafts, biometrics, ui, pending)
+    val shield: FraudShield = shield({ account.get().phone }, scope)
+    val drafts = DraftManager(account, biometrics, this.shield, clock)
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, drafts, biometrics, ui, pending, this.shield)
     val orchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     /** Speaks in the user's chosen speech rate. */
