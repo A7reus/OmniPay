@@ -153,6 +153,7 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 ## Known limitations and next steps
 
 - The server doesn't verify who is calling, so its limits are what prevents misuse. **Next:** real sign-in, and Play Integrity to check that the caller is the app.
+- The team's Gemini key is on Google's free plan: 15 requests a minute for all users together, and one command takes one to three. Over that, the larger models are tried, then the app falls back to simple commands. Google may also use free-plan requests to improve its products. **Next:** turn on billing before more than a few people use it at once.
 - The free server sleeps when unused and takes about half a minute to start. The app wakes it on opening; until then the assistant only knows simple commands.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
 - No wake word. The user taps the mic to start.
