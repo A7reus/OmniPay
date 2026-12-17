@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,8 +50,7 @@ import com.jumergeconflict.omnipay.data.repo.AppSettings
 import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.navigation.Screen
-import com.jumergeconflict.omnipay.security.Errors
-import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.OmniCard
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
@@ -65,7 +62,6 @@ import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
-import com.jumergeconflict.omnipay.util.PhoneNumber
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,6 +69,8 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     val lang = LocalLang.current
     val scope = rememberCoroutineScope()
     val s by c.settings.settings.collectAsStateWithLifecycle()
+    val faceOn by c.faces.enrolled.collectAsStateWithLifecycle(false)
+    val session by c.session.session.collectAsStateWithLifecycle()
     val account by c.account.account.collectAsStateWithLifecycle(null)
     var editing by remember { mutableStateOf(false) }
     var resetting by remember { mutableStateOf(false) }
@@ -85,6 +83,9 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
             Section(tr("প্রোফাইল", "Profile")) {
                 Text(account?.name(lang).orEmpty(), style = MaterialTheme.typography.titleMedium)
                 Text(BanglaFormat.digits(account?.phone.orEmpty(), lang), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                session?.takeIf { it.nidLast4.isNotEmpty() }?.let {
+                    Text(tr("NID-র শেষ ৪ সংখ্যা: ", "NID ending in ") + BanglaFormat.digits(it.nidLast4, lang), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(8.dp))
                 SecondaryButton(tr("প্রোফাইল এডিট করুন", "Edit profile"), { editing = true })
             }
@@ -113,9 +114,15 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
                 Label(tr("পছন্দের বায়োমেট্রিক", "Preferred biometric"))
                 Choice(BiometricMethod.entries.map { it to lang.pick(it.bn, it.en) }, s.biometricMethod) { v -> update { it.copy(biometricMethod = v) } }
                 Text(tr("কোন সেন্সর চলবে তা ফোন ঠিক করে।", "Your phone decides which sensor is used."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Toggle(tr("মুখ দেখে লগ ইন", "Log in with your face"), tr("অ্যাপ খুললেই আপনাকে চিনবে। টাকা পাঠাতে ফোনের লক লাগবেই। বন্ধ করলে মুখের তথ্য মুছে যায়।", "Recognises you when the app opens. Payments still need the phone's lock. Turning this off deletes your face data."), faceOn) { on ->
+                    scope.launch {
+                        if (!on) c.faces.clear()
+                        else if (c.biometrics.authenticate(lang.pick("মুখ দেখে লগ ইন চালু করুন", "Turn on face login"), lang.pick("ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের PIN দিন", "Use your fingerprint, face or phone PIN")) == BiometricResult.Success) open(Screen.FACE_SETUP)
+                    }
+                }
                 if (BuildConfig.DEBUG) Toggle("Fake biometrics (debug)", tr("সেন্সর ছাড়া এমুলেটরের জন্য", "For emulators without a sensor"), s.fakeBiometrics) { on -> update { it.copy(fakeBiometrics = on) } }
                 Spacer(Modifier.height(8.dp))
-                SecondaryButton(tr("লগ আউট", "Log out"), { c.ui.locked.value = true })
+                SecondaryButton(tr("লগ আউট", "Log out"), { scope.launch { c.session.logOut(); c.ui.locked.value = true } })
             }
             Section(tr("ডেমো", "Demo")) { SecondaryButton(tr("ডেমো ডেটা রিসেট", "Reset demo data"), { resetting = true }) }
             Section(tr("সাহায্য", "Help")) { SecondaryButton(tr("সাপোর্টে যোগাযোগ", "Contact support"), { open(Screen.SUPPORT) }) }
@@ -131,39 +138,32 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     if (resetting) AlertDialog(
         onDismissRequest = { resetting = false },
         title = { Text(tr("ডেমো ডেটা রিসেট করবেন?", "Reset demo data?")) },
-        text = { Text(tr("ব্যালান্স, লেনদেন, প্রোফাইল আর AI এজেন্ট আগের অবস্থায় ফিরে যাবে।", "The balance, transactions, profile and AI agents go back to how they started.")) },
+        text = { Text(tr("ব্যালান্স, লেনদেন আর AI এজেন্ট আগের অবস্থায় ফিরে যাবে।", "The balance, transactions and AI agents go back to how they started.")) },
         confirmButton = {
             val done = tr("ডেমো ডেটা রিসেট হয়েছে।", "Demo data has been reset.")
-            TextButton({ resetting = false; scope.launch { c.account.resetDemo(); c.orchestrator.reset(); c.say(done) } }) { Text(tr("রিসেট", "Reset")) }
+            TextButton({ resetting = false; scope.launch { c.account.resetDemo(keepOwner = !c.session.current.isDemo); c.orchestrator.reset(); c.say(done) } }) { Text(tr("রিসেট", "Reset")) }
         },
         dismissButton = { TextButton({ resetting = false }) { Text(tr("না", "No")) } },
     )
     account?.let { a ->
-        if (editing) ProfileDialog(a.name(lang), a.phone, { editing = false }) { name, phone -> editing = false; scope.launch { c.account.updateProfile(name, phone) } }
+        if (editing) ProfileDialog(a.name(lang), { editing = false }) { name -> editing = false; scope.launch { c.account.rename(name) } }
     }
 }
 
 @Composable
-private fun ProfileDialog(name: String, phone: String, onClose: () -> Unit, onSave: (String, String) -> Unit) {
-    val lang = LocalLang.current
+private fun ProfileDialog(name: String, onClose: () -> Unit, onSave: (String) -> Unit) {
     var newName by remember { mutableStateOf(name) }
-    var newPhone by remember { mutableStateOf(phone) }
-    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(tr("প্রোফাইল", "Profile")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(newName, { newName = it.take(40) }, label = { Text(tr("নাম", "Name")) }, singleLine = true)
-                OutlinedTextField(newPhone, { newPhone = it.take(17) }, label = { Text(tr("মোবাইল নম্বর", "Mobile number")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                ErrorText(error)
+                Text(tr("মোবাইল নম্বর দিয়ে লগ ইন হয়, তাই এখানে বদলানো যায় না।", "You log in with your mobile number, so it can't be changed here."), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            TextButton({
-                val number = PhoneNumber.normalize(newPhone)
-                if (number == null) error = Errors.INVALID_NUMBER.text(lang) else if (newName.isNotBlank()) onSave(newName.trim(), number)
-            }) { Text(tr("সেভ", "Save")) }
+            TextButton({ if (newName.isNotBlank()) onSave(newName.trim()) }) { Text(tr("সেভ", "Save")) }
         },
         dismissButton = { TextButton(onClose) { Text(tr("বাতিল", "Cancel")) } },
     )
@@ -181,7 +181,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 private fun Label(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 6.dp))
 
 @Composable
-private fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         options.forEachIndexed { i, (value, label) ->
             SegmentedButton(value == selected, { onSelect(value) }, SegmentedButtonDefaults.itemShape(i, options.size), Modifier.heightIn(min = 48.dp)) { Text(label) }
@@ -190,7 +190,7 @@ private fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T
 }
 
 @Composable
-private fun Toggle(title: String, subtitle: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(title: String, subtitle: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

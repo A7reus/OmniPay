@@ -78,6 +78,12 @@ class FakeShield(var risk: Risk? = null) : FraudShield {
     override fun paid(draft: Draft, txn: Txn) { paid += draft to txn }
 }
 
+/** The Android keystore doesn't exist in unit tests. Flips the bits, so a test can tell sealed from plain. */
+object FakeSealer : com.jumergeconflict.omnipay.security.Sealer {
+    override fun seal(plain: ByteArray) = ByteArray(plain.size) { plain[it].toInt().inv().toByte() }
+    override fun open(sealed: ByteArray) = seal(sealed)
+}
+
 fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val file = File.createTempFile("settings", ".preferences_pb").apply { delete() }
@@ -89,6 +95,7 @@ fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeL
         speechOutput = lazy { speech },
         llm = llm,
         shield = { _, _ -> shield },
+        sealer = FakeSealer,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     )
 }

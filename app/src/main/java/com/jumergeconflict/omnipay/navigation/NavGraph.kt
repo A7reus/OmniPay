@@ -32,6 +32,7 @@ import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.ui.components.MicButton
 import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
 import com.jumergeconflict.omnipay.ui.screens.agents.AiAgentScreen
+import com.jumergeconflict.omnipay.ui.screens.auth.FaceStep
 import com.jumergeconflict.omnipay.ui.screens.comingsoon.ComingSoonScreen
 import com.jumergeconflict.omnipay.ui.screens.home.HomeScreen
 import com.jumergeconflict.omnipay.ui.screens.notifications.NotificationsScreen
@@ -43,6 +44,7 @@ import com.jumergeconflict.omnipay.ui.screens.send.SendMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SettingsScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SupportScreen
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import kotlinx.coroutines.launch
 
 private val Screen.tabIcon
     get() = when (this) {
@@ -92,7 +94,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             }
         },
         // Home has its own big voice card; every other screen gets the floating mic.
-        floatingActionButton = { if (current != Screen.HOME) MicButton(onMic, size = 64.dp) },
+        floatingActionButton = { if (current != Screen.HOME && current != Screen.FACE_SETUP) MicButton(onMic, size = 64.dp) },
     ) { padding ->
         NavHost(
             nav, startDestination = Screen.HOME.key, modifier = Modifier.padding(padding).consumeWindowInsets(padding),
@@ -112,6 +114,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }
             composable(Screen.NOTIFICATIONS.key) { NotificationsScreen(c, back) }
             composable(Screen.SUPPORT.key) { SupportScreen(c, back) }
+            composable(Screen.FACE_SETUP.key) { FaceStep(c, null, back) { face -> c.scope.launch { c.faces.save(face) }; back() } }
             composable(Screen.CREDIT.key) { ComingSoonScreen(c, Screen.CREDIT, null) }
             listOf(Screen.ACCOUNT_HEALTH, Screen.IMPORT_CREDIT, Screen.BILL_PAYMENT).forEach { s ->
                 composable(s.key) { ComingSoonScreen(c, s, back) }

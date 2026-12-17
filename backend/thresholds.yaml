@@ -9,6 +9,9 @@ links:
   caution: 2        # flagged accounts that sent money TO the receiver (how mules collect)
 fan_in:
   caution: 8        # distinct senders to a personal account within one hour
+new_sender:
+  payments: 3         # until someone has made this many, their habits are unknown, so only the amount and the receiver's record count
+  caution_taka: 5000  # first payments this large still get a warning
 model:
   # Cut-offs are picked on validation data at these false-alarm rates (see train.py).
   caution_false_alarm_rate: 0.01

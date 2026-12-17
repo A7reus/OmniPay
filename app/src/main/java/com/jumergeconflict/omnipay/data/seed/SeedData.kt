@@ -26,12 +26,12 @@ object SeedData {
     private const val HOUR = 3_600_000L
     private const val DAY = 24 * HOUR
 
-    fun transactions(now: Long): List<Txn> {
+    fun transactions(now: Long, myPhone: String = account.phone): List<Txn> {
         fun c(id: String) = contacts.first { it.id == id }
         fun txn(n: Int, type: TxnType, contact: Contact, taka: Long, ago: Long, note: String? = null) =
             Txn("TXN7K2M%02d".format(java.util.Locale.ROOT, n), type, contact.nameBn, contact.nameEn, contact.phone, taka * 100, now - ago, note = note)
 
-        val me = Contact("me", "আমার নম্বর", "My number", account.phone)
+        val me = Contact("me", "আমার নম্বর", "My number", myPhone)
         val grocery = Contact("m1", "মায়ের দোয়া স্টোর", "Mayer Doa Store", "01730000201")
         val pharmacy = Contact("m2", "সেবা ফার্মেসি", "Sheba Pharmacy", "01830000202")
         val tea = Contact("m3", "বটতলা ক্যান্টিন", "Bottola Canteen", "01930000203")
@@ -71,11 +71,11 @@ object SeedData {
         ),
     )
 
-    suspend fun seedIfEmpty(db: OmniPayDb, now: Long = System.currentTimeMillis()) = db.withTransaction {
+    suspend fun seedIfEmpty(db: OmniPayDb, now: Long = System.currentTimeMillis(), owner: Account = account) = db.withTransaction {
         if (db.account().get() != null) return@withTransaction
-        db.account().upsert(account)
+        db.account().upsert(owner)
         db.contacts().insert(contacts)
-        db.txns().insert(transactions(now))
+        db.txns().insert(transactions(now, owner.phone))
         db.notices().insert(notices(now))
     }
 }

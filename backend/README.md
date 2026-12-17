@@ -34,6 +34,8 @@ pytest                         # uses a separate vigil_test database
 1. **The receiver's record** (`vigil/risk.py`): analyst status, number of people who reported it, money received from flagged accounts, and a sudden crowd of senders.
 2. **The sender's habits** (`vigil/features.py`): a model compares the payment with the sender's own history: amount, time, speed, new device, new receiver, receiver's age.
 
+Someone who has made fewer than 3 payments has no habits yet, so for them only the receiver's record and a large amount (৳5,000 or more) count.
+
 The more serious of the two wins. Limits are in `thresholds.yaml`.
 
 Safeguards:
@@ -78,7 +80,20 @@ What changed from Vigil: live Postgres records replace the CSV history, reasons 
 
 ## Hosting
 
-Any host that runs a Dockerfile and offers Postgres works. Set the variables above (the container listens on `$PORT`), then put the `https://` address in the app's `VIGIL_URL`. Use one instance: the rate limit is kept in memory. It needs about 150 MB of memory.
+The team's copy runs at `https://omnipay-vigil.onrender.com`: a free Render web service in Singapore with a free Supabase database in Mumbai. Every push to `main` that touches `backend/` deploys itself. Ask a teammate for `VIGIL_APP_KEY`; never commit it.
+
+To host your own:
+1. **Supabase:** create a project, then Connect → **Session pooler** (port 5432). Add `?sslmode=require` to the end of that address. The direct address needs IPv6, which Render doesn't have, and the transaction pooler (6543) doesn't support prepared statements.
+2. **Render:** New → Web Service → this repo. Root directory `backend`, runtime Docker, plan Free, health check path `/health`. Add the four variables above, with that address as `DATABASE_URL` and new random keys (`openssl rand -hex 24`).
+3. **App:** set `VIGIL_URL=https://<your-service>.onrender.com` and the same `VIGIL_APP_KEY` in `local.properties`, then rebuild.
+
+Good to know:
+- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about a minute to start again. The app wakes it on launch. Until it's up, the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this, and also stops Supabase from pausing the database after a quiet week.
+- **The tables are locked.** Supabase exposes tables through its own web API, so row-level security is on for all of them with no policies. Keep it on for any table you add (`TABLES` in `vigil/db.py`).
+- **The demo account is shared.** Everyone who opens it is 01710000000, so they share its history and its limit of 5 reports a day. People who sign up have their own.
+- **Run one instance.** The rate limit is kept in memory. The service needs about 150 MB of memory.
+
+Any other host that runs a Dockerfile and offers Postgres works too. The container listens on `$PORT`.
 
 Before real users:
 - **Sign-in.** The app's claim of who is paying isn't verified, so someone with the app key could send fake reports or payments.

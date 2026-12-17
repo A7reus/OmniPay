@@ -93,6 +93,9 @@ def assess(sender: dict, receiver: dict, features: dict[str, float], model: Mode
     if sender["status"] == "frozen":
         found.insert(0, ("blocked", "SENDER_FROZEN", {}))
     by_model = model.level(score)
+    if features["history_len"] < RULES["new_sender"]["payments"]:
+        # Nothing is "unusual for you" yet, and warning about every first payment would teach people to ignore warnings.
+        by_model = "caution" if features["amount_log"] >= np.log1p(RULES["new_sender"]["caution_taka"]) else "safe"
     if by_model != "safe":
         found += [(by_model, code, {}) for code in from_behaviour(features)]
     level = max((x[0] for x in found), key=LEVELS.index, default="safe")

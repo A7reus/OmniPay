@@ -8,14 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,33 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -58,16 +39,17 @@ import com.google.mlkit.vision.common.InputImage
 import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.security.Errors
+import com.jumergeconflict.omnipay.ui.components.CameraPreview
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
+import com.jumergeconflict.omnipay.ui.components.ScanFrame
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.QrPayload
 import kotlinx.coroutines.delay
-import java.util.concurrent.Executors
 
 @Composable
 fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
@@ -108,7 +90,7 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
     OmniScaffold(Screen.SCAN_QR.title(lang)) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (granted) {
-                CameraPreview(scanner, onCode)
+                CameraPreview { frame -> scanner.process(frame.image).addOnSuccessListener { codes -> codes.firstOrNull()?.rawValue?.let(onCode) } }
                 ScanFrame()
                 Surface(Modifier.align(Alignment.TopCenter).padding(20.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Text(
@@ -132,55 +114,5 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalGetImage::class)
-@Composable
-private fun CameraPreview(scanner: com.google.mlkit.vision.barcode.BarcodeScanner, onCode: (String) -> Unit) {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    val latest by rememberUpdatedState(onCode)
-    val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
-
-    DisposableEffect(owner) {
-        val executor = Executors.newSingleThreadExecutor()
-        val future = ProcessCameraProvider.getInstance(context)
-        var disposed = false
-        future.addListener({
-            if (disposed) return@addListener
-            runCatching { // no usable camera: the gallery button still works
-                val preview = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
-                val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-                analysis.setAnalyzer(executor) { proxy ->
-                    val image = proxy.image ?: return@setAnalyzer proxy.close()
-                    scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
-                        .addOnSuccessListener { codes -> codes.firstOrNull()?.rawValue?.let { if (!disposed) latest(it) } }
-                        .addOnCompleteListener { proxy.close() }
-                }
-                future.get().unbindAll()
-                future.get().bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            }
-        }, ContextCompat.getMainExecutor(context))
-        onDispose {
-            disposed = true
-            if (future.isDone) runCatching { future.get().unbindAll() }
-            executor.shutdown()
-        }
-    }
-    AndroidView({ view }, Modifier.fillMaxSize())
-}
-
-/** Dims everything except a rounded square. */
-@Composable
-private fun ScanFrame() {
-    val border = MaterialTheme.colorScheme.primaryContainer
-    Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-        val side = minOf(size.width, size.height) * 0.68f
-        val topLeft = Offset((size.width - side) / 2, (size.height - side) / 2)
-        val radius = CornerRadius(28.dp.toPx())
-        drawRect(Color.Black.copy(alpha = 0.5f))
-        drawRoundRect(Color.Transparent, topLeft, Size(side, side), radius, blendMode = BlendMode.Clear)
-        drawRoundRect(border, topLeft, Size(side, side), radius, style = Stroke(4.dp.toPx()))
     }
 }

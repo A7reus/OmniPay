@@ -1,5 +1,17 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import com.jumergeconflict.omnipay.AppContainer
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.pm.PackageManager
+import android.content.Context
+import android.Manifest
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -85,4 +97,33 @@ fun ChatBubble(text: String, fromUser: Boolean, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(max = maxWidth * 0.85f),
         ) { Text(text, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge) }
     }
+}
+
+fun micAllowed(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+/** Returns a function that runs its argument once the mic may be used, after explaining why it is needed. */
+@Composable
+fun rememberMicAccess(c: AppContainer, onDenied: () -> Unit = {}): (() -> Unit) -> Unit {
+    val context = LocalContext.current
+    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var explain by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) waiting?.invoke() else onDenied()
+        waiting = null
+    }
+    val reason = tr(
+        "আপনার কথা শুনে কাজ করার জন্য OmniPay-র মাইক ব্যবহারের পারমিশন লাগবে। শুধু আপনি মাইক চালু করলেই শোনা হবে।",
+        "OmniPay needs the microphone to hear your commands. It only listens when you turn the mic on.",
+    )
+    if (explain) {
+        LaunchedEffect(Unit) { c.say(reason) }
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text(tr("মাইকের পারমিশন", "Microphone permission")) },
+            text = { Text(reason) },
+            confirmButton = { TextButton({ explain = false; permission.launch(Manifest.permission.RECORD_AUDIO) }) { Text(tr("ঠিক আছে", "Continue")) } },
+            dismissButton = { TextButton({ explain = false; onDenied() }) { Text(tr("লিখব", "I'll type")) } },
+        )
+    }
+    return { action -> if (micAllowed(context)) action() else { waiting = action; explain = true } }
 }

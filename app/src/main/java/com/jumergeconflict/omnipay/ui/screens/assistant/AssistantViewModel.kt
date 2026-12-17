@@ -49,6 +49,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     init {
         viewModelScope.launch {
             speech.collect {
+                if (c.ui.locked.value) return@collect // the sign-up and login screens are listening, not the assistant
                 when (it) {
                     is SpeechState.Result -> submit(it.text)
                     is SpeechState.Error -> onVoiceError(it.error)

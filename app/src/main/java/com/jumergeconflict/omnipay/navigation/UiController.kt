@@ -18,6 +18,8 @@ class UiController {
     val events = _events.asSharedFlow()
 
     val locked = MutableStateFlow(true)
+    /** Look for the owner's face before showing the lock screen. True once per launch, not after the user locks the app themselves. */
+    val tryFace = MutableStateFlow(true)
     val currentScreen = MutableStateFlow(Screen.HOME)
 
     /** Each screen publishes a spoken summary of itself here (see ScreenSummary). */

@@ -20,6 +20,7 @@ Android · Kotlin · Jetpack Compose · Gemini function calling · native Androi
 3. Build and test:
    ```bash
    ./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+   ./gradlew assembleDebug -Pabi=arm64-v8a,armeabi-v7a   # smaller, phones only (no emulator)
    ./gradlew test
    ```
 
@@ -38,9 +39,25 @@ Before you start:
 
 On an **emulator**, use the keyboard button in the assistant, turn on *Fake biometrics* (unlock screen or Settings, debug builds only), and use *গ্যালারি থেকে নিন* on the QR screen.
 
+## Sign up and log in
+
+Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud, and the accessibility switch is on the first screen.
+
+**Sign up:** consent → mobile number → NID scan → check the details → face scan → activate with the phone's lock.
+**Log in:** the app recognises your face when it opens and goes straight to Home. If it can't, it asks for the phone's fingerprint, face or PIN. After logging out, use your face or your mobile number plus the phone's lock.
+
+- The NID scan takes the picture by itself, says what to fix, and turns on the flash in the dark. Anyone who can't scan can type or say the details.
+- The face scan gives directions such as "move the phone up a little", and any gesture can be swapped.
+- There is no OmniPay PIN or OTP, because the app promises never to ask for one.
+- Of the NID, only the last 4 digits are kept. The face is kept as encrypted numbers, on the phone only.
+- The account lives on this phone. On a new phone, sign up again.
+- A spoken NID number goes through the phone's speech service, which may be online. Typing or scanning keeps it on the phone.
+
+Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. How face login works and how accurate it is: [`docs/face-login.md`](docs/face-login.md).
+
 ## Try these voice commands
 
-Reset first: Settings → **ডেমো ডেটা রিসেট** (balance ৳১২,৪৫০.৭৫). Open `docs/demo-qr.png` on another screen.
+Open the demo account (above) so the numbers match. Reset first: Settings → **ডেমো ডেটা রিসেট** (balance ৳১২,৪৫০.৭৫). Open `docs/demo-qr.png` on another screen.
 
 | # | Say | Expected |
 |---|---|---|
@@ -65,7 +82,9 @@ Before every payment the app asks the backend in [`backend/`](backend/) what is 
 | Danger | 5+ reports, flagged by an analyst, or very unusual | A warning, then a **second yes** before the fingerprint |
 | Blocked | An analyst froze the account | The payment is refused, with the reason |
 
-Run it (needs Docker):
+The team's copy is hosted at `https://omnipay-vigil.onrender.com`. To use it, put that address in `VIGIL_URL` and ask a teammate for `VIGIL_APP_KEY`.
+
+To run your own on this computer (needs Docker):
 ```bash
 cd backend
 ./make-env.sh               # creates backend/.env with random keys
@@ -100,7 +119,8 @@ Read-backs and success messages are built from the draft, not from model text. T
 | Path | What |
 |---|---|
 | `agent/` | Gemini client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
-| `security/` | `DraftManager`, biometrics, `FraudShield` (backend client) |
+| `security/` | `DraftManager`, biometrics, `FraudShield` (backend client), `FaceVault` |
+| `kyc/` | Reading the NID, the face scan, face matching |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |
 | `data/` | Room, DataStore, repositories, seed data |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
@@ -122,12 +142,15 @@ Read-backs and success messages are built from the draft, not from model text. T
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
 - The app locks at launch and on log-out, but not yet after time in the background.
 - Balances still live on the phone, so the app enforces the fraud result. A real ledger must enforce it on the server.
-- One demo account, with no registration or KYC. The hotline number is fake.
+- NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
+- Accounts live on one phone, and each starts with the same sample balance and history. The hotline number is fake.
 
 ## License
 
 [MIT](LICENSE) © 2026 team **JU_MergeConflict**.
 
 The bundled fonts (Anek Bangla, Hind Siliguri, Plus Jakarta Sans) are not covered by MIT. They use the SIL Open Font License 1.1; see [`docs/font-licenses/`](docs/font-licenses/).
+
+The face recognition model is MIT © 2019 syaringan357; see [`docs/model-licenses/`](docs/model-licenses/).
 
 The fraud backend is adapted from [Vigil](https://github.com/A7reus/Vigil), MIT © 2026 Anindya Saha, Md. Muktadirul Haque Maruf and Twaha Rahman; see [`backend/LICENSE`](backend/LICENSE).

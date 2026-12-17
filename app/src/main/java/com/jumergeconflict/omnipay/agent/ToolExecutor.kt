@@ -13,6 +13,7 @@ import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
 import com.jumergeconflict.omnipay.navigation.Screen
@@ -56,6 +57,7 @@ class ToolExecutor(
     private val notices: NoticeRepo,
     private val agents: AgentRepo,
     private val settings: SettingsRepo,
+    private val session: SessionRepo,
     private val drafts: DraftManager,
     private val biometrics: BiometricAuthenticator,
     private val ui: UiController,
@@ -226,7 +228,7 @@ class ToolExecutor(
         "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
         "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
         "lock_app" to { _, _ -> ui.locked.value = true; done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
-        "log_out" to { _, _ -> ui.locked.value = true; done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+        "log_out" to { _, _ -> session.logOut(); ui.locked.value = true; done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
     )
 
     private val helpTools = handlers(

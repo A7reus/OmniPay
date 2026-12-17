@@ -22,6 +22,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0-mvp"
+        // The bundled scanners are large. For a smaller APK to share: ./gradlew assembleDebug -Pabi=arm64-v8a,armeabi-v7a
+        providers.gradleProperty("abi").orNull?.let { ndk.abiFilters += it.split(",") }
         buildConfigField("String", "GEMINI_API_KEY", "\"${localProps.getProperty("GEMINI_API_KEY", "")}\"")
         buildConfigField("String", "GEMINI_MODEL", "\"${localProps.getProperty("GEMINI_MODEL", "gemini-3.5-flash-lite")}\"")
         // The fraud backend in /backend. Leave the URL empty to run without fraud checks.
@@ -63,6 +65,9 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mlkit.barcode)
+    implementation(libs.mlkit.face)
+    implementation(libs.mlkit.text)
+    implementation(libs.litert)
     implementation(libs.zxing)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)

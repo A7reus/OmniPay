@@ -35,9 +35,10 @@ class AccountRepo(private val db: OmniPayDb, private val clock: () -> Long) : Le
 
     override suspend fun balance(): Long = get().balance
 
-    suspend fun updateProfile(name: String, phone: String) {
-        db.account().upsert(get().copy(nameBn = name, nameEn = name, phone = phone))
-    }
+    suspend fun rename(name: String) = db.account().upsert(get().copy(nameBn = name, nameEn = name))
+
+    /** A newly registered user starts with the sample balance and history, under their own name and number. */
+    suspend fun openFor(name: String, phone: String) = startOver(SeedData.account.copy(nameBn = name, nameEn = name, phone = phone))
 
     /** Only DraftManager calls this, after its checks. Deduct + transaction + notification are one DB transaction. */
     override suspend fun execute(draft: Draft): Txn? = db.withTransaction {
@@ -80,9 +81,13 @@ class AccountRepo(private val db: OmniPayDb, private val clock: () -> Long) : Le
         txn
     }
 
-    suspend fun resetDemo() {
+    /** Back to the sample data. Someone who registered keeps their name and number. */
+    suspend fun resetDemo(keepOwner: Boolean) =
+        startOver(if (keepOwner) SeedData.account.copy(nameBn = get().nameBn, nameEn = get().nameEn, phone = get().phone) else SeedData.account)
+
+    private suspend fun startOver(owner: Account) {
         withContext(Dispatchers.IO) { db.clearAllTables() }
-        SeedData.seedIfEmpty(db, clock())
+        SeedData.seedIfEmpty(db, clock(), owner)
     }
 }
 

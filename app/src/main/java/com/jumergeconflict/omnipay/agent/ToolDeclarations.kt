@@ -85,7 +85,7 @@ object ToolDeclarations {
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
             fn("lock_app", "Lock the app."),
-            fn("log_out", "Log out to the unlock screen."),
+            fn("log_out", "Log out. Logging in again needs the phone number and fingerprint, face or phone PIN."),
             // Help
             fn("contact_support", "Show the support screen with the hotline number.", "issue" to str("What the user needs help with")),
         ),

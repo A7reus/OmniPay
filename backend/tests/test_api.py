@@ -157,3 +157,10 @@ def test_other_database_roles_see_nothing(client, url):
         counts += [c.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in db.TABLES]
         c.rollback()
     assert counts[0] > 0 and counts[1:] == [0] * len(db.TABLES)
+
+
+def test_a_new_user_is_not_warned_about_every_first_payment(client):
+    new = "01711111111"
+    assert assess(client, STRANGER, 500, sender=new)["level"] == "safe"
+    assert assess(client, STRANGER, 9000, sender=new)["level"] == "caution"
+    assert assess(client, SCAMMER, 500, sender=new)["level"] == "danger"  # the receiver's record still counts

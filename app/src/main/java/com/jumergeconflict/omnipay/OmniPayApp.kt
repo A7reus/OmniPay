@@ -17,6 +17,7 @@ import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
 import com.jumergeconflict.omnipay.data.seed.SeedData
@@ -24,7 +25,10 @@ import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricHelper
 import com.jumergeconflict.omnipay.security.DraftManager
+import com.jumergeconflict.omnipay.security.FaceVault
 import com.jumergeconflict.omnipay.security.FraudShield
+import com.jumergeconflict.omnipay.security.KeystoreSealer
+import com.jumergeconflict.omnipay.security.Sealer
 import com.jumergeconflict.omnipay.security.SwitchableBiometrics
 import com.jumergeconflict.omnipay.security.VigilClient
 import com.jumergeconflict.omnipay.voice.AndroidSpeechInput
@@ -79,10 +83,13 @@ class AppContainer(
     speechOutput: Lazy<SpeechOutput>,
     llm: LlmClient,
     shield: (myPhone: suspend () -> String, scope: CoroutineScope) -> FraudShield = { _, _ -> FraudShield.Off },
+    sealer: Sealer = KeystoreSealer,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     clock: () -> Long = System::currentTimeMillis,
 ) {
     val settings = SettingsRepo(store, scope)
+    val session = SessionRepo(store, scope)
+    val faces = FaceVault(store, sealer)
     val account = AccountRepo(db, clock)
     val contacts = ContactRepo(db)
     val txns = TxnRepo(db)
@@ -98,8 +105,14 @@ class AppContainer(
         SwitchableBiometrics(realBiometrics) { BuildConfig.DEBUG && settings.current.fakeBiometrics }
     val shield: FraudShield = shield({ account.get().phone }, scope)
     val drafts = DraftManager(account, biometrics, this.shield, clock)
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, drafts, biometrics, ui, pending, this.shield)
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, this.shield)
     val orchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
+
+    /** The owner has proved who they are on the lock screen. */
+    fun welcomeBack() {
+        ui.locked.value = false
+        say(settings.current.language.pick("OmniPay-তে স্বাগতম। মাইক চেপে বলুন, কী করতে চান।", "Welcome to OmniPay. Tap the mic and tell me what you need."))
+    }
 
     /** Speaks in the user's chosen speech rate. */
     fun say(text: String, onDone: () -> Unit = {}) = speechOutput.speak(text, settings.current.speechRate, onDone)

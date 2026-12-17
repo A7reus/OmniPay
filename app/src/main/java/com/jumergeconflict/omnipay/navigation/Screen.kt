@@ -17,6 +17,7 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     QR_PAY("qr_pay", "QR পেমেন্ট", "QR payment", forAssistant = false),
     NOTIFICATIONS("notifications", "নোটিফিকেশন", "Notifications", forAssistant = false),
     SUPPORT("support", "সাপোর্ট", "Support", forAssistant = false),
+    FACE_SETUP("face_setup", "ফেস স্ক্যান", "Face scan", forAssistant = false),
     BILL_PAYMENT("bill_payment", "বিল পেমেন্ট", "Bill payment", forAssistant = false),
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data", forAssistant = false);
 

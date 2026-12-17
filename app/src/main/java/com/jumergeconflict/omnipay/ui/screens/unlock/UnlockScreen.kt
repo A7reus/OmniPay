@@ -34,6 +34,7 @@ import com.jumergeconflict.omnipay.ui.components.ErrorText
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
+import com.jumergeconflict.omnipay.ui.screens.auth.cameraAllowed
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -46,6 +47,7 @@ fun UnlockScreen(c: AppContainer) {
     val context = LocalContext.current
     val lang = LocalLang.current
     val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val faceReady by c.faces.ready.collectAsStateWithLifecycle(false)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notSet by remember { mutableStateOf(false) }
@@ -57,8 +59,9 @@ fun UnlockScreen(c: AppContainer) {
         val l = c.settings.current.language
         when (val r = c.biometrics.authenticate(l.pick("OmniPay আনলক করুন", "Unlock OmniPay"), l.pick("ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের PIN দিন", "Use your fingerprint, face or phone PIN"))) {
             BiometricResult.Success -> {
-                c.ui.locked.value = false
-                c.say(l.pick("OmniPay-তে স্বাগতম। মাইক চেপে বলুন, কী করতে চান।", "Welcome to OmniPay. Tap the mic and tell me what you need."))
+                c.ui.tryFace.value = false
+                c.faces.forgive()
+                c.welcomeBack()
             }
             BiometricResult.Cancelled -> Unit
             is BiometricResult.Failed -> {
@@ -93,6 +96,10 @@ fun UnlockScreen(c: AppContainer) {
             Spacer(Modifier.height(12.dp))
         }
         PrimaryButton(tr("আনলক করুন", "Unlock"), { scope.launch { unlock() } }, loading = busy)
+        if (faceReady && cameraAllowed(context)) {
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(tr("মুখ দেখিয়ে আনলক করুন", "Unlock with your face"), { c.ui.tryFace.value = true }, enabled = !busy)
+        }
         if (BuildConfig.DEBUG) {
             Spacer(Modifier.height(12.dp))
             androidx.compose.material3.TextButton({ scope.launch { c.settings.update { it.copy(fakeBiometrics = !it.fakeBiometrics) } } }) {
