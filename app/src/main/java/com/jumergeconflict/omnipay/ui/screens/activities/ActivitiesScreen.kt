@@ -1,5 +1,15 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.jumergeconflict.omnipay.agent.PendingAction
+import com.jumergeconflict.omnipay.ui.components.SecondaryButton
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,7 +86,7 @@ fun ActivitiesScreen(c: AppContainer) {
     }
 
     selected?.let { txn ->
-        ModalBottomSheet({ selected = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        ModalBottomSheet({ selected = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 IconBadge(txn.type.icon, size = 64.dp)
                 Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmall)
@@ -87,7 +97,30 @@ fun ActivitiesScreen(c: AppContainer) {
                 LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
                 LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
                 txn.note?.let { LabelValue(tr("নোট", "Note"), it) }
+                if (txn.type != TxnType.RECHARGE) ReportButton(c, txn)
             }
         }
     }
+}
+
+/** Asks first: a report affects someone else's account. */
+@Composable
+private fun ReportButton(c: AppContainer, txn: Txn) {
+    val scope = rememberCoroutineScope()
+    val report = PendingAction.Report(txn.phone, txn.nameBn, txn.nameEn)
+    var asking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val question = c.tools.reportQuestion(report)
+    val done = result
+    if (done != null) Text(done, Modifier.padding(top = 16.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+    else SecondaryButton(tr("প্রতারণার অভিযোগ করুন", "Report fraud"), { asking = true; c.say(question) }, Modifier.padding(top = 16.dp).fillMaxWidth())
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(tr("প্রতারণার অভিযোগ", "Report fraud")) },
+        text = { Text(question) },
+        confirmButton = {
+            TextButton({ asking = false; scope.launch { c.tools.sendReport(report).say.orEmpty().let { result = it; c.say(it) } } }) { Text(tr("হ্যাঁ, অভিযোগ করুন", "Yes, report")) }
+        },
+        dismissButton = { TextButton({ asking = false }) { Text(tr("না", "No")) } },
+    )
 }

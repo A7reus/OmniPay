@@ -13,6 +13,9 @@ Android · Kotlin · Jetpack Compose · Gemini function calling · native Androi
    GEMINI_API_KEY=your-key-from-aistudio.google.com
    # optional, default gemini-3.5-flash-lite
    GEMINI_MODEL=gemini-3.8-flash
+   # optional: the fraud backend, see "Fraud protection". Leave out to run without it
+   VIGIL_URL=http://localhost:8000
+   VIGIL_APP_KEY=same-value-as-in-backend/.env
    ```
 3. Build and test:
    ```bash
@@ -51,12 +54,44 @@ Reset first: Settings → **ডেমো ডেটা রিসেট** (balance
 
 After a question the mic reopens by itself, so there is no need to tap it again.
 
+## Fraud protection
+
+Before every payment the app asks the backend in [`backend/`](backend/) what is known about the receiver, and speaks the warning before asking for a yes.
+
+| Result | When | What the user gets |
+|---|---|---|
+| Safe | Nothing notable | No extra words |
+| Caution | 2+ people reported the number, money came to it from flagged accounts, or the payment is unusual for this user | A spoken warning with the reason |
+| Danger | 5+ reports, flagged by an analyst, or very unusual | A warning, then a **second yes** before the fingerprint |
+| Blocked | An analyst froze the account | The payment is refused, with the reason |
+
+Run it (needs Docker):
+```bash
+cd backend
+./make-env.sh               # creates backend/.env with random keys
+docker compose up -d --build
+grep VIGIL_APP_KEY .env     # copy this line into ../local.properties, with VIGIL_URL=http://localhost:8000
+adb reverse tcp:8000 tcp:8000   # lets a USB phone or emulator reach this computer; repeat after reconnecting
+```
+Then rebuild the app. Try sending ৳500 to these made-up numbers:
+
+| Number | Result |
+|---|---|
+| 01740000301 | Caution: 3 reports |
+| 01640000304 | Caution: received money from flagged accounts |
+| 01840000302 | Danger: flagged, 7 reports |
+| 01940000303 | Blocked |
+| 01799999999, with ৳9,000 | Caution: unusual amount, new number |
+
+Users can also ask "০১৭৪০০০০৩০১ নম্বরটা কি নিরাপদ?", say "এই নম্বরের নামে অভিযোগ করো", or report from a transaction's details. If the backend can't be reached, the app says the check didn't work and still lets the user decide. The API, analyst tools, hosting and model are described in [`backend/README.md`](backend/README.md).
+
 ## How money is protected
 
 `security/DraftManager.kt` is the only code path that moves money, for voice and manual flows alike. In order, it requires:
 1. a live draft (2-minute expiry) within the limits (৳২৫,০০০ per transaction, recharge ৳২০–১,০০০, never above the balance);
-2. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. It can't come from the same utterance that created the draft;
-3. a passed `BiometricPrompt`, after which the draft is checked again.
+2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
+3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. It can't come from the same utterance that created the draft;
+4. a passed `BiometricPrompt`, after which the draft is checked again.
 
 Read-backs and success messages are built from the draft, not from model text. The model also can't reach the fake-biometrics switch.
 
@@ -65,11 +100,12 @@ Read-backs and success messages are built from the draft, not from model text. T
 | Path | What |
 |---|---|
 | `agent/` | Gemini client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
-| `security/` | `DraftManager`, biometrics |
+| `security/` | `DraftManager`, biometrics, `FraudShield` (backend client) |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |
 | `data/` | Room, DataStore, repositories, seed data |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
+| `/backend` | Fraud service: FastAPI, Postgres, scikit-learn |
 
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`.
 - **Copy:** strings sit next to their use as `tr("বাংলা", "English")`, so the language switches instantly and speech shares the same text.
@@ -83,8 +119,9 @@ Read-backs and success messages are built from the draft, not from model text. T
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
 - No wake word. The user taps the mic to start.
 - Agent links (GrokBot, OpenAI Dots) are mocked. **Next:** real integrations with scoped tokens.
-- Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** fraud detection and alternative-data credit scoring.
+- Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
 - The app locks at launch and on log-out, but not yet after time in the background.
+- Balances still live on the phone, so the app enforces the fraud result. A real ledger must enforce it on the server.
 - One demo account, with no registration or KYC. The hotline number is fake.
 
 ## License
@@ -92,3 +129,5 @@ Read-backs and success messages are built from the draft, not from model text. T
 [MIT](LICENSE) © 2026 team **JU_MergeConflict**.
 
 The bundled fonts (Anek Bangla, Hind Siliguri, Plus Jakarta Sans) are not covered by MIT. They use the SIL Open Font License 1.1; see [`docs/font-licenses/`](docs/font-licenses/).
+
+The fraud backend is adapted from [Vigil](https://github.com/A7reus/Vigil), MIT © 2026 Anindya Saha, Md. Muktadirul Haque Maruf and Twaha Rahman; see [`backend/LICENSE`](backend/LICENSE).

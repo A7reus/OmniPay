@@ -24,7 +24,10 @@ import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.DraftResult
 import com.jumergeconflict.omnipay.security.Errors
+import com.jumergeconflict.omnipay.security.FraudShield
 import com.jumergeconflict.omnipay.security.PayResult
+import com.jumergeconflict.omnipay.security.ReportResult
+import com.jumergeconflict.omnipay.security.RiskLevel
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
@@ -43,7 +46,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Runs the tools the model asks for. To add one later (fraud, credit, bills): declare it in ToolDeclarations
+ * Runs the tools the model asks for. To add one later (credit, bills): declare it in ToolDeclarations
  * and add a handler to one of the maps below.
  */
 class ToolExecutor(
@@ -57,6 +60,7 @@ class ToolExecutor(
     private val biometrics: BiometricAuthenticator,
     private val ui: UiController,
     private val pending: PendingActions,
+    private val shield: FraudShield = FraudShield.Off,
 ) {
     private val lang get() = settings.current.language
     private fun money(amount: Long) = BanglaFormat.money(amount, lang)
@@ -120,9 +124,15 @@ class ToolExecutor(
         "confirm_transaction" to { a, turn ->
             val id = a.str("transaction_draft_id").orEmpty()
             // The yes must answer a draft the user has already heard, so it can't come from the turn that created it.
-            confirmPayment(id, userSaidYes = turn.userSaidYes && id !in turn.draftsCreatedThisTurn)
+            confirmPayment(id, userSaidYes = turn.userSaidYes && id !in turn.draftsAskedThisTurn)
+                .also { if (it.error == Errors.RISK_SECOND_YES) turn.draftsAskedThisTurn += id }
         },
         "cancel_transaction" to { a, _ -> cancelPayment(a.str("transaction_draft_id").orEmpty()) },
+    )
+
+    private val fraudTools = handlers(
+        "check_number" to { a, _ -> withPerson(a.str("recipient").orEmpty()) { checkNumber(it) } },
+        "report_number" to { a, _ -> withPerson(a.str("recipient").orEmpty()) { askToReport(it) } },
     )
 
     private val rechargeTools = handlers("prepare_mobile_recharge" to { a, turn -> prepareRecharge(a, turn) })
@@ -228,9 +238,9 @@ class ToolExecutor(
         },
     )
 
-    // Future groups go here: fraudTools, creditTools, healthAndBillTools.
+    // Future groups go here: creditTools, healthAndBillTools.
     private val all: Map<String, Handler> =
-        navigation + voice + accountTools + transactionTools + sendTools + rechargeTools + qrTools +
+        navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + qrTools +
             biometricTools + agentTools + notificationTools + settingsTools + helpTools
 
     val toolNames: Set<String> get() = all.keys
@@ -298,7 +308,58 @@ class ToolExecutor(
         return done(lang.pick("ঠিক আছে, ${agent.label} কানেক্ট করিনি।", "Okay, ${agent.label} wasn't connected."))
     }
 
+    fun askToReport(person: Contact): ToolResult {
+        val action = PendingAction.Report(person.phone, person.nameBn, person.nameEn)
+        pending.current.value = action
+        return ok(AssistantCard.Report(action), reportQuestion(action), final = true) { put("status", "waiting_for_user_yes") }
+    }
+
+    fun reportQuestion(r: PendingAction.Report): String {
+        val number = BanglaFormat.digits(r.phone, lang)
+        return lang.pick(
+            (if (r.nameBn == r.phone) number else "${r.nameBn}, নম্বর $number") + "। এই নম্বরের নামে প্রতারণার অভিযোগ করবেন? \"হ্যাঁ\" বা \"না\" বলুন।",
+            "Report ${if (r.nameEn == r.phone) number else "${r.nameEn}, number $number"}, for fraud? Say \"yes\" or \"no\".",
+        )
+    }
+
+    suspend fun sendReport(r: PendingAction.Report): ToolResult {
+        pending.clear(r)
+        return when (shield.report(r.phone)) {
+            ReportResult.SENT -> done(lang.pick("অভিযোগ জমা হয়েছে। অন্যদের সতর্ক করতে এটা কাজে লাগবে।", "Your report is in. It will help warn others."), final = true)
+            ReportResult.ALREADY_REPORTED -> done(lang.pick("আপনি এই নম্বরের নামে আগেই অভিযোগ করেছেন।", "You've already reported this number."), final = true)
+            ReportResult.LIMIT_REACHED -> fail(AppError("REPORT_LIMIT", "আজ আর অভিযোগ করা যাবে না। কাল আবার চেষ্টা করুন।", "You've reached today's report limit. Please try again tomorrow."))
+            ReportResult.FAILED -> fail(AppError("REPORT_FAILED", "অভিযোগ জমা দেওয়া যায়নি। একটু পরে আবার চেষ্টা করুন।", "The report couldn't be sent. Please try again later."))
+        }
+    }
+
+    fun cancelReport(r: PendingAction.Report): ToolResult {
+        pending.clear(r)
+        return done(lang.pick("ঠিক আছে, অভিযোগ করিনি।", "Okay, nothing was reported."))
+    }
+
     // ---- Handlers that need more than a line ----
+
+    private suspend fun checkNumber(person: Contact): ToolResult {
+        val risk = shield.lookUp(person.phone)
+            ?: return fail(AppError("CHECK_FAILED", "এখন নম্বরটা চেক করা যাচ্ছে না। নিশ্চিত না হয়ে টাকা পাঠাবেন না।", "The number can't be checked right now. Don't send money unless you're sure.")).copy(final = true)
+        // "Nothing reported" isn't the same as safe, so don't say it is.
+        val say = if (risk.level == RiskLevel.SAFE) lang.pick("এই নম্বরের নামে এখনো কোনো সতর্কতা নেই। তবু অচেনা কাউকে টাকা পাঠানোর আগে নিশ্চিত হয়ে নিন।", "There are no warnings about this number yet. Still, make sure you know who you're paying.")
+        else lang.pick("সাবধান। ", "Be careful. ") + risk.text(lang)
+        return ok(say = say, final = true) { put("level", risk.level.name.lowercase()); put("reasons", risk.text(lang)) }
+    }
+
+    /** Finds the one person or number meant, or asks which. */
+    private suspend fun withPerson(recipient: String, block: suspend (Contact) -> ToolResult): ToolResult {
+        val matches = contacts.find(recipient)
+        if (matches.size > 1) {
+            return fail(AppError("AMBIGUOUS_RECIPIENT", whichOne(matches), whichOne(matches)))
+                .copy(card = AssistantCard.Contacts(matches), data = contactsResult(matches).data, final = true)
+        }
+        val person = matches.firstOrNull()
+            ?: PhoneNumber.normalize(recipient)?.let { Contact(it, it, it, it) }
+            ?: return fail(if (recipient.any { it.isDigit() }) Errors.INVALID_NUMBER else CONTACT_NOT_FOUND)
+        return if (person.phone == account.get().phone) fail(AppError("OWN_NUMBER", "এটা আপনার নিজের নম্বর।", "That's your own number.")) else block(person)
+    }
 
     private fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.")): ToolResult {
         ui.navigate(screen)
@@ -364,18 +425,12 @@ class ToolExecutor(
     )
 
     private suspend fun prepareSend(a: Args, turn: TurnContext): ToolResult {
-        val recipient = a.str("recipient").orEmpty()
         val amount = a.money("amount") ?: return fail(Errors.INVALID_AMOUNT)
-        val matches = contacts.find(recipient)
-        if (matches.size > 1) {
-            return fail(AppError("AMBIGUOUS_RECIPIENT", whichOne(matches), whichOne(matches)))
-                .copy(card = AssistantCard.Contacts(matches), data = contactsResult(matches).data, final = true)
+        val mine = account.get().phone
+        return if (PhoneNumber.normalize(a.str("recipient").orEmpty()) == mine) fail(Errors.SELF_TRANSFER)
+        else withPerson(a.str("recipient").orEmpty()) { p ->
+            drafted(drafts.create(DraftKind.SEND, p.nameBn, p.nameEn, p.phone, amount, a.str("note")?.take(80)), turn)
         }
-        val contact = matches.firstOrNull()
-        val phone = contact?.phone ?: PhoneNumber.normalize(recipient)
-            ?: return fail(if (recipient.any { it.isDigit() }) Errors.INVALID_NUMBER else CONTACT_NOT_FOUND)
-        if (phone == account.get().phone) return fail(Errors.SELF_TRANSFER)
-        return drafted(drafts.create(DraftKind.SEND, contact?.nameBn ?: phone, contact?.nameEn ?: phone, phone, amount, a.str("note")?.take(80)), turn)
     }
 
     private suspend fun prepareRecharge(a: Args, turn: TurnContext): ToolResult {
@@ -399,14 +454,15 @@ class ToolExecutor(
     }
 
     private fun drafted(result: DraftResult, turn: TurnContext): ToolResult = when (result) {
-        is DraftResult.Rejected -> fail(result.error)
+        is DraftResult.Rejected -> fail(result.error).copy(final = result.error.code == Errors.RISK_BLOCKED)
         is DraftResult.Ok -> {
             val d = result.draft
-            turn.draftsCreatedThisTurn += d.id
+            turn.draftsAskedThisTurn += d.id
             pending.current.value = PendingAction.Pay(d.id)
             ok(AssistantCard.Confirm(d), d.readBack(lang), final = true) {
                 put("transaction_draft_id", d.id); put("recipient", d.name(lang)); put("phone", d.phone); amount("amount", d.amount)
                 put("status", "waiting_for_user_yes"); put("expires_in_seconds", DraftManager.TTL_MS / 1000)
+                d.risk?.let { put("fraud_risk", it.level.name.lowercase()) }
             }
         }
     }

@@ -117,11 +117,16 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
 
     private suspend fun prepare(amount: Long, operator: PhoneOperator? = null) {
         val r = state.value.recipient ?: return
+        if (state.value.busy) return
+        val step = state.value.step
+        _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
         when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, operator = operator)) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
+                // The user went back while the check was running.
+                if (state.value.step != step) { c.drafts.cancel(result.draft.id); return _state.update { it.copy(busy = false) } }
                 c.pending.current.value = PendingAction.Pay(result.draft.id)
-                _state.update { it.copy(step = PayStep.CONFIRM, draft = result.draft, error = null) }
+                _state.update { it.copy(step = PayStep.CONFIRM, draft = result.draft, error = null, busy = false) }
                 c.say(result.draft.readBack(lang))
             }
         }
@@ -201,7 +206,7 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?) {
         balance?.let { Text(tr("ব্যালান্স ${BanglaFormat.money(it, lang)}", "Balance ${BanglaFormat.money(it, lang)}"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
-        PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty())
+        PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
         Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(DraftManager.MAX_TXN, lang)}", "At most ${BanglaFormat.money(DraftManager.MAX_TXN, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

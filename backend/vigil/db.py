@@ -1,0 +1,115 @@
+"""Postgres: every account's record, and how it got there."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from psycopg import Connection
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
+
+from vigil.config import RULES
+from vigil.features import History
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+  phone TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'personal' CHECK (kind IN ('personal', 'merchant')),
+  status TEXT NOT NULL DEFAULT 'normal' CHECK (status IN ('normal', 'flagged', 'frozen')),
+  cleared_at TIMESTAMPTZ,              -- an analyst reviewed it; older reports no longer count
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS account_events (  -- audit trail of every analyst decision
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  phone TEXT NOT NULL REFERENCES accounts, status TEXT NOT NULL, reason TEXT NOT NULL, analyst TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS devices (
+  phone TEXT NOT NULL REFERENCES accounts, device_id TEXT NOT NULL,
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (phone, device_id)
+);
+CREATE TABLE IF NOT EXISTS assessments (  -- every check, with what the model saw, for audit and later retraining
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender TEXT NOT NULL, receiver TEXT NOT NULL, amount_poisha BIGINT NOT NULL, kind TEXT NOT NULL, device_id TEXT NOT NULL,
+  level TEXT NOT NULL, score REAL NOT NULL, reasons TEXT[] NOT NULL, features JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS assessments_recent ON assessments (created_at DESC);
+CREATE TABLE IF NOT EXISTS transactions (
+  id TEXT PRIMARY KEY,
+  sender TEXT NOT NULL REFERENCES accounts, receiver TEXT NOT NULL REFERENCES accounts,
+  amount_poisha BIGINT NOT NULL CHECK (amount_poisha > 0), kind TEXT NOT NULL,
+  assessment_id UUID REFERENCES assessments, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS transactions_sender ON transactions (sender, created_at DESC);
+CREATE INDEX IF NOT EXISTS transactions_receiver ON transactions (receiver, created_at DESC);
+CREATE TABLE IF NOT EXISTS reports (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  reporter TEXT NOT NULL REFERENCES accounts, phone TEXT NOT NULL REFERENCES accounts,
+  category TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (reporter, phone), CHECK (reporter <> phone)
+);
+CREATE INDEX IF NOT EXISTS reports_phone ON reports (phone);
+"""
+
+
+def open_pool(url: str) -> ConnectionPool:
+    pool = ConnectionPool(url, min_size=1, max_size=8, timeout=5, kwargs={"row_factory": dict_row}, open=True)
+    with pool.connection() as c:
+        c.execute("SELECT pg_advisory_xact_lock(20261217)")  # two instances may start together
+        c.execute(SCHEMA)
+    return pool
+
+
+def ensure_account(c: Connection, phone: str, first_seen: datetime | None = None, kind: str = "personal") -> None:
+    c.execute("INSERT INTO accounts (phone, kind, first_seen) VALUES (%s, %s, coalesce(%s, now())) ON CONFLICT DO NOTHING", (phone, kind, first_seen))
+
+
+def history(c: Connection, sender: str, receiver: str) -> History:
+    sent = c.execute(
+        "SELECT extract(epoch FROM created_at)::float8 t, amount_poisha / 100.0::float8 a, receiver r FROM transactions "
+        "WHERE sender = %s AND created_at > now() - interval '180 days' ORDER BY created_at DESC LIMIT 1000", (sender,)).fetchall()
+    received = c.execute(
+        "SELECT extract(epoch FROM created_at)::float8 t, sender s FROM transactions "
+        "WHERE receiver = %s AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 2000", (receiver,)).fetchall()
+    regulars = c.execute(
+        "SELECT sender FROM transactions WHERE receiver = %s AND sender = ANY(%s) GROUP BY sender HAVING count(*) > 1",
+        (receiver, list({x["s"] for x in received}))).fetchall()
+    seen = c.execute("SELECT extract(epoch FROM first_seen)::float8 t FROM accounts WHERE phone = %s", (receiver,)).fetchone()
+    return History(
+        sent=[(x["t"], x["a"], x["r"]) for x in sent],
+        devices={x["device_id"] for x in c.execute("SELECT device_id FROM devices WHERE phone = %s", (sender,))},
+        received=[(x["t"], x["s"]) for x in received],
+        receiver_regulars={x["sender"] for x in regulars},
+        receiver_first_seen=seen["t"] if seen else None,
+    )
+
+
+def record(c: Connection, phone: str) -> dict:
+    """What is known about an account. An account nobody has used or reported is simply 'normal'."""
+    row = c.execute(
+        """
+        SELECT a.phone, a.kind, a.status, a.cleared_at, a.first_seen,
+          (SELECT count(*) FROM reports r WHERE r.phone = a.phone AND r.created_at > coalesce(a.cleared_at, '-infinity')
+             AND r.created_at > now() - make_interval(days => %(rd)s)) AS reports,
+          (SELECT count(DISTINCT t.sender) FROM transactions t JOIN accounts s ON s.phone = t.sender
+             WHERE t.receiver = a.phone AND s.status <> 'normal' AND t.created_at > coalesce(a.cleared_at, '-infinity')
+             AND t.created_at > now() - make_interval(days => %(ld)s)) AS flagged_senders,
+          (SELECT count(DISTINCT t.sender) FROM transactions t
+             WHERE t.receiver = a.phone AND t.kind <> 'recharge' AND t.created_at > now() - interval '1 hour') AS senders_1h
+        FROM accounts a WHERE a.phone = %(p)s
+        """, {"p": phone, "rd": RULES["reports"]["window_days"], "ld": RULES["links"]["window_days"]}).fetchone()
+    return row or {"phone": phone, "kind": "personal", "status": "normal", "cleared_at": None, "first_seen": None, "reports": 0, "flagged_senders": 0, "senders_1h": 0}
+
+
+def set_status(c: Connection, phone: str, status: str, reason: str, analyst: str) -> None:
+    ensure_account(c, phone)
+    c.execute("UPDATE accounts SET status = %s, cleared_at = CASE WHEN %s = 'normal' THEN now() ELSE cleared_at END WHERE phone = %s", (status, status, phone))
+    c.execute("INSERT INTO account_events (phone, status, reason, analyst) VALUES (%s, %s, %s, %s)", (phone, status, reason, analyst))
+
+
+def save_assessment(c: Connection, a: dict) -> str:
+    return str(c.execute(
+        "INSERT INTO assessments (sender, receiver, amount_poisha, kind, device_id, level, score, reasons, features) "
+        "VALUES (%(sender)s, %(receiver)s, %(amount_poisha)s, %(kind)s, %(device_id)s, %(level)s, %(score)s, %(reasons)s, %(features)s) RETURNING id",
+        {**a, "features": Jsonb(a["features"])}).fetchone()["id"])

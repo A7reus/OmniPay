@@ -10,7 +10,13 @@ import com.jumergeconflict.omnipay.agent.LlmReply
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricResult
+import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.security.BiometricStatus
+import com.jumergeconflict.omnipay.security.Draft
+import com.jumergeconflict.omnipay.security.DraftKind
+import com.jumergeconflict.omnipay.security.FraudShield
+import com.jumergeconflict.omnipay.security.ReportResult
+import com.jumergeconflict.omnipay.security.Risk
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.voice.SpeechInput
 import com.jumergeconflict.omnipay.voice.SpeechOutput
@@ -62,7 +68,16 @@ class FakeLlm(vararg replies: String) : LlmClient {
     }
 }
 
-fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput()): AppContainer {
+class FakeShield(var risk: Risk? = null) : FraudShield {
+    val paid = mutableListOf<Pair<Draft, Txn>>()
+    val reported = mutableListOf<String>()
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long) = risk
+    override suspend fun lookUp(phone: String) = risk
+    override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
+    override fun paid(draft: Draft, txn: Txn) { paid += draft to txn }
+}
+
+fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val file = File.createTempFile("settings", ".preferences_pb").apply { delete() }
     return AppContainer(
@@ -72,6 +87,7 @@ fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeL
         speechInput = lazy { FakeSpeechInput() },
         speechOutput = lazy { speech },
         llm = llm,
+        shield = { _, _ -> shield },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     )
 }

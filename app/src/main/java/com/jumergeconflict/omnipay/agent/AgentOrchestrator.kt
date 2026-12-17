@@ -2,6 +2,7 @@ package com.jumergeconflict.omnipay.agent
 
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.security.Errors
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -108,11 +109,13 @@ class AgentOrchestrator(
         val result = when (action) {
             is PendingAction.Pay -> if (yes) tools.confirmPayment(action.draftId, userSaidYes = true) else tools.cancelPayment(action.draftId)
             is PendingAction.ConnectAgent -> if (yes) tools.connectAgent(action.agent) else tools.cancelConsent(action.agent)
+            is PendingAction.Report -> if (yes) tools.sendReport(action) else tools.cancelReport(action)
         }
         result.card?.let(onCard)
         val text = result.say.orEmpty()
         remember(listOf(textTurn("user", userText), textTurn("model", text)))
-        return AgentReply(text)
+        // A risky payment asks once more, so keep listening.
+        return AgentReply(text, expectsReply = result.error == Errors.RISK_SECOND_YES)
     }
 
     private suspend fun offline(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply {
