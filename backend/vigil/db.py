@@ -51,13 +51,19 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS reports_phone ON reports (phone);
 """
+TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports")
 
 
 def open_pool(url: str) -> ConnectionPool:
-    pool = ConnectionPool(url, min_size=1, max_size=8, timeout=5, kwargs={"row_factory": dict_row}, open=True)
+    # Hosted databases allow few connections and drop idle ones, so keep the pool small and test before use.
+    pool = ConnectionPool(url, min_size=1, max_size=5, timeout=10, check=ConnectionPool.check_connection, kwargs={"row_factory": dict_row}, open=True)
     with pool.connection() as c:
         c.execute("SELECT pg_advisory_xact_lock(20261217)")  # two instances may start together
         c.execute(SCHEMA)
+        # Supabase publishes tables through its own web API. With row-level security on and no policies, that API
+        # sees nothing. This service owns the tables, so it isn't affected.
+        for table in TABLES:
+            c.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
     return pool
 
 

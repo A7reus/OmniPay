@@ -40,6 +40,8 @@ enum class ReportResult { SENT, ALREADY_REPORTED, LIMIT_REACHED, FAILED }
 
 /** The fraud backend (see /backend). */
 interface FraudShield {
+    /** Free hosts sleep when idle. Called when the app opens, so the backend is awake by the first payment. */
+    fun wake()
     /** Null when no backend is configured. Never throws for network trouble. */
     suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
@@ -49,6 +51,7 @@ interface FraudShield {
     fun paid(draft: Draft, txn: Txn)
 
     object Off : FraudShield {
+        override fun wake() = Unit
         override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = null
         override suspend fun lookUp(phone: String): Risk? = null
         override suspend fun report(phone: String) = ReportResult.FAILED
@@ -67,6 +70,8 @@ class VigilClient(
     private val http = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(4, TimeUnit.SECONDS).build()
 
     private class HttpError(val code: Int) : IOException("HTTP $code")
+
+    override fun wake() { scope.launch { attempt { call("health") } } }
 
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = attempt {
         parseRisk(call("v1/assess", transfer(kind, phone, amount)))

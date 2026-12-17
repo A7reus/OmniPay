@@ -66,6 +66,7 @@ class OmniPayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container.scope.launch { SeedData.seedIfEmpty(container.db) }
+        container.shield.wake()
     }
 }
 

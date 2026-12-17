@@ -1,5 +1,6 @@
 from conftest import ADMIN, APP
 
+from vigil import db
 from vigil.seed import COLLECTOR, CONTACTS, FROZEN, ME, REPORTED, SCAMMER, SHOPS
 
 STRANGER = "01799999999"
@@ -142,3 +143,17 @@ def test_bad_input_is_refused(client):
 def test_review_queue_puts_the_most_reported_first(client):
     accounts = client.get("/admin/accounts", headers=ADMIN).json()["accounts"]
     assert [a["phone"] for a in accounts] == [FROZEN, SCAMMER, REPORTED]
+
+
+def test_other_database_roles_see_nothing(client, url):
+    """What Supabase's public web API would see: a role with every grant, but no row-level security policy."""
+    import psycopg
+
+    with psycopg.connect(url) as c:  # rolled back at the end
+        c.execute("CREATE ROLE web_api_test")
+        c.execute("GRANT ALL ON ALL TABLES IN SCHEMA public TO web_api_test")
+        counts = [c.execute("SELECT count(*) FROM accounts").fetchone()[0]]
+        c.execute("SET LOCAL ROLE web_api_test")
+        counts += [c.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in db.TABLES]
+        c.rollback()
+    assert counts[0] > 0 and counts[1:] == [0] * len(db.TABLES)

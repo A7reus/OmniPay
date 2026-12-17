@@ -71,6 +71,7 @@ class FakeLlm(vararg replies: String) : LlmClient {
 class FakeShield(var risk: Risk? = null) : FraudShield {
     val paid = mutableListOf<Pair<Draft, Txn>>()
     val reported = mutableListOf<String>()
+    override fun wake() = Unit
     override suspend fun assess(kind: DraftKind, phone: String, amount: Long) = risk
     override suspend fun lookUp(phone: String) = risk
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }

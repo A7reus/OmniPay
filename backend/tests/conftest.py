@@ -6,10 +6,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from vigil import config, main
+from vigil import config, db, main
 
 APP, ADMIN = {"X-App-Key": "test-app"}, {"X-Admin-Key": "test-admin"}
-TABLES = "accounts, account_events, devices, assessments, transactions, reports"
+TABLES = ", ".join(db.TABLES)
 
 
 @pytest.fixture(scope="session")
