@@ -2,6 +2,19 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.4.0 (2026-12-17)
+
+### New
+- **Hold volume-up to talk,** anywhere in the app. A short press still changes the volume.
+- **The first screen speaks first.** It greets you, explains the volume button and turns on the mic. Say "ভয়েস গাইড" or "voice guide" for accessibility mode.
+- **In accessibility mode the mic opens by itself** once you're recognised. Opening the app and giving a command needs no touch.
+- During the NID scan you can say "মুখে বলব" or "say it instead".
+
+### Changed
+- **New design in Material 3 Expressive** on every screen: larger type for what matters, grouped lists, buttons that change shape when pressed, springy movement, and stronger use of colour.
+- The mic is in the same corner on almost every screen.
+- Accessibility mode turns on by itself for people who use TalkBack.
+
 ## 0.3.0 (2026-12-17)
 
 ### New
