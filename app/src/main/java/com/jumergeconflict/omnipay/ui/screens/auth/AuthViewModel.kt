@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import com.jumergeconflict.omnipay.security.OwnerActions
+import com.jumergeconflict.omnipay.navigation.UiEvent
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.data.repo.AppSettings
@@ -279,7 +282,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     }
 
     private fun addFingerprint() {
-        if (c.fingerprint.state() != SensorState.READY) return fail(ADD_A_FINGER)
+        if (c.fingerprint.state() != SensorState.READY) { c.ui.send(UiEvent.OpenPhone(PhonePage.FINGERPRINT)); return fail(OwnerActions.ADD_A_FINGER) }
         whileBusy {
             val error = setUpFingerprint(c.identity, c.fingerprint, lang)
             if (error != null) return@whileBusy fail(error)
@@ -340,6 +343,9 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> next()
             said("পরে", "later", "skip") && step == AuthStep.FINGERPRINT -> skipFingerprint()
             step == AuthStep.COMFORT -> comfort(words)
+            step == AuthStep.DETAILS && said("স্ক্যান", "scan") -> go(AuthStep.NID)
+            // Everything is filled in, so naming one means that it is wrong. Emptying it makes the prompt ask for it again.
+            step == AuthStep.DETAILS && firstMissing() == null && wrongField(words) != null -> { set(checkNotNull(wrongField(words)), ""); _state.update { it.copy(turn = it.turn + 1) } }
             Affirmation.isYes(text) -> next()
             Affirmation.isNo(text) -> if (step == AuthStep.FINGERPRINT) skipFingerprint() else back(c.session.current.registered)
             step == AuthStep.PHONE || step == AuthStep.LOGIN -> fill(AuthField.PHONE, text)
@@ -354,6 +360,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val on = !said("বন্ধ", "লাগবে না", "turn off", "switch off")
         val vision = heardVision(words)
         when {
+            said("মাঝারি", "মিডিয়াম", "medium") -> comfort({ it.copy(contrast = Contrast.MEDIUM) }, "মাঝারি কনট্রাস্ট চালু", "Medium contrast is on")
             said("কনট্রাস্ট", "কন্ট্রাস্ট", "contrast") -> comfort({ it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }, if (on) "হাই কনট্রাস্ট চালু" else "হাই কনট্রাস্ট বন্ধ", if (on) "High contrast is on" else "High contrast is off")
             said("নড়াচড়া", "অ্যানিমেশন", "motion", "animation", "movement") -> comfort({ it.copy(reducedMotion = on) }, if (on) "নড়াচড়া কম" else "নড়াচড়া আগের মতো", if (on) "Reduced motion is on" else "Reduced motion is off")
             vision != null -> comfort({ it.copy(colorVision = vision) }, vision.bn, vision.en)
@@ -375,6 +382,16 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             s.name.isBlank() -> AuthField.NAME
             NidParser.normalizeNumber(s.nid) == null -> AuthField.NID
             NidParser.parseDate(s.birth) == null -> AuthField.BIRTH
+            else -> null
+        }
+    }
+
+    private fun wrongField(words: String): AuthField? {
+        fun said(vararg options: String) = options.any { it in words }
+        return when {
+            said("জন্ম", "তারিখ", "birth", "date") -> AuthField.BIRTH
+            said("nid", "এনআইডি", "আইডি", "নম্বর", "number") -> AuthField.NID
+            said("নাম", "name") -> AuthField.NAME
             else -> null
         }
     }
@@ -410,7 +427,6 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
 
     private companion object {
         val NOT_A_COMFORT = AppError("NOT_UNDERSTOOD", "বুঝতে পারিনি। “কনট্রাস্ট”, “কম নড়াচড়া”, একটা রঙের নাম, বা “পরের ধাপ” বলতে পারেন।", "I didn't get that. You can say “contrast”, “less motion”, a colour, or “next”.")
-        val ADD_A_FINGER = AppError("ADD_A_FINGER", "আগে ফোনের সেটিংসে আঙুলের ছাপ যোগ করুন, তারপর এখানে ফিরে আসুন।", "First add a finger in the phone's settings, then come back here.")
         val NO_NAME = AppError("NO_NAME", "আপনার নাম দিন।", "Please give your name.")
         val NOT_UNDERSTOOD = AppError("NOT_UNDERSTOOD", "বুঝতে পারিনি। “হ্যাঁ”, “পেছনে” বা “আবার বলো” বলতে পারেন।", "I didn't get that. You can say “yes”, “go back” or “repeat”.")
     }

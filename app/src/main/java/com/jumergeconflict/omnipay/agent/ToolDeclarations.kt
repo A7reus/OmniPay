@@ -25,7 +25,9 @@ object ToolDeclarations {
             // Navigation
             fn("navigate_to", "Open a screen of the app.", "screen!" to enum(Screen.entries.filter { it.forAssistant }.map { it.key })),
             fn("go_back", "Go back to the previous screen."),
-            fn("open_more_menu", "Open the home screen's More menu (recharge, bill payment, my QR)."),
+            fn("open_more_menu", "Open or close the home screen's More menu (recharge, bill payment, my QR).", "open" to prop("boolean", "Default true")),
+            fn("close_assistant", "Close the assistant and show the screen behind it."),
+            fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
             // Voice
             fn("start_voice_listening", "Start listening to the user again after this reply."),
             fn("stop_voice_listening", "Stop listening and stop speaking after this reply."),
@@ -35,7 +37,9 @@ object ToolDeclarations {
             fn("set_voice_language", "Change only the language the assistant listens for.", "language!" to enum(LANGS)),
             // Account
             fn("get_balance", "Get the current account balance."),
-            fn("get_account_info", "Get the user's name, mobile number and balance."),
+            fn("get_account_info", "Get the user's name, mobile number and balance.", "include_nid" to prop("boolean", "Also get the last 4 digits of the NID. Only if the user asks for them")),
+            fn("change_name", "Change the name on the account.", "name!" to str("The new name, as the user said it")),
+            fn("show_amounts", "Show or hide the balance and other amounts on the screen. Not needed to answer questions about them.", "visible!" to prop("boolean")),
             // Transactions
             fn("get_recent_transactions", "Get the latest transactions.", "limit" to int("1 to 20, default 5")),
             fn(
@@ -67,11 +71,15 @@ object ToolDeclarations {
             ),
             // QR
             fn("open_qr_scanner", "Open the camera to scan a QR code."),
+            fn("pick_qr_image", "Scan a QR code from a picture in the phone's gallery instead of the camera."),
             fn("prepare_qr_payment", "Create a payment draft from a scanned OmniPay QR code. Does not move money.", "qr_data!" to str("The omnipay:// text"), "amount" to num("Taka; needed if the QR has no amount")),
             // Biometrics
             fn("request_biometric_verification", "Ask the user to prove who they are by face, fingerprint or PIN. Not needed for payments, which do it themselves.", "method!" to enum(METHODS), "purpose!" to str("Short reason")),
             fn("get_biometric_status", "Check which ways of proving who they are the user has set up."),
             fn("set_biometric_method", "Choose what is tried first, face or fingerprint. The PIN is always the last resort.", "method!" to enum(METHODS)),
+            fn("set_face_unlock", "Turn recognising the user's face on or off. On also scans the face again if it is already on. Off deletes the face data. The app checks who it is first.", "enabled!" to prop("boolean")),
+            fn("set_fingerprint", "Turn the fingerprint on or off for this phone. The app checks who it is first.", "enabled!" to prop("boolean")),
+            fn("change_pin", "Open the keypad for choosing a new OmniPay PIN. The app checks who it is first. Never ask for the PIN itself."),
             // AI agents
             fn("list_connected_agents", "List the AI finance agents and whether each is connected."),
             fn("connect_agent", "Start connecting an AI agent. The app then asks for consent and biometrics.", "agent!" to enum(AGENTS)),
@@ -81,14 +89,17 @@ object ToolDeclarations {
             fn("get_notifications", "Get notifications."),
             fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
             // Settings
-            fn("get_settings", "Get the app settings."),
-            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
+            fn("get_settings", "Get the app settings and version."),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
+            fn("reset_demo_data", "Put the sample balance, history and AI agents back to how they started. The app asks the user to confirm."),
             fn("lock_app", "Lock the app."),
             fn("log_out", "Log out. Logging in again needs the mobile number, then the face, fingerprint or OmniPay PIN."),
+            fn("delete_account", "Delete the user's OmniPay account for good. The app explains what is deleted, asks for a yes and checks who it is."),
             // Help
             fn("contact_support", "Show the support screen with the hotline number.", "issue" to str("What the user needs help with")),
+            fn("call_support", "Open the phone's dialer with the support number filled in."),
         ),
     )
 

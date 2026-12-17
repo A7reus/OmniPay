@@ -1,6 +1,10 @@
 package com.jumergeconflict.omnipay
 
 import android.app.Application
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.navigation.PhonePage
+import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.agent.ToolDeclarations
@@ -37,7 +41,9 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ToolExecutorTest {
     private val bio = FakeBiometrics()
-    private val c = testContainer(bio)
+    private val identity = FakeIdentity()
+    private val sensor = FakeSensor(SensorState.READY)
+    private val c = testContainer(bio, identity = identity, sensor = sensor)
     private val events = mutableListOf<UiEvent>()
 
     @Before fun setUp() {
@@ -218,8 +224,10 @@ class ToolExecutorTest {
 
     @Test fun settings() {
         ok("get_settings")
-        ok("update_setting", """{"key":"high_contrast","value":true}""")
-        assertEquals(Contrast.HIGH, c.settings.current.contrast)
+        ok("update_setting", """{"key":"contrast","value":"medium"}""")
+        assertEquals(Contrast.MEDIUM, c.settings.current.contrast)
+        assertEquals("INVALID_ARGUMENT", error("update_setting", """{"key":"contrast","value":"extreme"}"""))
+        assertEquals(BuildConfig.VERSION_NAME, ok("get_settings").str("app_version"))
         ok("update_setting", """{"key":"reduced_motion","value":true}"""); ok("update_setting", """{"key":"color_vision","value":"blue_weak"}""")
         assertTrue(c.settings.current.reducedMotion); assertEquals(ColorVision.TRITAN, c.settings.current.colorVision)
         assertEquals("INVALID_ARGUMENT", error("update_setting", """{"key":"color_vision","value":"purple"}"""))
@@ -243,4 +251,86 @@ class ToolExecutorTest {
         assertTrue(c.ui.locked.value)
         ok("contact_support", """{"issue":"help"}""")
     }
+
+    // ---- Everything else the buttons can do ----
+
+    private fun signedUp(face: Boolean = true, fingerprint: Boolean = false) = runBlocking {
+        identity.people["01711111111"] = FakeIdentity.Person("ডেমো", "7890", "73914", FloatArray(4), "key".takeIf { fingerprint })
+        identity.here = identity.people["01711111111"]
+        c.session.save(Session(registered = true, loggedIn = true, nidLast4 = "7890", face = face, fingerprint = fingerprint))
+        c.ui.locked.value = false
+    }
+
+    private fun answer(text: String) = runBlocking { c.orchestrator.handle(text) {} }
+
+    @Test fun `every screen with a button for it can be opened`() {
+        Screen.entries.filter { it != Screen.QR_PAY && it != Screen.FACE_SETUP }.forEach { ok("navigate_to", """{"screen":"${it.key}"}""") }
+        assertTrue("শীঘ্রই" in ok("navigate_to", """{"screen":"bill_payment"}""").say!!)
+        ok("open_more_menu", """{"open":false}"""); assertFalse(c.ui.moreExpanded.value)
+        ok("show_amounts", """{"visible":true}"""); assertTrue(c.ui.moneyShown.value)
+        ok("show_amounts", """{"visible":false}"""); assertFalse(c.ui.moneyShown.value)
+        events.clear()
+        ok("close_assistant"); ok("open_phone_settings", """{"page":"voice_input"}"""); ok("call_support")
+        assertEquals(listOf(UiEvent.CloseAssistant, UiEvent.OpenPhone(PhonePage.VOICE), UiEvent.OpenPhone(PhonePage.CALL_SUPPORT)), events)
+        assertEquals("INVALID_ARGUMENT", error("open_phone_settings", """{"page":"call_support"}"""))
+        ok("pick_qr_image"); assertTrue(c.ui.pickQrImage.value)
+    }
+
+    @Test fun `the name is changed and the NID only told when asked`() {
+        signedUp()
+        assertEquals("আপনার নাম এখন রুমা আক্তার।", ok("change_name", """{"name":" রুমা আক্তার "}""").say)
+        assertEquals("রুমা আক্তার", runBlocking { c.account.get().nameBn })
+        assertEquals("INVALID_ARGUMENT", error("change_name", """{"name":"7"}"""))
+        assertFalse("nid_last_4_digits" in ok("get_account_info").data)
+        assertEquals("7890", ok("get_account_info", """{"include_nid":true}""").str("nid_last_4_digits"))
+    }
+
+    @Test fun `face, fingerprint and PIN need the owner`() {
+        signedUp()
+        bio.result = BiometricResult.Cancelled
+        listOf("set_face_unlock" to """{"enabled":false}""", "set_face_unlock" to """{"enabled":true}""", "set_fingerprint" to """{"enabled":true}""", "change_pin" to "{}").forEach { (tool, args) ->
+            assertEquals("$tool $args", "BIOMETRIC_CANCELLED", error(tool, args))
+        }
+        assertTrue(c.session.current.face); assertFalse(c.session.current.fingerprint); assertFalse(c.ui.changingPin.value); assertTrue(events.isEmpty())
+
+        bio.result = BiometricResult.Success
+        ok("set_face_unlock", """{"enabled":true}"""); assertEquals(UiEvent.Navigate(Screen.FACE_SETUP), events.last())
+        ok("set_face_unlock", """{"enabled":false}"""); assertFalse(c.session.current.face); assertEquals(null, identity.here!!.face)
+        ok("set_fingerprint", """{"enabled":true}"""); assertTrue(c.session.current.fingerprint)
+        ok("set_fingerprint", """{"enabled":false}"""); assertFalse(c.session.current.fingerprint); assertEquals(null, identity.here!!.finger)
+        ok("change_pin"); assertTrue(c.ui.changingPin.value); assertEquals(UiEvent.Navigate(Screen.ACCOUNT), events.last())
+        assertEquals("INVALID_ARGUMENT", error("set_fingerprint"))
+
+        sensor.state = SensorState.NOT_SET
+        assertEquals("ADD_A_FINGER", error("set_fingerprint", """{"enabled":true}""")); assertEquals(UiEvent.OpenPhone(PhonePage.FINGERPRINT), events.last())
+        sensor.state = SensorState.NONE
+        assertEquals("NO_SENSOR", error("set_fingerprint", """{"enabled":true}"""))
+    }
+
+    @Test fun `deleting the account needs a yes and the owner`() {
+        signedUp()
+        ok("delete_account"); assertEquals(PendingAction.DeleteAccount, c.pending.current.value)
+        answer("না"); assertTrue(identity.people.isNotEmpty()); assertEquals(null, c.pending.current.value); assertEquals(0, bio.calls)
+
+        ok("delete_account"); bio.result = BiometricResult.Cancelled
+        answer("হ্যাঁ"); assertTrue(identity.people.isNotEmpty()); assertTrue(c.session.current.registered)
+
+        ok("delete_account"); bio.result = BiometricResult.Success
+        assertEquals("আপনার অ্যাকাউন্ট মুছে দিয়েছি।", answer("হ্যাঁ").text)
+        assertTrue(identity.people.isEmpty()); assertFalse(c.session.current.registered); assertTrue(c.ui.locked.value)
+    }
+
+    @Test fun `resetting the demo data needs a yes`() {
+        ok("prepare_mobile_recharge", """{"phone_number":"me","amount":100}"""); answer("হ্যাঁ"); assertEquals(12_350_75, balance())
+        ok("reset_demo_data"); answer("না"); assertEquals(12_350_75, balance())
+        ok("reset_demo_data"); answer("হ্যাঁ"); assertEquals(12_450_75, balance())
+    }
+
+    @Test fun `the demo account has nothing to change or delete`() {
+        runBlocking { c.session.save(Session(registered = true, loggedIn = true)) }
+        listOf("set_face_unlock" to """{"enabled":true}""", "set_fingerprint" to """{"enabled":true}""", "change_pin" to "{}", "delete_account" to "{}").forEach { (tool, args) -> assertEquals("DEMO_ACCOUNT", error(tool, args)) }
+        assertEquals(null, c.pending.current.value)
+    }
+
+    @Test fun `the server takes this many tools`() = assertTrue("${ToolDeclarations.all.size}", ToolDeclarations.all.size <= 64) // MAX in backend/vigil/assistant.py
 }

@@ -21,6 +21,8 @@ sealed interface AssistantCard {
     data class Success(val txn: Txn, val newBalance: Long) : AssistantCard
     data class Consent(val agent: AgentKind) : AssistantCard
     data class Report(val action: PendingAction.Report) : AssistantCard
+    /** A yes or no question about the account itself. */
+    data class Ask(val action: PendingAction, val title: String, val text: String, val yes: String) : AssistantCard
     data class Agents(val items: List<AgentConnection>) : AssistantCard
     data class Notices(val items: List<Notice>) : AssistantCard
 }
@@ -59,6 +61,8 @@ sealed interface PendingAction {
     data class Pay(val draftId: String) : PendingAction
     data class ConnectAgent(val agent: AgentKind) : PendingAction
     data class Report(val phone: String, val nameBn: String, val nameEn: String) : PendingAction
+    data object DeleteAccount : PendingAction
+    data object ResetDemo : PendingAction
 }
 
 class PendingActions {

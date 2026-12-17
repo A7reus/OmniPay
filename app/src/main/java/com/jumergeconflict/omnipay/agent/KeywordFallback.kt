@@ -8,10 +8,23 @@ object KeywordFallback {
     data class Command(val tool: String, val args: JsonObject = JsonObject(emptyMap()))
 
     private fun nav(screen: String) = Command("navigate_to", JsonObject(mapOf("screen" to JsonPrimitive(screen))))
+    private fun switch(tool: String, on: Boolean) = Command(tool, JsonObject(mapOf("enabled" to JsonPrimitive(on))))
+    private fun setting(key: String, value: String) = Command("update_setting", JsonObject(mapOf("key" to JsonPrimitive(key), "value" to JsonPrimitive(value))))
     private fun language(code: String) = Command("set_app_language", JsonObject(mapOf("language" to JsonPrimitive(code))))
 
     // First match wins, so specific phrases come before general ones.
     private val rules: List<Pair<List<String>, Command>> = listOf(
+        listOf("অ্যাকাউন্ট মুছ", "একাউন্ট মুছ", "অ্যাকাউন্ট ডিলিট", "একাউন্ট ডিলিট", "delete my account", "delete account") to Command("delete_account"),
+        listOf("পিন বদল", "পিন চেঞ্জ", "pin বদল", "change pin", "change my pin", "new pin") to Command("change_pin"),
+        listOf("লগ আউট", "লগআউট", "log out", "logout", "sign out") to Command("log_out"),
+        listOf("সাপোর্টে কল", "সাপোর্টে ফোন", "হটলাইনে কল", "হটলাইনে ফোন", "call support", "call the hotline") to Command("call_support"),
+        listOf("ফিঙ্গারপ্রিন্ট বন্ধ", "fingerprint off", "turn off my fingerprint", "turn off fingerprint") to switch("set_fingerprint", false),
+        listOf("ফিঙ্গারপ্রিন্ট চালু", "ফিঙ্গারপ্রিন্ট যোগ", "fingerprint on", "turn on my fingerprint", "turn on fingerprint", "add my fingerprint") to switch("set_fingerprint", true),
+        listOf("ভয়েস গাইড", "অ্যাক্সেসিবিলিটি মোড চালু", "voice guide", "accessibility mode on", "turn on accessibility") to switch("set_accessibility_mode", true),
+        listOf("হাই কনট্রাস্ট", "high contrast") to setting("contrast", "high"),
+        listOf("নড়াচড়া কম", "কম নড়াচড়া", "less motion", "reduced motion", "reduce motion") to setting("reduced_motion", "true"),
+        listOf("ডেমো ডেটা রিসেট", "reset demo", "reset the demo") to Command("reset_demo_data"),
+        listOf("গ্যালারি", "gallery") to Command("pick_qr_image"),
         listOf("ব্যালান্স", "ব্যালেন্স", "balance", "কত টাকা আছে") to Command("get_balance"),
         listOf("ইংরেজি", "ইংলিশ", "english") to language("en"),
         listOf("বাংলা", "bangla", "bengali") to language("bn"),

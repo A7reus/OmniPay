@@ -1,9 +1,14 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberUpdatedState
+import com.jumergeconflict.omnipay.ui.components.talkBackOn
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.UiEvent
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -137,11 +142,13 @@ fun FaceStep(c: AppContainer, step: AuthStep?, onBack: () -> Unit, onDone: (Floa
     LaunchedEffect(progress) { if (progress > 0f) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     LaunchedEffect(hint) { if (hint == FaceHint.DONE) { delay(600); guide.owner?.let(onDone) } }
 
+    fun swap() { guide.swap(); guide.asking?.let { hint = FaceHint.of(it) } }
+    val key = tr("এটা না পারলে ভলিউম বাড়ানোর বোতাম চেপে ধরুন, অন্য কিছু দেব।", "If you can't do this one, hold the volume-up button for another.")
     CameraStep(
-        c, AuthStep.FACE.title(lang), step, onBack, hint.text(lang),
+        c, AuthStep.FACE.title(lang), step, onBack, hint.text(lang), spoken = if (asking) "${hint.text(lang)} $key" else hint.text(lang), onKey = { if (asking) swap() },
         why = tr("মুখ দেখতে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন, তাহলে পরে অ্যাপ খুললেই আপনাকে চিনবে। কোনো ছবি সেভ করা হয় না।", "Seeing your face needs the camera. Choose “While using the app”, so you are recognised whenever you open it. No picture is saved."),
         actions = {
-            if (asking) SecondaryButton(tr("এটা পারছি না, অন্য কিছু দিন", "I can't do this one, give me another"), { guide.swap(); guide.asking?.let { hint = FaceHint.of(it) } })
+            if (asking) SecondaryButton(tr("এটা পারছি না, অন্য কিছু দিন", "I can't do this one, give me another"), ::swap)
         },
     ) { onUnavailable ->
         CameraPreview(front = true, onUnavailable = onUnavailable) { frame ->
@@ -156,9 +163,9 @@ fun FaceStep(c: AppContainer, step: AuthStep?, onBack: () -> Unit, onDone: (Floa
     }
 }
 
-/** Shared frame of both scans: permission, camera, and one large hint that is shown, spoken and read by TalkBack. */
+/** Shared frame of both scans: permission, camera, and one large hint that is shown, spoken and read by TalkBack. [onKey] is what holding volume-up does, if it doesn't open the mic. */
 @Composable
-private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: () -> Unit, hint: String, why: String, actions: @Composable () -> Unit, camera: @Composable (onUnavailable: () -> Unit) -> Unit) {
+private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: () -> Unit, hint: String, why: String, actions: @Composable () -> Unit, spoken: String = hint, onKey: (() -> Unit)? = null, camera: @Composable (onUnavailable: () -> Unit) -> Unit) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(cameraAllowed(context)) }
     var denied by remember { mutableStateOf(false) }
@@ -167,10 +174,15 @@ private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = cameraAllowed(context) } // back from the phone's settings
     val noCamera = tr("ক্যামেরা চালু করা যাচ্ছে না। হটলাইন ${BanglaFormat.toBangla(ToolExecutor.HOTLINE)} নম্বরে সাহায্য পাবেন।", "The camera won't start. Call ${ToolExecutor.HOTLINE} for help.")
 
+    val press by rememberUpdatedState {
+        if (granted) onKey?.invoke() else if (onKey != null) { if (denied) context.open(PhonePage.PERMISSIONS) else permission.launch(Manifest.permission.CAMERA) }
+    }
+    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak && it.asked) press() } }
+
     OmniScaffold(title, onBack) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (granted && !missing) {
-                SpokenHint(c, hint)
+                SpokenHint(c, spoken)
                 camera { missing = true }
                 Surface(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.extraLarge, color = cardColor) {
                     Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -181,17 +193,33 @@ private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: 
                 Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(12.dp)) { actions() }
             } else {
                 val text = if (missing) noCamera else why
-                SpokenHint(c, text)
+                if (missing || denied) SpokenHint(c, text) else AskForCamera(c, text) { permission.launch(Manifest.permission.CAMERA) }
                 Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Mascot(160.dp)
                     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
                     if (!missing) {
-                        if (denied) PrimaryButton(tr("অ্যাপ সেটিংস খুলুন", "Open app settings"), { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) })
+                        if (denied) PrimaryButton(tr("অ্যাপ সেটিংস খুলুন", "Open app settings"), { context.open(PhonePage.PERMISSIONS) })
                         else PrimaryButton(tr("ক্যামেরা চালু করুন", "Turn on the camera"), { permission.launch(Manifest.permission.CAMERA) })
                     }
                     if (step == AuthStep.NID) actions()
                 }
             }
         }
+    }
+}
+
+/** In accessibility mode the phone's question comes up by itself after [why] is read out, so nobody has to find the button for it. */
+@Composable
+internal fun AskForCamera(c: AppContainer, why: String, ask: () -> Unit) {
+    if (!c.settings.settings.collectAsStateWithLifecycle().value.accessibilityMode) return SpokenHint(c, why)
+    val context = LocalContext.current
+    val where = tr("এখন ফোন অনুমতি চাইবে। স্ক্রিনের ঠিক মাঝখানের একটু নিচে চাপ দিলেই অনুমতি দেওয়া হবে।", "Your phone will ask now. Tap just below the middle of the screen to allow it.")
+    LaunchedEffect(Unit) {
+        if (!talkBackOn(context)) {
+            delay(600)
+            c.say("$why $where")
+            withTimeoutOrNull(20_000) { c.speechOutput.speaking.first { !it } }
+        }
+        ask()
     }
 }

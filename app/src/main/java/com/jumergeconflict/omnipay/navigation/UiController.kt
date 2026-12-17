@@ -12,8 +12,16 @@ sealed interface UiEvent {
     data object StartListening : UiEvent
     data object StopListening : UiEvent
     data object TextInput : UiEvent
+    data object CloseAssistant : UiEvent
+    /** Leave for one of the phone's own screens, once OmniPay has finished talking. */
+    data class OpenPhone(val page: PhonePage) : UiEvent
     /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
     data class Speak(val asked: Boolean) : UiEvent
+}
+
+/** Screens outside OmniPay that some features need. [key] is the name the assistant uses. */
+enum class PhonePage(val key: String) {
+    PERMISSIONS("app_permissions"), VOICE("voice_input"), FINGERPRINT("fingerprint"), CALL_SUPPORT("call_support")
 }
 
 /** Bangla and English. Said when someone tries to talk while OmniPay is checking who they are. */
@@ -35,6 +43,12 @@ class UiController {
 
     /** Amounts are hidden until the owner taps one, and again after leaving or locking the app. Spoken answers aren't affected. */
     val moneyShown = MutableStateFlow(false)
+
+    /** The keypad for a new PIN is open on the account screen. Only set after the owner has proved who they are. */
+    val changingPin = MutableStateFlow(false)
+
+    /** The QR scanner should open the photo picker. */
+    val pickQrImage = MutableStateFlow(false)
 
     /** The last valid OmniPay QR the user scanned. */
     val scannedQr = MutableStateFlow<String?>(null)

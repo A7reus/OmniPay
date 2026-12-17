@@ -4,6 +4,7 @@ import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.data.AgentConnection
 import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.BuildConfig
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Txn
@@ -17,6 +18,7 @@ import com.jumergeconflict.omnipay.data.repo.NoticeRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.navigation.UiEvent
@@ -27,7 +29,10 @@ import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.DraftResult
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.FraudShield
+import com.jumergeconflict.omnipay.security.FingerprintSensor
+import com.jumergeconflict.omnipay.security.OwnerActions
 import com.jumergeconflict.omnipay.security.PayResult
+import com.jumergeconflict.omnipay.security.SensorState
 import com.jumergeconflict.omnipay.security.ReportResult
 import com.jumergeconflict.omnipay.security.RiskLevel
 import com.jumergeconflict.omnipay.util.BanglaFormat
@@ -64,7 +69,8 @@ class ToolExecutor(
     private val ui: UiController,
     private val pending: PendingActions,
     private val shield: FraudShield,
-    private val logOut: suspend () -> Unit,
+    private val owner: OwnerActions,
+    private val sensor: FingerprintSensor,
 ) {
     private val lang get() = settings.current.language
     private fun money(amount: Long) = BanglaFormat.money(amount, lang)
@@ -75,10 +81,16 @@ class ToolExecutor(
             if (screen == null) fail(INVALID_ARGUMENT) else open(screen)
         },
         "go_back" to { _, _ -> ui.send(UiEvent.Back); done(lang.pick("আগের স্ক্রিনে ফিরে গেছি।", "Went back.")) },
-        "open_more_menu" to { _, _ ->
-            ui.moreExpanded.value = true
+        "open_more_menu" to { a, _ ->
+            val on = a.bool("open") ?: true
+            ui.moreExpanded.value = on
             ui.navigate(Screen.HOME)
-            done(lang.pick("আরও মেনু খুলেছি: মোবাইল রিচার্জ, বিল পেমেন্ট আর আমার QR।", "The More menu is open: recharge, bill payment and My QR."))
+            if (!on) done(lang.pick("আরও মেনু বন্ধ করেছি।", "The More menu is closed."))
+            else done(lang.pick("আরও মেনু খুলেছি: মোবাইল রিচার্জ, বিল পেমেন্ট আর আমার QR।", "The More menu is open: recharge, bill payment and My QR."))
+        },
+        "close_assistant" to { _, _ -> ui.send(UiEvent.CloseAssistant); done(lang.pick("ঠিক আছে।", "Okay."), final = true) },
+        "open_phone_settings" to { a, _ ->
+            PHONE_PAGES.firstOrNull { it.key == a.str("page") }?.let { leaveFor(it, lang.pick("ফোনের সেটিংস খুলছি। কাজ শেষ হলে OmniPay-তে ফিরে আসুন।", "Opening the phone's settings. Come back to OmniPay when you're done.")) } ?: fail(INVALID_ARGUMENT)
         },
     )
 
@@ -105,11 +117,21 @@ class ToolExecutor(
                 if (old) put("note", "Could not reach the server. This is the last known balance, so say that it may be out of date.")
             }.copy(quick = true)
         },
-        "get_account_info" to { _, _ ->
+        "get_account_info" to { args, _ ->
             val a = account.get()
-            ok(say = "${a.name(lang)}, ${BanglaFormat.digits(a.phone, lang)}") {
-                put("name", a.name(lang)); put("phone", a.phone); amount("balance", a.balance)
+            val nid = session.current.nidLast4.takeIf { args.bool("include_nid") == true && it.isNotEmpty() }
+            val digits = nid?.let { BanglaFormat.digits(it, lang).toList().joinToString(" ") }
+            // Digits are worded here: the model has been seen to drop one.
+            ok(say = if (digits != null) lang.pick("আপনার NID-র শেষ চার সংখ্যা $digits।", "Your NID ends in $digits.") else "${a.name(lang)}, ${BanglaFormat.digits(a.phone, lang)}", final = digits != null) {
+                put("name", a.name(lang)); put("phone", a.phone); amount("balance", a.balance); nid?.let { put("nid_last_4_digits", it) }
             }
+        },
+        "change_name" to { a, _ -> changeName(a.str("name").orEmpty().take(MAX_NAME).trim()) },
+        "show_amounts" to { a, _ ->
+            a.bool("visible")?.let { on ->
+                ui.moneyShown.value = on
+                done(if (on) lang.pick("টাকার অঙ্ক এখন স্ক্রিনে দেখা যাচ্ছে।", "Amounts are showing on the screen now.") else lang.pick("টাকার অঙ্ক লুকিয়েছি।", "Amounts are hidden."))
+            } ?: fail(INVALID_ARGUMENT)
         },
     )
 
@@ -149,6 +171,11 @@ class ToolExecutor(
         "open_qr_scanner" to { _, _ ->
             open(Screen.SCAN_QR, lang.pick("QR স্ক্যানার খুলেছি। ক্যামেরা QR কোডের দিকে ধরুন।", "The QR scanner is open. Point the camera at a QR code."))
         },
+        "pick_qr_image" to { _, _ ->
+            ui.navigate(Screen.SCAN_QR)
+            ui.pickQrImage.value = true
+            done(lang.pick("গ্যালারি খুলছি। QR কোডের ছবিটা বেছে নিন।", "Opening your gallery. Choose the picture of the QR code."), final = true)
+        },
         "prepare_qr_payment" to { a, turn -> prepareQr(a, turn) },
     )
 
@@ -169,6 +196,9 @@ class ToolExecutor(
             }
         },
         "set_biometric_method" to { a, _ -> setBiometricMethod(a.str("method")) },
+        "set_face_unlock" to { a, _ -> a.bool("enabled")?.let { setFace(it) } ?: fail(INVALID_ARGUMENT) },
+        "set_fingerprint" to { a, _ -> a.bool("enabled")?.let { setFingerprint(it) } ?: fail(INVALID_ARGUMENT) },
+        "change_pin" to { _, _ -> changePin() },
     )
 
     private val agentTools = handlers(
@@ -228,15 +258,21 @@ class ToolExecutor(
             val s = settings.current
             ok(say = lang.pick("অ্যাপের ভাষা বাংলা, কথার স্পিড ${BanglaFormat.toBangla("${s.speechRate}")}।", "The app is in English and the speech rate is ${s.speechRate}.")) {
                 put("language", s.language.code); put("voice_language", s.voiceLanguage.code); put("speech_rate", s.speechRate)
-                put("high_contrast", s.contrast != Contrast.STANDARD); put("accessibility_mode", s.accessibilityMode)
+                put("contrast", s.effectiveContrast.name.lowercase()); put("accessibility_mode", s.accessibilityMode)
                 put("reduced_motion", s.reducedMotion); put("color_vision", s.colorVision.key); put("biometric_method", s.biometricMethod.key)
+                put("app_version", BuildConfig.VERSION_NAME)
             }
         },
         "update_setting" to { a, _ -> updateSetting(a) },
         "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
         "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
+        "reset_demo_data" to { _, _ -> askFirst(PendingAction.ResetDemo, "ডেমো ডেটা রিসেট করবেন?" to "Reset demo data?", OwnerActions.RESET_WARNING, "রিসেট" to "Reset") },
+        "delete_account" to { _, _ ->
+            if (session.current.isDemo) fail(DEMO_ACCOUNT)
+            else askFirst(PendingAction.DeleteAccount, "অ্যাকাউন্ট মুছবেন?" to "Delete your account?", OwnerActions.DELETE_WARNING, "মুছুন" to "Delete")
+        },
         "lock_app" to { _, _ -> ui.lock(); done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
-        "log_out" to { _, _ -> logOut(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+        "log_out" to { _, _ -> owner.logOut(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
     )
 
     private val helpTools = handlers(
@@ -246,6 +282,7 @@ class ToolExecutor(
                 put("hotline", HOTLINE); put("note", "Demo number")
             }
         },
+        "call_support" to { _, _ -> leaveFor(PhonePage.CALL_SUPPORT, lang.pick("হটলাইনের নম্বর বসিয়ে ফোনের ডায়ালার খুলছি। কল করার বোতাম চাপুন।", "Opening the phone's dialer with the hotline number. Press the call button.")) },
     )
 
     // Future groups go here: creditTools, healthAndBillTools.
@@ -347,6 +384,69 @@ class ToolExecutor(
         return done(lang.pick("ঠিক আছে, অভিযোগ করিনি।", "Okay, nothing was reported."))
     }
 
+    // ---- The account itself. Words and checks are the same whether it is tapped or spoken. ----
+
+    private fun askFirst(action: PendingAction, title: Pair<String, String>, text: Pair<String, String>, yes: Pair<String, String>): ToolResult {
+        pending.current.value = action
+        val t = lang.pick(title.first, title.second)
+        val body = lang.pick(text.first, text.second)
+        return ok(AssistantCard.Ask(action, t, body, lang.pick(yes.first, yes.second)), "$t $body " + lang.pick("\"হ্যাঁ\" বা \"না\" বলুন।", "Say \"yes\" or \"no\"."), final = true) { put("status", "waiting_for_user_yes") }
+    }
+
+    fun leaveAsIs(action: PendingAction): ToolResult {
+        pending.clear(action)
+        return done(lang.pick("ঠিক আছে, কিছু বদলাইনি।", "Okay, nothing was changed."))
+    }
+
+    suspend fun deleteAccount(): ToolResult {
+        pending.clear(PendingAction.DeleteAccount)
+        return result(owner.deleteAccount(), "আপনার অ্যাকাউন্ট মুছে দিয়েছি।", "Your account has been deleted.")
+    }
+
+    suspend fun resetDemo(): ToolResult {
+        pending.clear(PendingAction.ResetDemo)
+        return result(owner.resetDemo(), "ডেমো ডেটা রিসেট হয়েছে।", "Demo data has been reset.")
+    }
+
+    suspend fun changeName(name: String): ToolResult {
+        if (name.count(Char::isLetter) < 2) return fail(INVALID_ARGUMENT)
+        return result(account.rename(name), "আপনার নাম এখন $name।", "Your name is now $name.")
+    }
+
+    suspend fun setFace(on: Boolean): ToolResult = when {
+        session.current.isDemo -> fail(DEMO_ACCOUNT)
+        on -> owner.proveForFace()?.let { fail(it).copy(final = true) } ?: run {
+            ui.navigate(Screen.FACE_SETUP)
+            done(lang.pick("ফোনটা মুখের সামনে ধরুন।", "Hold the phone in front of your face."), final = true)
+        }
+        !session.current.face -> done(lang.pick("মুখ চেনা আগে থেকেই বন্ধ।", "Face recognition is already off."))
+        else -> result(owner.removeFace(), "মুখের তথ্য মুছে দিয়েছি।", "Your face data is deleted.")
+    }
+
+    /** Opens the keypad. The PIN itself never passes through here. */
+    suspend fun changePin(): ToolResult {
+        (if (session.current.isDemo) DEMO_ACCOUNT else owner.proveForPin())?.let { return fail(it).copy(final = true) }
+        ui.navigate(Screen.ACCOUNT)
+        ui.changingPin.value = true
+        return done(lang.pick("কিপ্যাড খুলেছি। নতুন ৫ সংখ্যার PIN দিন। PIN মুখে বলবেন না।", "The keypad is open. Enter a new 5-digit PIN. Don't say it out loud."), final = true)
+    }
+
+    suspend fun setFingerprint(on: Boolean): ToolResult = when {
+        session.current.isDemo -> fail(DEMO_ACCOUNT)
+        on == session.current.fingerprint -> done(if (on) lang.pick("ফিঙ্গারপ্রিন্ট আগে থেকেই চালু আছে।", "Your fingerprint is already on.") else lang.pick("ফিঙ্গারপ্রিন্ট আগে থেকেই বন্ধ।", "Your fingerprint is already off."))
+        !on -> result(owner.removeFingerprint(), "ফিঙ্গারপ্রিন্ট বন্ধ করেছি।", "Your fingerprint is off.")
+        else -> when (sensor.state()) {
+            SensorState.READY -> result(owner.addFingerprint(), "ফিঙ্গারপ্রিন্ট চালু হয়েছে।", "Your fingerprint is on.")
+            SensorState.NOT_SET -> { ui.send(UiEvent.OpenPhone(PhonePage.FINGERPRINT)); fail(OwnerActions.ADD_A_FINGER).copy(final = true) }
+            else -> fail(NO_SENSOR)
+        }
+    }
+
+    /** These end in code's own words: the model must not be able to say that something was deleted when it wasn't. */
+    private fun result(error: AppError?, bn: String, en: String) = (if (error != null) fail(error) else done(lang.pick(bn, en))).copy(final = true)
+
+    private fun leaveFor(page: PhonePage, say: String): ToolResult { ui.send(UiEvent.OpenPhone(page)); return done(say, final = true) }
+
     // ---- Handlers that need more than a line ----
 
     private suspend fun checkNumber(person: Contact): ToolResult {
@@ -371,7 +471,7 @@ class ToolExecutor(
         return if (person.phone == account.get().phone) fail(AppError("OWN_NUMBER", "এটা আপনার নিজের নম্বর।", "That's your own number.")) else block(person)
     }
 
-    private fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.")): ToolResult {
+    private fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.") + if (screen.isComingSoon) lang.pick(" এটা শীঘ্রই আসছে।", " It's coming soon.") else ""): ToolResult {
         ui.navigate(screen)
         return ok(say = say) { put("opened", screen.key) }.copy(quick = true)
     }
@@ -499,9 +599,14 @@ class ToolExecutor(
         "speech_rate" -> a.num("value")?.let { setSpeechRate(it) }
         "accessibility_mode" -> a.bool("value")?.let { setAccessibility(it) }
         "biometric_method" -> setBiometricMethod(a.str("value"))
-        "high_contrast" -> a.bool("value")?.let { on ->
-            settings.update { it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }
-            done(if (on) lang.pick("হাই কনট্রাস্ট চালু করেছি।", "High contrast is on.") else lang.pick("হাই কনট্রাস্ট বন্ধ করেছি।", "High contrast is off."))
+        "contrast" -> Contrast.entries.firstOrNull { it.name.equals(a.str("value"), ignoreCase = true) }?.let { v ->
+            settings.update { it.copy(contrast = v) }
+            if (settings.current.effectiveContrast != v) done(lang.pick("সেভ করেছি। তবে অ্যাক্সেসিবিলিটি মোড চালু থাকলে কনট্রাস্ট সবসময় বেশি থাকে।", "Saved. While accessibility mode is on, contrast stays high."))
+            else done(when (v) {
+                Contrast.STANDARD -> lang.pick("কনট্রাস্ট সাধারণ করেছি।", "Contrast is standard.")
+                Contrast.MEDIUM -> lang.pick("কনট্রাস্ট মাঝারি করেছি।", "Contrast is medium.")
+                Contrast.HIGH -> lang.pick("কনট্রাস্ট বেশি করেছি।", "Contrast is high.")
+            })
         }
         "reduced_motion" -> a.bool("value")?.let { on ->
             settings.update { it.copy(reducedMotion = on) }
@@ -574,8 +679,14 @@ class ToolExecutor(
 
     companion object {
         const val HOTLINE = "09600000000"
-        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "high_contrast", "accessibility_mode", "reduced_motion", "color_vision", "biometric_method")
+        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "contrast", "accessibility_mode", "reduced_motion", "color_vision", "biometric_method")
 
+        /** The pages the assistant may open as settings. Calling support is its own tool. */
+        val PHONE_PAGES = PhonePage.entries - PhonePage.CALL_SUPPORT
+        const val MAX_NAME = 40
+
+        private val DEMO_ACCOUNT = AppError("DEMO_ACCOUNT", "ডেমো অ্যাকাউন্টে মুখ, ফিঙ্গারপ্রিন্ট বা PIN নেই, আর এটা মোছাও যায় না।", "The demo account has no face, fingerprint or PIN, and can't be deleted.")
+        private val NO_SENSOR = AppError("NO_SENSOR", "এই ফোনে ফিঙ্গারপ্রিন্ট সেন্সর নেই।", "This phone has no fingerprint sensor.")
         private val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
         private val TXN_NOT_FOUND = AppError("TRANSACTION_NOT_FOUND", "লেনদেনটা পাওয়া যায়নি।", "I couldn't find that transaction.")

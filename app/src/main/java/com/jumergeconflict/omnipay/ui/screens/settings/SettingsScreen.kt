@@ -1,10 +1,10 @@
 package com.jumergeconflict.omnipay.ui.screens.settings
 
+import com.jumergeconflict.omnipay.security.OwnerActions
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import com.jumergeconflict.omnipay.ui.components.ComfortSettings
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,7 +46,6 @@ import com.jumergeconflict.omnipay.agent.ToolExecutor
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.repo.AppSettings
 import com.jumergeconflict.omnipay.navigation.Screen
-import com.jumergeconflict.omnipay.security.error
 import com.jumergeconflict.omnipay.ui.components.ActionRow
 import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.Choice
@@ -114,10 +113,9 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     if (resetting) AlertDialog(
         onDismissRequest = { resetting = false },
         title = { Text(tr("ডেমো ডেটা রিসেট করবেন?", "Reset demo data?")) },
-        text = { Text(tr("ব্যালান্স, লেনদেন আর AI এজেন্ট আগের অবস্থায় ফিরে যাবে।", "The balance, transactions and AI agents go back to how they started.")) },
+        text = { Text(OwnerActions.RESET_WARNING.let { tr(it.first, it.second) }) },
         confirmButton = {
-            val done = tr("ডেমো ডেটা রিসেট হয়েছে।", "Demo data has been reset.")
-            PlainButton(tr("রিসেট", "Reset"), { resetting = false; c.scope.launch { val error = c.account.reset(); if (error == null) c.orchestrator.reset(); c.say(error?.text(lang) ?: done) } })
+            PlainButton(tr("রিসেট", "Reset"), { resetting = false; c.scope.launch { c.say(c.tools.resetDemo().say.orEmpty()) } })
         },
         dismissButton = { PlainButton(tr("না", "No"), { resetting = false }) },
     )
@@ -146,7 +144,7 @@ fun SupportScreen(c: AppContainer, onBack: () -> Unit) {
             Text(tr("আমরা ২৪ ঘণ্টা আছি", "We're here 24 hours a day"), style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
             Text(hotline, style = MaterialTheme.typography.displayMediumEmphasized, color = MaterialTheme.colorScheme.primary)
             PrimaryButton(tr("কল করুন", "Call"), icon = Icons.Rounded.Call, onClick = {
-                try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${ToolExecutor.HOTLINE}"))) } catch (_: ActivityNotFoundException) { }
+                context.open(PhonePage.CALL_SUPPORT)
             })
             Text(tr("ডেমো নম্বর। কখনো PIN বা OTP কাউকে বলবেন না।", "Demo number. Never tell anyone your PIN or OTP."), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.navigation
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import com.jumergeconflict.omnipay.ui.components.open
 import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import com.jumergeconflict.omnipay.ui.components.hideMoney
 import androidx.compose.animation.AnimatedVisibility
@@ -50,11 +53,15 @@ fun OmniPayRoot(c: AppContainer) {
     val session by c.session.session.collectAsStateWithLifecycle()
     val locked by c.ui.locked.collectAsStateWithLifecycle()
     val request by c.verifier.request.collectAsStateWithLifecycle()
-    LaunchedEffect(locked) { if (locked) { c.verifier.answer(BiometricResult.Cancelled); c.ui.moneyShown.value = false } }
+    LaunchedEffect(locked) { if (locked) { c.verifier.answer(BiometricResult.Cancelled); c.ui.moneyShown.value = false; c.ui.changingPin.value = false } }
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            val checking = c.verifier.request.value != null || c.ui.locked.value && c.session.current.loggedIn
-            if (it is UiEvent.Speak && it.asked && checking) c.say(c.settings.current.language.pick(PROVE_FIRST.first, PROVE_FIRST.second))
+            if (it is UiEvent.OpenPhone) launch {
+                delay(500) // the answer is on its way to the voice
+                withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
+                context.open(it.page)
+            }
         }
     }
     OmniPayTheme(settings) {
@@ -105,7 +112,8 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val onMic = { mic.touch { assistant.onMic() } }
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it !is UiEvent.Speak || c.verifier.request.value != null) return@collect
+            // The check of who this is, and the face scan, use the key for themselves.
+            if (it !is UiEvent.Speak || c.verifier.request.value != null || c.ui.currentScreen.value == Screen.FACE_SETUP) return@collect
             // TalkBack is still reading the new screen, and the mic would hear it.
             if (it.asked || !talkBackOn(context)) mic.spoken(it.asked) { assistant.onMic() }
         }

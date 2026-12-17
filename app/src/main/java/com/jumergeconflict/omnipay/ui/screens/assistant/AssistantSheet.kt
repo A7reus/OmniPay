@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.ui.screens.assistant
 
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
@@ -10,9 +12,6 @@ import com.jumergeconflict.omnipay.ui.components.Loading
 import com.jumergeconflict.omnipay.ui.components.MicIcon
 import com.jumergeconflict.omnipay.ui.components.TonalRoundButton
 import com.jumergeconflict.omnipay.ui.components.RoundButton
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
@@ -217,10 +216,7 @@ private fun VoiceErrorActions(code: String, vm: AssistantViewModel) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         ErrorText(error.text(lang))
         if (code == "LANGUAGE_MISSING" || code == "NOT_AVAILABLE") Row {
-            PlainButton(tr("ভয়েস সেটিংস", "Voice settings"), {
-                try { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
-                catch (_: ActivityNotFoundException) { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-            })
+            PlainButton(tr("ভয়েস সেটিংস", "Voice settings"), { context.open(PhonePage.VOICE) })
             if (code == "LANGUAGE_MISSING") PlainButton(tr("ইংরেজিতে বলুন", "Speak English"), vm::speakEnglish)
         }
     }
@@ -264,6 +260,15 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
                 )
                 Spacer(Modifier.height(16.dp))
                 YesNo(tr("অভিযোগ করুন", "Report"), { onResolve(card.action, true) }, tr("না", "No"), { onResolve(card.action, false) }, enabled = active, loading = active && busy)
+            }
+        }
+        is AssistantCard.Ask -> {
+            val active = pending == card.action
+            OmniCard(Modifier.fillMaxWidth()) {
+                Text(card.title, style = MaterialTheme.typography.titleMedium)
+                Text(card.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                YesNo(card.yes, { onResolve(card.action, true) }, tr("না", "No"), { onResolve(card.action, false) }, enabled = active, loading = active && busy)
             }
         }
         is AssistantCard.Agents -> ListGroup(card.items.map { a ->

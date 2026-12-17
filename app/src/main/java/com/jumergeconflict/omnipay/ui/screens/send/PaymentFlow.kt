@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.send
 
+import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.ui.components.BalanceLine
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +80,10 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
             _state.update { it.copy(recipient = recipient) }
             if (qr.to == c.account.get().phone) return@launch fail(Errors.SELF_TRANSFER)
             if (qr.amount != null) prepare(qr.amount)
-            else c.say(lang.pick("${BanglaFormat.ke(recipient.nameBn)} কত টাকা দেবেন?", "How much do you want to pay ${recipient.nameEn}?"))
+            else c.say(lang.pick("${BanglaFormat.ke(recipient.nameBn)} কত টাকা দেবেন?", "How much do you want to pay ${recipient.nameEn}?")) {
+                // The assistant knows which code was scanned, so the answer can simply be said.
+                if (c.settings.current.accessibilityMode && !c.ui.locked.value && state.value.step == PayStep.AMOUNT) c.ui.send(UiEvent.Speak(asked = false))
+            }
         }
     }
 

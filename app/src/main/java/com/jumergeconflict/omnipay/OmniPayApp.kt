@@ -17,7 +17,6 @@ import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
-import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
@@ -30,19 +29,17 @@ import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
-import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.FingerprintSensor
 import com.jumergeconflict.omnipay.security.FraudShield
 import com.jumergeconflict.omnipay.security.Identity
 import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 import com.jumergeconflict.omnipay.security.KeystoreSealer
+import com.jumergeconflict.omnipay.security.OwnerActions
 import com.jumergeconflict.omnipay.security.ServerIdentity
 import com.jumergeconflict.omnipay.security.SwitchableBiometrics
-import com.jumergeconflict.omnipay.security.Verdict
 import com.jumergeconflict.omnipay.security.Verifier
 import com.jumergeconflict.omnipay.security.VigilClient
-import com.jumergeconflict.omnipay.security.error
 import com.jumergeconflict.omnipay.voice.AndroidSpeechInput
 import com.jumergeconflict.omnipay.voice.AndroidSpeechOutput
 import com.jumergeconflict.omnipay.voice.SpeechInput
@@ -51,7 +48,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
 
@@ -91,7 +87,7 @@ class AppContainer(
     speechInput: Lazy<SpeechInput>,
     speechOutput: Lazy<SpeechOutput>,
     llm: LlmClient,
-    private val wallet: Wallet,
+    wallet: Wallet,
     val shield: FraudShield,
     loggedOut: Flow<Unit> = emptyFlow(),
     testBiometrics: BiometricAuthenticator? = null,
@@ -117,8 +113,9 @@ class AppContainer(
     val pretending get() = BuildConfig.DEBUG && session.current.isDemo
     val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val drafts = DraftManager(account, biometrics, shield, clock)
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, shield, ::logOut)
-    val orchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
+    val owner: OwnerActions = OwnerActions(identity, fingerprint, session, settings, biometrics, account, wallet, ui) { orchestrator.reset() }
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint)
+    val orchestrator: AgentOrchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     init {
         // The login on the server has run out, or was ended. Proving who you are starts a new one.
@@ -152,39 +149,6 @@ class AppContainer(
         val lang = settings.current.language
         if (settings.current.accessibilityMode) say(lang.pick("$bn কী করতে চান, বলুন।", "$en What would you like to do?")) { if (!ui.locked.value) ui.send(UiEvent.Speak(asked = false)) }
         else say(lang.pick("$bn ভলিউম বাড়ানোর বোতাম চেপে ধরে বলুন, কী করতে চান।", "$en Hold the volume-up button and tell me what you need."))
-    }
-
-    suspend fun logOut() {
-        withTimeoutOrNull(3_000) { wallet.logOut() } // before the next login can start. Without internet, the server ends it within a day.
-        ui.tryFace.value = false
-        session.logOut()
-        ui.lock()
-    }
-
-    suspend fun changePin(pin: String) {
-        val lang = settings.current.language
-        say(identity.changePin(pin).error()?.text(lang) ?: lang.pick("PIN বদলে গেছে।", "Your PIN has been changed."))
-    }
-
-    /** Asks the owner to prove who they are first. */
-    suspend fun deleteAccount() {
-        val lang = settings.current.language
-        if (biometrics.authenticate(lang.pick("অ্যাকাউন্ট মুছুন", "Delete your account"), "") != BiometricResult.Success) return
-        if (!identity.deleteAccount()) return say(checkNotNull(Verdict.Unreachable.error()).text(lang))
-        ui.tryFace.value = false
-        session.save(Session())
-        ui.lock()
-        account.forget()
-        orchestrator.reset()
-        say(lang.pick("আপনার অ্যাকাউন্ট মুছে দিয়েছি।", "Your account has been deleted."))
-    }
-
-    /** Replaces the face on the server. Needs a verification just before. */
-    suspend fun saveFace(face: FloatArray) {
-        val error = identity.saveFace(face).error()
-        if (error == null) session.save(session.current.copy(face = true))
-        val lang = settings.current.language
-        say(error?.text(lang) ?: lang.pick("হয়েছে। এখন থেকে মুখ দেখেই আপনাকে চিনব।", "Done. I'll recognise your face from now on."))
     }
 
     /** Speaks in the user's chosen speech rate. */

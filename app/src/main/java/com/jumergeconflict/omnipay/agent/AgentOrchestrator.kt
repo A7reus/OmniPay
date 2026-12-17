@@ -110,6 +110,8 @@ class AgentOrchestrator(
             is PendingAction.Pay -> if (yes) tools.confirmPayment(action.draftId, userSaidYes = true) else tools.cancelPayment(action.draftId)
             is PendingAction.ConnectAgent -> if (yes) tools.connectAgent(action.agent) else tools.cancelConsent(action.agent)
             is PendingAction.Report -> if (yes) tools.sendReport(action) else tools.cancelReport(action)
+            PendingAction.DeleteAccount -> if (yes) tools.deleteAccount() else tools.leaveAsIs(action)
+            PendingAction.ResetDemo -> if (yes) tools.resetDemo() else tools.leaveAsIs(action)
         }
         result.card?.let(onCard)
         val text = result.say.orEmpty()
@@ -123,7 +125,7 @@ class AgentOrchestrator(
         if (command != null) {
             val result = tools.execute(command.tool, command.args, TurnContext(userSaidYes = false))
             result.card?.let(onCard)
-            return AgentReply(result.say.orEmpty())
+            return AgentReply(result.say.orEmpty(), expectsReply = pending.current.value != null)
         }
         return AgentReply(
             lang.pick(

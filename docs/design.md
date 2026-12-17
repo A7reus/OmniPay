@@ -68,4 +68,8 @@ Someone who can't see the screen can't be told by text how to start talking. So:
 
 We didn't build a wake word. It would keep a banking app's mic on all the time, use battery, and need a Bangla model that Android doesn't have. Both volume buttons together are Android's own accessibility shortcut, so we use one.
 
-While OmniPay checks who someone is, the button gives spoken help instead of opening the mic, so nobody says their PIN out loud.
+Every button has a matching assistant tool, and both run the same code (`ToolExecutor`, `OwnerActions`). A new button without a tool is a bug.
+
+While OmniPay checks who someone is, the key doesn't open the mic, so nobody says their PIN out loud. It tries the face again, or the fingerprint. During the face scan it swaps the gesture. The spoken hints say so.
+
+Tools that leave the app (the dialer, the phone's settings, the photo picker) wait until the spoken answer has finished, because leaving cuts it off.

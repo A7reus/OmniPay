@@ -227,6 +227,16 @@ class AuthViewModelTest {
         vm.go(AuthStep.NID); vm.onSpoken("মুখে বলব"); assertEquals(AuthStep.DETAILS, step)
     }
 
+    @Test fun `a misread detail is corrected by voice`() {
+        vm.go(AuthStep.NID); vm.onNid(CARD)
+        val before = vm.state.value
+        vm.onSpoken("নামটা ভুল"); assertEquals("", vm.state.value.name); assertEquals(before.turn + 1, vm.state.value.turn)
+        vm.onSpoken("আমার নাম না, রুমা আক্তার"); assertEquals("only a name is expected now", "আমার নাম না, রুমা আক্তার", vm.state.value.name)
+        vm.onSpoken("date of birth is wrong"); assertEquals("", vm.state.value.birth)
+        vm.onSpoken("৫ মার্চ ১৯৯৮"); assertEquals("05/03/1998", vm.state.value.birth); assertEquals(before.nid, vm.state.value.nid)
+        vm.onSpoken("আবার স্ক্যান"); assertEquals(AuthStep.NID, step)
+    }
+
     @Test fun `in accessibility mode the mic opens after the greeting, otherwise the key is explained`() {
         val asked = mutableListOf<UiEvent>()
         val job = CoroutineScope(Dispatchers.Unconfined).launch { c.ui.events.collect { asked += it } }

@@ -2,7 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
-## 0.5.1 (2026-12-17)
+## 0.6.0 (2026-12-17)
+
+### New
+- **The assistant can do everything the buttons do.** New by voice: change your name, turn the face or fingerprint on or off, scan your face again, change the PIN, delete the account, reset the demo data, medium contrast, show or hide amounts, pick a QR picture from the gallery, call support, and open the phone's permission, voice and fingerprint settings.
+- **The volume-up key also helps where the mic can't be used.** It tries your face or fingerprint again when OmniPay checks who you are, and gives you another gesture during the face scan.
+- **Sign-up by voice:** say "name", "NID number" or "date of birth" to correct a detail that was read wrong.
+- **In accessibility mode** the camera permission is asked for by itself, and after scanning a QR code you can simply say the amount.
+- More commands work while the AI can't be reached.
 
 ### Changed
 - **Activity always shows its amounts.** The eye icon there is gone.

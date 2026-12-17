@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.ui.screens.auth
 
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -9,8 +11,6 @@ import com.jumergeconflict.omnipay.ui.components.RoundButton
 import com.jumergeconflict.omnipay.ui.components.Loading
 import com.jumergeconflict.omnipay.ui.components.ComfortSettings
 import com.jumergeconflict.omnipay.ui.components.ACCESSIBILITY
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -70,9 +70,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.BuildConfig
 import com.jumergeconflict.omnipay.kyc.NidParser
-import com.jumergeconflict.omnipay.navigation.PROVE_FIRST
 import com.jumergeconflict.omnipay.navigation.UiEvent
-import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 import com.jumergeconflict.omnipay.security.SensorState
 import com.jumergeconflict.omnipay.ui.components.ChatBubble
 import com.jumergeconflict.omnipay.ui.components.Choice
@@ -120,7 +118,7 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
     LaunchedEffect(Unit) {
         c.ui.events.collect { event ->
             if (event is UiEvent.Speak) when {
-                vm.state.value.verifying -> c.say(c.settings.current.language.pick(PROVE_FIRST.first, PROVE_FIRST.second))
+                vm.state.value.verifying -> Unit // the verify screen answers the key itself
                 vm.state.value.step == AuthStep.PIN -> c.say(c.settings.current.language.pick("PIN মুখে বলবেন না, কেউ শুনে ফেলতে পারে। কিপ্যাডে দিন।", "Don't say your PIN out loud, someone could hear it. Use the keypad."))
                 vm.state.value.step != AuthStep.FACE -> mic.spoken(true) { vm.listen() }
             }
@@ -226,7 +224,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                             Text(prompt, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                             ErrorText(s.error?.text(lang))
                             if (sensor == SensorState.READY) PrimaryButton(tr("ফিঙ্গারপ্রিন্ট যোগ করুন", "Add fingerprint"), vm::next, loading = s.busy)
-                            else PrimaryButton(tr("ফোনে আঙুলের ছাপ যোগ করুন", "Add a finger to the phone"), { context.openFingerprintSettings() })
+                            else PrimaryButton(tr("ফোনে আঙুলের ছাপ যোগ করুন", "Add a finger to the phone"), { context.open(PhonePage.FINGERPRINT) })
                             SecondaryButton(tr("পরে করব", "Do it later"), vm::skipFingerprint, enabled = !s.busy)
                         }
                         AuthStep.NID, AuthStep.FACE, AuthStep.PIN -> Unit // these have their own layouts
@@ -260,7 +258,7 @@ private fun prompt(s: AuthState, sensor: SensorState): String {
             else -> {
                 val last4 = BanglaFormat.digits(s.nid.filter(Char::isLetterOrDigit).takeLast(4), lang).toList().joinToString(" ")
                 val birth = NidParser.parseDate(s.birth)?.let { BanglaFormat.date(it, lang) } ?: s.birth
-                tr("নাম ${s.name}। NID-র শেষ চার সংখ্যা $last4। জন্মতারিখ $birth। সব ঠিক থাকলে হ্যাঁ বলুন।", "Name: ${s.name}. NID ending in $last4. Date of birth: $birth. Say yes if it's all correct.")
+                tr("নাম ${s.name}। NID-র শেষ চার সংখ্যা $last4। জন্মতারিখ $birth। সব ঠিক থাকলে হ্যাঁ বলুন। কিছু ভুল থাকলে বলুন কোনটা: নাম, NID নম্বর, না জন্মতারিখ।", "Name: ${s.name}. NID ending in $last4. Date of birth: $birth. Say yes if it's all correct. If something is wrong, say which: name, NID number, or date of birth.")
             }
         }
         AuthStep.PIN -> if (s.chosenPin == null) tr("৫ সংখ্যার একটা OmniPay PIN বানান। মুখ বা ফিঙ্গারপ্রিন্ট কাজ না করলে এটা লাগবে। PIN মুখে বলবেন না, কাউকে জানাবেন না।", "Make a 5-digit OmniPay PIN. You'll need it when your face or fingerprint doesn't work. Don't say it out loud or tell anyone.")
@@ -305,11 +303,6 @@ private fun Field(vm: AuthViewModel, s: AuthState, field: AuthField, label: Stri
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         trailingIcon = { RoundButton(MicIcon, tr("$label মুখে বলুন", "Say your ${label.lowercase()}"), { withMic { vm.listen(field) } }) },
     )
-}
-
-/** The phone's own screen for adding a finger. Some phones don't have it, so the general settings are the way round. */
-internal fun android.content.Context.openFingerprintSettings() {
-    try { startActivity(KeystoreFingerprint.settings()) } catch (_: ActivityNotFoundException) { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
 }
 
 @Composable

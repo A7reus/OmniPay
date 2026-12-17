@@ -66,6 +66,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                     UiEvent.StartListening -> listenAfterReply = true
                     UiEvent.StopListening -> stayQuiet = true
                     UiEvent.TextInput -> _state.update { it.copy(open = true, textMode = true) }
+                    UiEvent.CloseAssistant -> { stayQuiet = true; _state.update { it.copy(open = false) } }
+                    is UiEvent.OpenPhone -> stayQuiet = true // OmniPayRoot leaves the app once the answer has been spoken
                     is UiEvent.Speak -> Unit // OmniPayRoot calls onMic, once the mic may be used
                 }
             }
@@ -130,6 +132,8 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         _state.update { it.copy(thinking = true, voiceError = null) }
         viewModelScope.launch {
             val reply = try { block() } finally { _state.update { it.copy(thinking = false) } }
+            // After logging out, locking or deleting the account, the chat is already cleared for whoever comes next.
+            if (c.ui.locked.value) return@launch c.say(reply.text)
             if (reply.text.isNotBlank()) add { ChatItem.Bot(it, reply.text) }
             val again = !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply || c.settings.current.accessibilityMode)
             c.say(reply.text) { if (again) listenAgain() }

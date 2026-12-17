@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay
 
+import com.jumergeconflict.omnipay.agent.KeywordFallback
 import android.app.Application
 import com.jumergeconflict.omnipay.FakeLlm.Companion.call
 import com.jumergeconflict.omnipay.FakeLlm.Companion.text
@@ -83,6 +84,15 @@ class AgentOrchestratorTest {
     @Test fun `offline falls back to keywords`() {
         assertTrue("৳১২,৪৫০.৭৫" in say("আমার ব্যালান্স কত?").text)
         assertTrue("কানেক্ট করতে পারছি না" in say("আজকে আবহাওয়া কেমন").text)
+    }
+
+    @Test fun `the account and comfort settings work without the AI`() = runBlocking {
+        fun tool(text: String) = KeywordFallback.match(text)?.let { it.tool + it.args.values.joinToString("") { v -> " " + v.toString().trim('"') } }
+        mapOf(
+            "আমার অ্যাকাউন্ট মুছে ফেলো" to "delete_account", "আমার অ্যাকাউন্ট দেখাও" to "navigate_to account", "লগ আউট করো" to "log_out", "অ্যাপ লক করো" to "lock_app",
+            "আমার পিন বদলাও" to "change_pin", "সাপোর্টে ফোন করো" to "call_support", "ফিঙ্গারপ্রিন্ট বন্ধ করো" to "set_fingerprint false", "হাই কনট্রাস্ট দাও" to "update_setting contrast high",
+            "গ্যালারি থেকে QR স্ক্যান করো" to "pick_qr_image", "QR স্ক্যান করো" to "open_qr_scanner",
+        ).forEach { (said, expected) -> assertEquals(said, expected, tool(said)) }
     }
 
     @Test fun `losing the network halfway asks for a retry instead of a stray word`() {

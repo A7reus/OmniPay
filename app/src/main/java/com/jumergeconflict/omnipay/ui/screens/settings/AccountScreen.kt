@@ -1,5 +1,12 @@
 package com.jumergeconflict.omnipay.ui.screens.settings
 
+import androidx.compose.runtime.LaunchedEffect
+import com.jumergeconflict.omnipay.agent.ToolResult
+import com.jumergeconflict.omnipay.agent.ToolExecutor
+import com.jumergeconflict.omnipay.security.OwnerActions
+import com.jumergeconflict.omnipay.ui.components.talkBackOn
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -41,13 +48,10 @@ import com.jumergeconflict.omnipay.data.repo.AppSettings
 import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.navigation.Screen
-import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.security.PinRules
 import com.jumergeconflict.omnipay.security.Profile
 import com.jumergeconflict.omnipay.security.SensorState
-import com.jumergeconflict.omnipay.security.Verdict
 import com.jumergeconflict.omnipay.security.error
-import com.jumergeconflict.omnipay.security.setUpFingerprint
 import com.jumergeconflict.omnipay.ui.components.ActionRow
 import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.Choice
@@ -61,7 +65,6 @@ import com.jumergeconflict.omnipay.ui.components.PinPad
 import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.components.Toggle
-import com.jumergeconflict.omnipay.ui.screens.auth.openFingerprintSettings
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.util.BanglaFormat
@@ -76,7 +79,7 @@ fun AccountScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
     val session by c.session.session.collectAsStateWithLifecycle()
     val account by c.account.account.collectAsStateWithLifecycle(null)
     var editing by remember { mutableStateOf(false) }
-    var changingPin by remember { mutableStateOf(false) }
+    val changingPin by c.ui.changingPin.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf(false) }
 
     ScreenSummary(c.ui, tr("আপনার অ্যাকাউন্ট, ${account?.nameBn.orEmpty()}। নাম, মুখ, ফিঙ্গারপ্রিন্ট আর PIN এখান থেকে বদলাতে পারেন, বা লগ আউট করতে পারেন।", "Your account, ${account?.nameEn.orEmpty()}. Change your name, face, fingerprint and PIN here, or log out."))
@@ -93,10 +96,10 @@ fun AccountScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
             }))
 
             // The debug demo account has no face, fingerprint or PIN.
-            session?.takeUnless { it.isDemo }?.let { me -> WaysIn(c, me, s, { open(Screen.FACE_SETUP) }, { changingPin = true }) { v -> scope.launch { c.settings.update { it.copy(biometricMethod = v) } } } }
+            session?.takeUnless { it.isDemo }?.let { me -> WaysIn(c, me, s) { v -> scope.launch { c.settings.update { it.copy(biometricMethod = v) } } } }
 
             ListGroup(listOfNotNull(
-                { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Logout, tr("লগ আউট", "Log out")) { c.scope.launch { c.logOut() } } },
+                { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Logout, tr("লগ আউট", "Log out")) { c.scope.launch { c.owner.logOut() } } },
                 if (session?.isDemo != false) null else { shapes -> ActionRow(shapes, Icons.Rounded.DeleteForever, tr("অ্যাকাউন্ট মুছুন", "Delete account"), danger = true) { deleting = true } },
             ))
         }
@@ -105,74 +108,62 @@ fun AccountScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(tr("অ্যাকাউন্ট মুছবেন?", "Delete your account?")) },
-        text = { Text(tr("আমাদের সার্ভার আর এই ফোন থেকে আপনার নাম, মুখের তথ্য, PIN, ফিঙ্গারপ্রিন্টের চাবি, ব্যালান্স আর লেনদেনের তালিকা মুছে যাবে। প্রতারণা ঠেকাতে নম্বরের লেনদেনের রেকর্ড থেকে যাবে। এটা আর ফেরানো যাবে না।", "Your name, face data, PIN, fingerprint key, balance and history are deleted from our server and this phone. Payment records about the number stay, to catch fraud. This can't be undone.")) },
-        confirmButton = { PlainButton(tr("মুছুন", "Delete"), { deleting = false; c.scope.launch { c.deleteAccount() } }) },
+        text = { Text(OwnerActions.DELETE_WARNING.let { tr(it.first, it.second) }) },
+        confirmButton = { PlainButton(tr("মুছুন", "Delete"), { deleting = false; c.scope.launch { c.say(c.tools.deleteAccount().say.orEmpty()) } }) },
         dismissButton = { PlainButton(tr("না", "No"), { deleting = false }) },
     )
-    if (changingPin) NewPinDialog({ changingPin = false }) { pin -> changingPin = false; c.scope.launch { c.changePin(pin) } }
+    if (changingPin) NewPinDialog(c, { c.ui.changingPin.value = false }) { pin ->
+        c.ui.changingPin.value = false
+        c.scope.launch { c.say(c.owner.changePin(pin)?.text(lang) ?: lang.pick("PIN বদলে গেছে।", "Your PIN has been changed.")) }
+    }
     account?.let { a ->
-        if (editing) ProfileDialog(a.name(lang), { editing = false }) { name -> editing = false; c.scope.launch { c.account.rename(name)?.let { c.say(it.text(lang)) } } }
+        if (editing) ProfileDialog(a.name(lang), { editing = false }) { name -> editing = false; c.scope.launch { c.say(c.tools.changeName(name).say.orEmpty()) } }
     }
 }
 
-/** Face, fingerprint and PIN. Every change but turning the fingerprint off needs the owner to prove who they are first. */
+/** Face, fingerprint and PIN. The assistant has the same tools. */
 @Composable
-private fun WaysIn(c: AppContainer, me: Session, s: AppSettings, onFace: () -> Unit, onPin: () -> Unit, onFirst: (BiometricMethod) -> Unit) {
+private fun WaysIn(c: AppContainer, me: Session, s: AppSettings, onFirst: (BiometricMethod) -> Unit) {
     val lang = LocalLang.current
     val context = LocalContext.current
     var sensor by remember { mutableStateOf(c.fingerprint.state()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sensor = c.fingerprint.state() }
-    fun afterCheck(bn: String, en: String, then: suspend () -> Unit) {
-        c.scope.launch { if (c.biometrics.authenticate(lang.pick(bn, en), "") == BiometricResult.Success) then() }
-    }
-    fun tell(error: AppError?, bn: String, en: String) = c.say(error?.text(lang) ?: lang.pick(bn, en))
+    fun run(change: suspend () -> ToolResult) { c.scope.launch { c.say(change().say.orEmpty()) } }
 
     val finger: GroupRow? = when (sensor) {
         SensorState.READY -> { shapes ->
-            Toggle(shapes, tr("ফিঙ্গারপ্রিন্ট", "Fingerprint"), tr("শুধু এই ফোনে কাজ করে। আঙুলের ছাপ ফোনের বাইরে যায় না।", "Works on this phone only. Your fingerprint never leaves it."), me.fingerprint, Icons.Rounded.Fingerprint) { on ->
-                if (on) afterCheck("ফিঙ্গারপ্রিন্ট চালু করুন", "Turn on your fingerprint") {
-                    val error = setUpFingerprint(c.identity, c.fingerprint, lang)
-                    if (error == null) c.session.save(c.session.current.copy(fingerprint = true))
-                    tell(error, "ফিঙ্গারপ্রিন্ট চালু হয়েছে।", "Your fingerprint is on.")
-                } else c.scope.launch {
-                    val gone = c.identity.removeFingerprint()
-                    if (gone) c.session.save(c.session.current.copy(fingerprint = false))
-                    tell(Verdict.Unreachable.error().takeUnless { gone }, "ফিঙ্গারপ্রিন্ট বন্ধ করেছি।", "Your fingerprint is off.")
-                }
-            }
+            Toggle(shapes, tr("ফিঙ্গারপ্রিন্ট", "Fingerprint"), tr("শুধু এই ফোনে কাজ করে। আঙুলের ছাপ ফোনের বাইরে যায় না।", "Works on this phone only. Your fingerprint never leaves it."), me.fingerprint, Icons.Rounded.Fingerprint) { on -> run { c.tools.setFingerprint(on) } }
         }
-        SensorState.NOT_SET -> { shapes -> ActionRow(shapes, Icons.Rounded.Fingerprint, tr("ফোনে আঙুলের ছাপ যোগ করুন", "Add a finger to the phone")) { context.openFingerprintSettings() } }
+        SensorState.NOT_SET -> { shapes -> ActionRow(shapes, Icons.Rounded.Fingerprint, tr("ফোনে আঙুলের ছাপ যোগ করুন", "Add a finger to the phone")) { context.open(PhonePage.FINGERPRINT) } }
         else -> null
     }
     ListGroup(listOfNotNull(
         { shapes ->
-            Toggle(shapes, tr("মুখ", "Face"), tr("অ্যাপ খুললেই আপনাকে চিনবে। বন্ধ করলে সার্ভার থেকে মুখের তথ্য মুছে যায়।", "Recognises you when the app opens. Turning it off deletes your face data from the server."), me.face, Icons.Rounded.Face) { on ->
-                if (on) afterCheck("মুখ যোগ করুন", "Add your face") { onFace() }
-                else afterCheck("মুখের তথ্য মুছুন", "Delete your face data") {
-                    val error = c.identity.removeFace().error()
-                    if (error == null) c.session.save(c.session.current.copy(face = false))
-                    tell(error, "মুখের তথ্য মুছে দিয়েছি।", "Your face data is deleted.")
-                }
-            }
+            Toggle(shapes, tr("মুখ", "Face"), tr("অ্যাপ খুললেই আপনাকে চিনবে। বন্ধ করলে সার্ভার থেকে মুখের তথ্য মুছে যায়।", "Recognises you when the app opens. Turning it off deletes your face data from the server."), me.face, Icons.Rounded.Face) { on -> run { c.tools.setFace(on) } }
         },
         finger,
         if (!me.face || !me.fingerprint) null else { shapes -> ControlRow(shapes, tr("আগে কোনটা চাইব", "Try this first")) { Choice(BiometricMethod.entries.map { it to lang.pick(it.bn, it.en) }, s.biometricMethod, onSelect = onFirst) } },
-        { shapes -> ActionRow(shapes, Icons.Rounded.Pin, tr("PIN বদলান", "Change PIN"), tr("কোনোটা কাজ না করলে আপনার OmniPay PIN লাগবে।", "If nothing else works, you use your OmniPay PIN.")) { afterCheck("PIN বদলান", "Change your PIN") { onPin() } } },
+        { shapes -> ActionRow(shapes, Icons.Rounded.Pin, tr("PIN বদলান", "Change PIN"), tr("কোনোটা কাজ না করলে আপনার OmniPay PIN লাগবে।", "If nothing else works, you use your OmniPay PIN.")) { run { c.tools.changePin() } } },
     ), title = tr("সিকিউরিটি", "Security"))
 }
 
 /** Asks for the new PIN twice. */
 @Composable
-private fun NewPinDialog(onClose: () -> Unit, onDone: (String) -> Unit) {
+private fun NewPinDialog(c: AppContainer, onClose: () -> Unit, onDone: (String) -> Unit) {
     var pin by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<AppError?>(null) }
+    val context = LocalContext.current
+    val title = if (chosen == null) tr("নতুন ৫ সংখ্যার PIN দিন", "Enter a new 5-digit PIN") else tr("একই PIN আবার দিন", "Enter the same PIN again")
+    val why = error?.text(LocalLang.current)
+    // The first time, the answer to whoever asked for this already says what to do.
+    LaunchedEffect(chosen, why) { if ((chosen != null || why != null) && !talkBackOn(context)) c.say(listOfNotNull(why, "$title।").joinToString(" ")) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (chosen == null) tr("নতুন ৫ সংখ্যার PIN দিন", "Enter a new 5-digit PIN") else tr("একই PIN আবার দিন", "Enter the same PIN again"), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
+        title = { Text(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ErrorText(error?.text(LocalLang.current))
+                ErrorText(why)
                 PinPad(pin, { pin = it; error = null }, { full ->
                     val first = chosen
                     pin = ""
@@ -197,12 +188,12 @@ private fun ProfileDialog(name: String, onClose: () -> Unit, onSave: (String) ->
         title = { Text(tr("প্রোফাইল", "Profile")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(newName, { newName = it.take(40) }, label = { Text(tr("নাম", "Name")) }, singleLine = true, shape = OutlinedTextFieldDefaults.roundedShape)
+                OutlinedTextField(newName, { newName = it.take(ToolExecutor.MAX_NAME) }, label = { Text(tr("নাম", "Name")) }, singleLine = true, shape = OutlinedTextFieldDefaults.roundedShape)
                 Text(tr("মোবাইল নম্বর দিয়ে লগ ইন হয়, তাই এখানে বদলানো যায় না।", "You log in with your mobile number, so it can't be changed here."), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            PlainButton(tr("সেভ", "Save"), { if (newName.isNotBlank()) onSave(newName.trim()) })
+            PlainButton(tr("সেভ", "Save"), { if (newName.count(Char::isLetter) >= 2) onSave(newName.trim()) })
         },
         dismissButton = { PlainButton(tr("বাতিল", "Cancel"), onClose) },
     )

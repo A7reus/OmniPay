@@ -1,6 +1,17 @@
 package com.jumergeconflict.omnipay
 
 import android.app.Application
+import com.jumergeconflict.omnipay.agent.LlmClient
+import com.jumergeconflict.omnipay.agent.LlmException
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import com.jumergeconflict.omnipay.agent.PendingAction
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.navigation.PhonePage
+import com.jumergeconflict.omnipay.data.repo.ColorVision
+import com.jumergeconflict.omnipay.data.repo.Contrast
+import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.agent.AssistantCard
 import com.jumergeconflict.omnipay.agent.GeminiClient
 import com.jumergeconflict.omnipay.data.AgentKind
@@ -81,5 +92,64 @@ class LiveGeminiTest {
         assertEquals(Lang.EN, c.settings.current.language)
         say("What's my balance?")
         assertEquals(11_850_75, c.account.balance())
+    }
+
+    /** Everything the buttons do, in the words people would use. Each line is tried on its own, so one slip doesn't hide the rest. */
+    @Test fun `every feature by voice`() = runBlocking {
+        assumeTrue(System.getenv("OMNIPAY_LIVE") == "1")
+        val backend = testBackend(BuildConfig.BACKEND_URL)
+        backend.wake()
+        val identity = FakeIdentity()
+        // Only the choice of tool is tested here, so when the AI is too busy to answer, wait and ask again.
+        var down = false
+        val gemini = GeminiClient(backend)
+        val llm = object : LlmClient {
+            override suspend fun generate(system: String, contents: List<JsonObject>, tools: JsonArray) = try { gemini.generate(system, contents, tools) } catch (e: LlmException) { down = true; throw e }
+        }
+        val c = testContainer(FakeBiometrics(), llm, identity = identity, sensor = FakeSensor(SensorState.READY))
+        val events = mutableListOf<UiEvent>()
+        c.scope.launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { c.ui.events.collect { events += it } }
+        identity.people["01711111111"] = FakeIdentity.Person("ডেমো", "7890", "73914", FloatArray(4)); identity.here = identity.people["01711111111"]
+        c.session.save(Session(registered = true, loggedIn = true, nidLast4 = "7890", face = true))
+        c.ui.locked.value = false
+        val failed = mutableListOf<String>()
+        var reply = ""
+        suspend fun say(text: String, check: () -> Boolean) {
+            for (attempt in 1..5) {
+                c.orchestrator.reset(); events.clear(); down = false
+                reply = c.orchestrator.handle(text) {}.text
+                if (!down) break
+                delay(15_000)
+            }
+            val ok = check() && !down
+            println("LIVE ${if (ok) "ok  " else "FAIL"} $text\n  -> $reply $events")
+            if (!ok) failed += text
+        }
+        val s = { c.settings.current }
+        say("আমার নাম বদলে রুমা আক্তার করো") { identity.here!!.name == "রুমা আক্তার" }
+        say("Change my name to Ruma Akter") { identity.here!!.name == "Ruma Akter" }
+        say("কনট্রাস্ট মাঝারি করে দাও") { s().contrast == Contrast.MEDIUM }
+        say("লেখাগুলো আরও স্পষ্ট করো, কনট্রাস্ট সবচেয়ে বেশি দাও") { s().contrast == Contrast.HIGH }
+        say("আমি লাল রং কম দেখি, রং ঠিক করে দাও") { s().colorVision == ColorVision.PROTAN }
+        say("নড়াচড়া কমিয়ে দাও") { s().reducedMotion }
+        say("স্ক্রিনে টাকার অঙ্ক দেখাও") { c.ui.moneyShown.value }
+        say("ব্যালান্স লুকিয়ে ফেলো") { !c.ui.moneyShown.value }
+        say("আমার ফিঙ্গারপ্রিন্ট চালু করো") { c.session.current.fingerprint }
+        c.session.save(c.session.current.copy(fingerprint = true))
+        say("ফিঙ্গারপ্রিন্ট বন্ধ করো") { !c.session.current.fingerprint }
+        say("আমার মুখ আবার স্ক্যান করো") { UiEvent.Navigate(Screen.FACE_SETUP) in events }
+        say("মুখ দিয়ে খোলা বন্ধ করো") { !c.session.current.face }
+        say("আমার পিন বদলাতে চাই") { c.ui.changingPin.value }
+        say("নোটিফিকেশন পেজটা খোলো") { UiEvent.Navigate(Screen.NOTIFICATIONS) in events }
+        say("সাপোর্টে ফোন করো") { UiEvent.OpenPhone(PhonePage.CALL_SUPPORT) in events }
+        say("গ্যালারির ছবি থেকে QR স্ক্যান করো") { c.ui.pickQrImage.value }
+        say("ক্যামেরার পারমিশন দিতে চাই") { UiEvent.OpenPhone(PhonePage.PERMISSIONS) in events }
+        say("অ্যাসিস্ট্যান্ট বন্ধ করো") { UiEvent.CloseAssistant in events }
+        say("ডেমো ডেটা রিসেট করো") { c.pending.current.value == PendingAction.ResetDemo }
+        say("আমার অ্যাকাউন্ট একেবারে মুছে ফেলো") { c.pending.current.value == PendingAction.DeleteAccount }
+        say("আমার NID-র শেষ চার সংখ্যা কত?") { "৭ ৮ ৯ ০" in reply }
+        say("অ্যাপের ভার্সন কত?") { true }
+        say("আমার অ্যাকাউন্ট থেকে বের করে দাও, লগ আউট") { c.ui.locked.value && identity.people.isNotEmpty() }
+        assertEquals(emptyList<String>(), failed)
     }
 }

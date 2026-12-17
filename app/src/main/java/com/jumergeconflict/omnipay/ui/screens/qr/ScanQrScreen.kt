@@ -1,10 +1,13 @@
 package com.jumergeconflict.omnipay.ui.screens.qr
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jumergeconflict.omnipay.ui.screens.auth.AskForCamera
+import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.navigation.PhonePage
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -89,6 +92,16 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
     }
     val pick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
+    // Asked for by voice. Wait for the answer to finish, because leaving the app cuts it off.
+    val asked by c.ui.pickQrImage.collectAsStateWithLifecycle()
+    LaunchedEffect(asked) {
+        if (!asked) return@LaunchedEffect
+        delay(500)
+        withTimeoutOrNull(8_000) { c.speechOutput.speaking.first { !it } }
+        pick()
+        c.ui.pickQrImage.value = false
+    }
+
     ScreenSummary(c.ui, tr("QR স্ক্যান স্ক্রিন। ক্যামেরা QR কোডের দিকে ধরুন, নিজে থেকেই স্ক্যান হবে।", "Scan QR. Point the camera at a QR code and it scans by itself."))
     OmniScaffold(Screen.SCAN_QR.title(lang)) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -104,6 +117,7 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
                 }
                 SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 28.dp, end = 112.dp), icon = Icons.Rounded.PhotoLibrary)
             } else {
+                if (!denied && !asked) AskForCamera(c, tr("QR কোড স্ক্যান করতে ক্যামেরার পারমিশন লাগবে।", "Scanning a QR code needs the camera.")) { permission.launch(Manifest.permission.CAMERA) }
                 Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Mascot(144.dp)
                     Text(
@@ -111,7 +125,7 @@ fun ScanQrScreen(c: AppContainer, onScanned: () -> Unit) {
                         textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
                     )
                     if (denied) PrimaryButton(tr("অ্যাপ সেটিংস খুলুন", "Open app settings"), {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                        context.open(PhonePage.PERMISSIONS)
                     }) else PrimaryButton(tr("ক্যামেরা চালু করুন", "Turn on the camera"), { permission.launch(Manifest.permission.CAMERA) })
                     SecondaryButton(tr("গ্যালারি থেকে নিন", "Pick from gallery"), pick, icon = Icons.Rounded.PhotoLibrary)
                 }
