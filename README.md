@@ -94,3 +94,9 @@ Read-backs and success messages are built from the draft, not from model text. T
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** fraud detection and alternative-data credit scoring.
 - The app locks at launch and on log-out, but not yet after time in the background.
 - One demo account, with no registration or KYC. The hotline number is fake.
+
+## License
+
+[MIT](LICENSE) © 2026 team **JU_MergeConflict**.
+
+The bundled fonts (Anek Bangla, Hind Siliguri, Plus Jakarta Sans) are not covered by MIT. They use the SIL Open Font License 1.1; see [`docs/font-licenses/`](docs/font-licenses/).
