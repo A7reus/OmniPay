@@ -38,7 +38,8 @@ class Gemini:
         # Tried in order when one is overloaded, out of quota or retired.
         names = os.getenv("GEMINI_MODELS", "").strip() or "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.6-flash"
         self.models = [m.strip() for m in names.split(",") if m.strip()]
-        self.http = httpx.AsyncClient(timeout=httpx.Timeout(14, connect=4), transport=transport)
+        # Short, so a model that hangs leaves time for the next one.
+        self.http = httpx.AsyncClient(timeout=httpx.Timeout(8, connect=4), transport=transport)
 
     async def generate(self, turn: Turn) -> dict:
         body = {
@@ -50,7 +51,10 @@ class Gemini:
         }
         try:
             async with asyncio.timeout(20):  # the app stops waiting soon after this
-                for model in self.models:
+                # Overload often passes in a moment and the first model is the fastest, so it gets a second try.
+                queue = [self.models[0], *self.models]
+                while queue:
+                    model = queue.pop(0)
                     try:
                         r = await self.http.post(URL.format(model), json=body, headers={"x-goog-api-key": self.key})
                     except httpx.HTTPError as e:
@@ -59,6 +63,8 @@ class Gemini:
                     if r.status_code == 200:
                         return {"candidates": r.json().get("candidates", [])}
                     log.warning("%s failed: HTTP %s", model, r.status_code)
+                    if r.status_code in (404, 429):
+                        queue = [m for m in queue if m != model]  # gone or out of quota: asking again won't help
                     if r.status_code not in (404, 429) and r.status_code < 500:
                         break
         except TimeoutError:

@@ -39,9 +39,15 @@ def test_the_key_goes_to_gemini_and_never_to_the_app(client, gemini):
 
 
 def test_the_next_model_is_tried_when_one_is_busy(client, gemini):
-    gemini.replies = [503, "down"]
-    assert ask(client).status_code == 200
-    assert len({str(r.url) for r in gemini.sent}) == 3
+    def models(*replies):
+        gemini.sent.clear()
+        gemini.replies = list(replies)
+        assert ask(client).status_code == 200
+        return [str(r.url).split("/")[-1].split(":")[0] for r in gemini.sent]
+    first, second, third = client.app.state.gemini.models
+    assert models(503) == [first, first]  # often over in a moment
+    assert models(503, 503, "down") == [first, first, second, third]
+    assert models(429) == [first, second]  # out of quota, so no second try
     gemini.sent.clear()
     gemini.replies = [400]  # our mistake, so another model won't help
     assert ask(client).status_code == 502 and len(gemini.sent) == 1

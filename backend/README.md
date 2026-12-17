@@ -49,7 +49,7 @@ Safeguards:
 
 ## The assistant
 
-`POST /v1/assistant` passes one conversation turn to Gemini and returns the reply. If a model is overloaded, the next one is tried. The conversation is neither stored nor logged here. Only text and function calls are accepted, up to 256 KB.
+`POST /v1/assistant` passes one conversation turn to Gemini and returns the reply. If the model is overloaded it is asked once more, then the next ones are tried. The conversation is neither stored nor logged here. Only text and function calls are accepted, up to 256 KB.
 
 Limits are in `thresholds.yaml`: 400 requests a day per install and 4,000 for everyone, so a misused token can't run up the bill. At the limit, the app falls back to simple commands.
 
