@@ -118,6 +118,9 @@ async def assistant(request: Request):
 def assess(t: Transfer, request: Request, c: Conn, my: Mine):
     """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns."""
     features = compute(db.history(c, my.phone, t.receiver), now=time.time(), amount=t.amount_poisha / 100, receiver=t.receiver, kind=t.kind, device=t.device_id)
+    # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
+    if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment') LIMIT 1", (my.owner, t.receiver)).fetchone():
+        features["new_receiver"] = 0.0
     result = risk.assess(db.record(c, my.phone), db.record(c, t.receiver), features, request.app.state.model)
     codes = [r["code"] for r in result["reasons"]]
     ident = db.save_assessment(c, {**t.model_dump(), "owner": my.owner, "sender": my.phone, "level": result["level"], "score": result["score"], "reasons": codes, "features": features})

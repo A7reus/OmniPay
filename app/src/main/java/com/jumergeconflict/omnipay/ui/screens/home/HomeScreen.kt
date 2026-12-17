@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.screens.home
 
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -46,7 +49,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -121,8 +123,10 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
                 }
             }
             val bell = if (unread > 0) tr("নোটিফিকেশন, ${BanglaFormat.toBangla("$unread")}টা নতুন", "Notifications, $unread new") else tr("নোটিফিকেশন", "Notifications")
-            TonalRoundButton({ open(Screen.NOTIFICATIONS) }, Modifier.semantics { contentDescription = bell }) {
-                BadgedBox({ if (unread > 0) Badge { Text(BanglaFormat.digits("$unread", lang)) } }) { Icon(Icons.Rounded.Notifications, null) }
+            // The badge sits on the rim. On the bell itself it hides half of it, and the bell looks off-centre.
+            Box {
+                TonalRoundButton({ open(Screen.NOTIFICATIONS) }, Modifier.semantics { contentDescription = bell }) { Icon(Icons.Rounded.Notifications, null, Modifier.size(28.dp)) }
+                if (unread > 0) Badge(Modifier.align(Alignment.TopEnd).clearAndSetSemantics { }) { Text(BanglaFormat.digits("$unread", lang), style = MaterialTheme.typography.labelSmall.copy(lineHeight = 1.em)) }
             }
         }
 

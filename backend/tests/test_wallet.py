@@ -51,6 +51,12 @@ def test_a_new_account_starts_with_the_sample_data_under_its_own_number(client, 
     assert client.get(f"/admin/accounts/{PHONE}", headers=ADMIN).json()["transactions"] == []
 
 
+def test_someone_in_the_owners_own_history_is_not_called_new(client, owner):
+    me(client)
+    codes = lambda phone: [r["code"] for r in assess(client, phone, 5000)["reasons"]]
+    assert "NEW_RECEIVER" not in codes("01910000103") and "NEW_RECEIVER" in codes(STRANGER)
+
+
 def test_a_payment_moves_money_once(client, owner):
     a = approved(client, STRANGER, 500)
     first, again = pay(client, a, note="ভাড়া"), pay(client, a)
