@@ -28,24 +28,16 @@ Without a key, or offline, the app still runs. Balance, recent transactions and 
 
 Use a real phone for speech, fingerprint or face, and the camera. Enable USB debugging, then run `./gradlew installDebug`.
 
-Before the demo:
+Before you start:
 - **Screen lock:** set a PIN and enrol a fingerprint or face. OmniPay won't unlock or pay without one.
 - **Bangla speech-to-text:** install or update the Google app and *Speech Recognition & Synthesis*. For offline use, open the phone's settings → *Google voice typing* → *Offline speech recognition* → add **বাংলা (বাংলাদেশ)**. Menu names vary by phone.
 - **Bangla text-to-speech:** settings → *Text-to-speech output* → Google engine → install voice data → Bangla.
 
-## Demo on this PC over Google Meet (Linux)
-
-```bash
-./tools/demo-emulator.sh --reset   # opens the phone, installs the APK from dist/ or your own debug build, resets data to Bangla and ৳১২,৪৫০.৭৫
-```
-
-Needs the `omnipay` AVD (phone PIN `1234`) and PipeWire. In Meet, share the **Android Emulator** window and pick the microphone **OmniPay-Meet-Mic**, which carries your voice and the phone's. Wear headphones. Run `./tools/meet-audio.sh off` afterwards.
-
 On an **emulator**, use the keyboard button in the assistant, turn on *Fake biometrics* (unlock screen or Settings, debug builds only), and use *গ্যালারি থেকে নিন* on the QR screen.
 
-## Mentor demo script
+## Try these voice commands
 
-Reset first: Settings → **ডেমো ডেটা রিসেট** (balance ৳১২,৪৫০.৭৫). Open `docs/demo-qr.png` on a laptop screen.
+Reset first: Settings → **ডেমো ডেটা রিসেট** (balance ৳১২,৪৫০.৭৫). Open `docs/demo-qr.png` on another screen.
 
 | # | Say | Expected |
 |---|---|---|
@@ -83,7 +75,7 @@ Read-backs and success messages are built from the draft, not from model text. T
 - **Copy:** strings sit next to their use as `tr("বাংলা", "English")`, so the language switches instantly and speech shares the same text.
 - **Adding a tool:** declare it in `ToolDeclarations` and add a handler in `ToolExecutor`. A test fails if the two don't match.
 - **Agent logos:** add `agent_grokbot.png` and `agent_openai_dots.png` to `res/drawable/`. They are picked up automatically.
-- **Live agent test:** `OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' -i` runs the demo script against the real API. It is skipped otherwise.
+- **Live agent test:** `OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' -i` runs the voice commands above, as text, against the real API. It is skipped otherwise.
 
 ## Known limitations and next steps
 
