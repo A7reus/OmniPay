@@ -5,11 +5,12 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 ## Rules we follow
 
 - **One main thing per screen.** It gets the strongest colour and the largest type: the balance on Home, the amount in a payment, the mic in the assistant.
-- **Colour roles only,** never a fixed colour. The scheme comes from `docs/material-theme.json`, in standard, medium and high contrast. The phone's wallpaper colours aren't used.
+- **Colour roles only,** never a fixed colour. The scheme comes from `docs/material-theme.json`, in standard, medium and high contrast, with separate ones for each kind of colour vision. The phone's wallpaper colours aren't used.
 - **Tone instead of shadow.** Pages are `surfaceContainer` (`pageColor`), and cards and rows on them are `surfaceBright` (`cardColor`). Only the floating mic has a shadow.
 - **Never colour alone.** Errors and warnings have an icon and words.
 - **Material's own shape scale** (4, 8, 12, 16, 20, 28, 32, 48 dp). Its decorative shapes, such as the cookie and clover, are for icons, the mascot and big moments, not for text.
-- **Movement uses the theme's springs** (`MaterialTheme.motionScheme`): spatial ones for size and place, effects ones for colour and fading.
+- **Everything that can be pressed moves,** with the theme's springs (`MaterialTheme.motionScheme`): spatial ones for size and place, effects ones for colour and fading. See [Movement](#movement).
+- **Amounts are hidden by default.** See [Hidden amounts](#hidden-amounts).
 - **Emphasized text styles** are for amounts, headlines and what is selected or new.
 
 ## What to use
@@ -24,8 +25,33 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 | Screen frame | `OmniScaffold(tall = …)` | Medium flexible app bar for lists, small one for tasks |
 | Tabs | `OmniNavGraph` | Short navigation bar |
 | Mic | `MicFab`, `BigMic` | Medium extended floating button |
-| Waiting | `LoadingIndicator`, or `loading = true` on a button | Loading indicator |
+| Icon buttons | `RoundButton`, `TonalRoundButton` | Icon buttons, change shape when pressed |
+| Filters | `PickChip` | Filter chip with a tick |
+| Mic icon | `MicIcon` | Material Symbols' outlined mic. The filled one looked heavy |
+| Waiting | `Loading`, or `loading = true` on a button | Loading indicator |
 | Steps | `StepProgress` | Wavy progress indicator |
+
+## Movement
+
+- Give every control `rememberTouch()` as its interaction source; the shared components already do. A quick tap is over in about 50 ms, before a spring has moved anything, so it keeps the control looking pressed for 160 ms. The tap itself isn't delayed.
+- Controls without a changing shape get `Modifier.bouncy(touch)`. Controls side by side go in a `SpringRow`: the pressed one grows and its neighbours make room.
+- **Reduced motion** comes from Settings or from the phone. Then the theme's spatial springs jump to the end, screens only fade, and progress indicators are plain. New code that loops, slides or scrolls by itself must check `LocalReducedMotion`. The voice bars still move, because they show that the app hears something.
+
+## Colour vision
+
+`tools/generate_color_vision.py` makes a full scheme for each kind, with Material's own recipe and different source colours for the three that carry meaning:
+
+| Sight | Main | Careful | Danger |
+|---|---|---|---|
+| Red-weak, green-weak | Blue | Teal | Orange |
+| Blue-weak | Teal | Yellow-green | Red |
+| No colour | Grey, told apart by lightness | | Black on light, white on dark |
+
+`ColorVisionTest` simulates each kind of sight (Machado and others, 2009) and checks that the three stay apart, better than in the standard scheme, and that text has a contrast of at least 4.5:1. It hasn't been tried by colour-blind people yet.
+
+## Hidden amounts
+
+`UiController.moneyShown` hides or shows every amount at once: the balance, Activity, notifications and the balance in payments. It goes back to hidden when the app is left or locked. An amount being paid stays visible, because it has to be checked. TalkBack and the automatic screen descriptions say "hidden" too. Answers from the assistant are always complete, because someone asked.
 
 ## Where we differ, and why
 

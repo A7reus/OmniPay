@@ -2,6 +2,26 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.0 (2026-12-17)
+
+### New
+- **Your balance, history and notifications are on the server,** the same on every phone. Money you send to another OmniPay user arrives in their account.
+- **Amounts are hidden** until you tap the balance or the eye. The assistant still answers in full when you ask.
+- **Colour vision:** separate colours for red-weak, green-weak and blue-weak sight, and for people who see no colours. Offered during sign-up and in Settings, by touch or voice.
+- **Reduced motion** in Settings and sign-up.
+- **Your account** has its own screen. Tap your name on Home to open it.
+
+### Changed
+- **Everything you press now springs,** even with a quick tap.
+- **Payments of ৳5,000 or more need your PIN or fingerprint.** A face alone isn't enough.
+- **The app locks after two minutes in the background.**
+- The server checks every payment itself: the fraud check, who you are, and the balance. Without it, no payment is made.
+- The mic icon is slimmer, and the notification badge no longer covers the bell.
+
+### Good to know
+- **Everyone should update.** Older versions still keep their own balance on the phone, which no longer matches the server.
+- Balances start again from the sample amount, ৳12,450.75.
+
 ## 0.4.0 (2026-12-17)
 
 ### New
@@ -55,4 +75,4 @@ The first public APK.
 
 ## 0.1.0
 
-The MVP: Bangla-first voice banking with an AI agent, send money, recharge, QR payments and connected agents. Shared inside the team only.
+The first version: Bangla-first voice banking with an AI agent, send money, recharge, QR payments and connected agents. Shared inside the team only.

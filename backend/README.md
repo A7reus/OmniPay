@@ -1,7 +1,8 @@
 # Vigil for OmniPay
 
-OmniPay's server. It does three things:
+OmniPay's server. It does four things:
 - **Accounts and identity:** sign-up, and checking who someone is by face, fingerprint or PIN.
+- **Money:** each account's balance, history and notifications, and every payment.
 - **The voice assistant:** it keeps the Gemini key and makes the AI calls.
 - **Fraud:** it checks payments before they happen.
 
@@ -41,7 +42,7 @@ pytest                         # uses a separate vigil_test database
 1. **The receiver's record** (`vigil/risk.py`): analyst status, number of people who reported it, money received from flagged accounts, and a sudden crowd of senders.
 2. **The sender's habits** (`vigil/features.py`): a model compares the payment with the sender's own history: amount, time, speed, new device, new receiver, receiver's age.
 
-Someone who has made fewer than 3 payments has no habits yet, so for them only the receiver's record and a large amount (৳5,000 or more) count.
+Someone who has made fewer than 3 payments has no habits yet, so for them only the receiver's record and a large amount (৳5,000 or more) count. The sample history a new account starts with isn't evidence, but the people in it aren't called new either.
 
 The more serious of the two wins. Limits are in `thresholds.yaml`.
 
@@ -50,6 +51,17 @@ Safeguards:
 - One report alone does nothing, each person counts once per number, and each person can send 5 reports a day.
 - Clearing an account (`normal`) cancels its earlier reports. Every decision is logged with who made it and why.
 - People who *paid* a scammer aren't treated as suspects. Reporters' identities are never sent to the app.
+
+## How a payment is made
+
+`POST /v1/payments` (`vigil/wallet.py`) takes the id of a fraud check, not an amount or a number, so what is paid is always what was checked. It refuses unless:
+- the check is less than 5 minutes old, belongs to this person and isn't "blocked" (for "danger", the app must also say that the person accepted the risk);
+- the person proved who they are **for this payment**. From `strong_taka` (৳5,000), a face isn't enough;
+- the amount is within the limits and the balance.
+
+The balance, both people's histories and notifications, and the fraud records change together or not at all. Repeating a request returns the first result.
+
+A login lasts 24 hours (`login_hours`). After that, or after logging out, the person has to prove who they are again.
 
 ## The assistant
 
@@ -64,17 +76,21 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | For the app (install token) | |
 |---|---|
 | `POST /v1/assistant` | One turn of the voice assistant |
-| `POST /v1/assess` | Judge a payment before it happens. Changes no records |
-| `POST /v1/transactions` | Record a finished payment. Safe to repeat |
+| `POST /v1/assess` | Judge a payment before it happens. Moves no money |
+| `POST /v1/payments` | Make the payment that was judged. Safe to repeat |
+| `GET /v1/me` | Balance, history, contacts, notifications and connected agents |
+| `PUT /v1/me/name`, `PUT`, `DELETE` `/v1/me/agents/{agent}` | Change the name, connect or disconnect an AI agent |
+| `POST /v1/me/notices/read`, `/v1/me/reset`, `/v1/me/logout` | Mark as read, go back to the sample data, log out |
+| `POST /v1/demo` | Open this install's demo account (debug builds) |
 | `POST /v1/reports` | Report a number |
 | `GET /v1/accounts/{phone}` | What is known about a number |
 | `GET /v1/people/{phone}` | Whether the number has an account |
 | `POST /v1/people` | Sign up |
 | `POST /v1/verify` | Prove who you are by face, fingerprint or PIN. Also logs this phone in |
 | `POST /v1/challenge` | One-time text for the fingerprint key to sign |
-| `PUT`, `DELETE` `/v1/me/…` | Change or remove the face, fingerprint or PIN, or delete the account. Needs a proof from the last 10 minutes |
+| `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a proof from the last 10 minutes |
 
-Once a number has an account, only phones logged in to it can pay or report as that number. How identity works: [`docs/identity.md`](../docs/identity.md).
+Checks, payments and reports always count for the account this phone is logged in to. The app can't name another sender. How identity works: [`docs/identity.md`](../docs/identity.md).
 
 | For analysts (`X-Admin-Key`) | |
 |---|---|
@@ -112,15 +128,15 @@ To host your own:
 3. **App:** set `BACKEND_URL=https://<your-service>.onrender.com` in `local.properties`, then rebuild.
 
 Good to know:
-- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, nobody can sign up or log in, the assistant only knows simple commands, and the app says the fraud check didn't work. An uptime monitor calling `/health` every 10 minutes prevents this (the team's copy has one), and also stops Supabase from pausing the database after a quiet week.
+- **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, nobody can sign up or log in, and nobody can pay. An uptime monitor calling `/health` every 10 minutes prevents this (the team's copy has one), and also stops Supabase from pausing the database after a quiet week.
 - **The tables are locked.** Supabase exposes tables through its own web API, so row-level security is on for all of them with no policies. Keep it on for any table you add (`TABLES` in `vigil/db.py`).
-- **The demo account is shared.** Everyone who opens it is 01710000000, so they share its history and its limit of 5 reports a day. People who sign up have their own.
+- **The demo account is partly shared.** Each install has its own balance and history for it, deleted after 30 days. In the fraud records everyone is 01710000000, so they share its habits and its limit of 5 reports a day. People who sign up have their own.
 - **Run one instance.** The per-minute limits are kept in memory. On Render they use Cloudflare's `CF-Connecting-IP` header; on another host behind a proxy, change `_address` in `vigil/main.py`, or all users will share one limit. The service needs about 150 MB of memory.
 
 Any other host that runs a Dockerfile and offers Postgres works too. The container listens on `$PORT`.
 
 Before real users:
-- **Check the caller.** Numbers with an account are protected, but anyone can get an install token and send made-up payments or reports as a number that has no account. Add Play Integrity, and refuse numbers without an account.
+- **Check the caller.** Anyone can get an install token, open a demo account and report numbers from it. Add Play Integrity, and remove `POST /v1/demo`.
 - **Prove the number.** There is no SMS code at sign-up. The other weak points of signing in are in [`docs/identity.md`](../docs/identity.md#weak-points).
-- **Enforce on the server.** Once balances move to a backend, it must run this check itself.
+- **Use a real ledger.** Balances are simple totals with sample money. Real money needs double-entry books, a licensed partner and reconciliation.
 - **Privacy.** Names, phone numbers, the last 4 NID digits, encrypted face numbers and payment history are stored. Decide on consent, retention and access.

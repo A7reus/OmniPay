@@ -14,7 +14,11 @@ The server decides who gets in, not the phone's own lock. The same check opens t
 
 1. **Face, by itself.** Five looks at one face, plus a blink or an 18° head turn. At least three looks must match. If the camera isn't allowed, Android's question comes up.
 2. **PIN,** after 3 refused tries, 8 seconds without a face, or 30 seconds in all. The keypad also has *Use your face* to try again.
-3. **Fingerprint,** if it was set up, is one tap away at any time. People can choose in Settings to be asked for it first.
+3. **Fingerprint,** if it was set up, is one tap away at any time. People can choose in their account to be asked for it first.
+
+**From ৳5,000, a payment needs the PIN or fingerprint.** The server refuses a face for it, whatever the app sends. The amount is `strong_taka` in `backend/thresholds.yaml`.
+
+Each proof for a payment counts for that payment only. A login lasts 24 hours on the server, and the app locks after two minutes in the background.
 
 Limits: 5 wrong PINs lock the PIN for 15 minutes. After 10 refused faces in a row, the face stays off until the PIN or fingerprint is used. The numbers are in `backend/thresholds.yaml`.
 
@@ -26,7 +30,7 @@ Limits: 5 wrong PINs lock the PIN for 15 minutes. After 10 refused faces in a ro
 
 ## Weak points
 
-- **A good video of the owner can fool the face check.** It stops photos, not screens. Since a face also approves payments, a real launch should ask for the PIN or fingerprint above some amount.
+- **A good video of the owner can fool the face check.** It stops photos, not screens. That is why larger payments need the PIN or fingerprint.
 - The check for a live person runs on the phone. Someone who takes the app apart could send saved numbers instead, so those numbers must stay secret.
 - There is no SMS code at sign-up, so nobody proves that the mobile number is theirs.
 - Nobody can get in without internet.
