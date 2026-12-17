@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 enum class Contrast { STANDARD, MEDIUM, HIGH }
 enum class BiometricMethod(val key: String, val bn: String, val en: String) {
     FINGERPRINT("fingerprint", "ফিঙ্গারপ্রিন্ট", "Fingerprint"),
-    FACE("face", "ফেস", "Face"),
+    FACE("face", "মুখ", "Face"),
 }
 
 data class AppSettings(
@@ -25,7 +25,8 @@ data class AppSettings(
     val speechRate: Float = 1f,
     val contrast: Contrast = Contrast.STANDARD,
     val accessibilityMode: Boolean = false,
-    val biometricMethod: BiometricMethod = BiometricMethod.FINGERPRINT,
+    /** Tried first. The PIN is always there as the last resort. */
+    val biometricMethod: BiometricMethod = BiometricMethod.FACE,
     /** Debug builds only; ignored in release. */
     val fakeBiometrics: Boolean = false,
 ) {
@@ -62,7 +63,7 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         speechRate = p[RATE] ?: 1f,
         contrast = Contrast.entries.firstOrNull { it.name == p[CONTRAST] } ?: Contrast.STANDARD,
         accessibilityMode = p[ACCESSIBILITY] ?: false,
-        biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FINGERPRINT,
+        biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FACE,
         fakeBiometrics = p[FAKE_BIO] ?: false,
     )
 
@@ -72,7 +73,7 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         val RATE = floatPreferencesKey("speech_rate")
         val CONTRAST = stringPreferencesKey("contrast")
         val ACCESSIBILITY = booleanPreferencesKey("accessibility_mode")
-        val METHOD = stringPreferencesKey("biometric_method")
+        val METHOD = stringPreferencesKey("verify_first")
         val FAKE_BIO = booleanPreferencesKey("fake_biometrics")
     }
 }

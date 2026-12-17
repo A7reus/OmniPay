@@ -1,0 +1,295 @@
+"""OmniPay accounts, and proving who someone is: by face, by fingerprint or by PIN.
+
+What is stored:
+- Face: 192 numbers the app makes from the camera, never a picture. Encrypted with IDENTITY_KEY, which is not in the database.
+- PIN: a slow hash, mixed with IDENTITY_KEY, so a copy of the database alone can't be used to guess the 100,000 possible PINs.
+- Fingerprint: Android never lets an app read one. The phone's secure chip makes a key that only the owner's finger unlocks,
+  and this keeps the public half. The phone proves itself by signing a one-time challenge.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import os
+import secrets
+from typing import Annotated, Literal
+
+import numpy as np
+from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import AfterValidator, BaseModel, Field
+
+from vigil import db
+from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, limit
+from vigil.config import RULES, require
+from vigil.seed import ME
+
+router = APIRouter()
+LENGTH = 192
+
+
+def load_key() -> bytes:
+    key = base64.b64decode(require("IDENTITY_KEY"))
+    if len(key) != 32:
+        raise RuntimeError("IDENTITY_KEY must be 32 bytes in base64: openssl rand -base64 32")
+    return key
+
+
+def _face(v: list[float]) -> list[float]:
+    size = float(np.linalg.norm(np.asarray(v, dtype=np.float32)))
+    if len(v) != LENGTH or not np.isfinite(size) or size < 1e-6:
+        raise ValueError("not a face description")
+    return v
+
+
+def _pin(v: str) -> str:
+    steps = {(int(b) - int(a)) % 10 for a, b in zip(v, v[1:])} if v.isascii() and v.isdigit() and len(v) == 5 else None
+    if steps is None:
+        raise ValueError("must be 5 digits")
+    if steps in ({0}, {1}, {9}):  # 11111, 12345, 54321
+        raise ValueError("too easy to guess")
+    return v
+
+
+Face = Annotated[list[float], AfterValidator(_face)]
+NewPin = Annotated[str, AfterValidator(_pin)]
+
+
+class SignUp(BaseModel):
+    phone: Phone
+    name: str = Field(min_length=2, max_length=48)
+    nid_last4: str = Field(pattern=r"^[0-9]{4}$")
+    pin: NewPin
+    face: Face
+
+
+class Proof(BaseModel):
+    phone: Phone
+    method: Literal["face", "fingerprint", "pin"]
+    pin: str = Field("", max_length=8)
+    frames: list[Face] = Field([], max_length=10)
+    signature: str = Field("", max_length=200)
+
+
+class FingerKey(BaseModel):
+    public_key: str = Field(max_length=300)
+    signature: str = Field(max_length=200)
+
+
+class NewFace(BaseModel):
+    face: Face
+
+
+class ChangePin(BaseModel):
+    pin: NewPin
+
+
+# ---- Keeping secrets ----
+
+def _seal(request: Request, phone: str, face: list[float]) -> bytes:
+    v = np.asarray(face, dtype=np.float32)
+    nonce = os.urandom(12)
+    return nonce + AESGCM(request.app.state.identity_key).encrypt(nonce, (v / np.linalg.norm(v)).astype("<f4").tobytes(), phone.encode())
+
+
+def _open(request: Request, phone: str, sealed: bytes) -> np.ndarray:
+    return np.frombuffer(AESGCM(request.app.state.identity_key).decrypt(sealed[:12], sealed[12:], phone.encode()), dtype="<f4")
+
+
+def _hash_pin(request: Request, phone: str, pin: str, salt: bytes | None = None) -> bytes:
+    salt = salt or os.urandom(16)
+    mixed = hmac.digest(request.app.state.identity_key, f"pin:{phone}:{pin}".encode(), "sha256")
+    return salt + hashlib.scrypt(mixed, salt=salt, n=2**14, r=8, p=1)
+
+
+# ---- Checking ----
+
+def _same_pin(request: Request, person: dict, proof: Proof) -> bool:
+    return hmac.compare_digest(_hash_pin(request, person["phone"], proof.pin, person["pin_hash"][:16]), person["pin_hash"])
+
+
+def _same_face(request: Request, person: dict, proof: Proof) -> bool:
+    """Several frames must match. The app has already checked that they come from one live person."""
+    try:
+        saved = _open(request, person["phone"], person["face"])
+    except InvalidTag:
+        return False
+    frames = [np.asarray(f, dtype=np.float32) for f in proof.frames]
+    close = sum(float(saved @ (f / np.linalg.norm(f))) >= RULES["identity"]["face_similarity"] for f in frames)
+    return close >= RULES["identity"]["face_frames"]
+
+
+def _signed(challenge: str | None, public_key: str, signature: str) -> bool:
+    if not challenge:
+        return False
+    try:
+        key = serialization.load_der_public_key(base64.b64decode(public_key))
+        if not isinstance(key, ec.EllipticCurvePublicKey):
+            return False
+        key.verify(base64.b64decode(signature), challenge.encode(), ec.ECDSA(hashes.SHA256()))
+        return True
+    except (ValueError, InvalidSignature):
+        return False
+
+
+def _take_challenge(request: Request, c: db.Connection) -> str | None:
+    """Each challenge works once, for two minutes."""
+    row = c.execute("SELECT CASE WHEN challenge_at > now() - interval '2 minutes' THEN challenge END AS challenge FROM installs WHERE token_hash = %s FOR UPDATE", (bearer(request),)).fetchone()
+    c.execute("UPDATE installs SET challenge = NULL WHERE token_hash = %s", (bearer(request),))
+    return row and row["challenge"]
+
+
+def _refuse(reason: str, status: int = 403, **more) -> JSONResponse:
+    # Returned, not raised: raising would roll back the count of wrong tries.
+    return JSONResponse({"reason": reason, **more}, status)
+
+
+def _profile(c: db.Connection, request: Request, phone: str) -> dict:
+    return c.execute(
+        "SELECT p.name, p.nid_last4, p.face IS NOT NULL AS face, i.finger_key IS NOT NULL AS fingerprint "
+        "FROM people p JOIN installs i ON i.token_hash = %s WHERE p.phone = %s", (bearer(request), phone)).fetchone()
+
+
+def _log_in(c: db.Connection, request: Request, phone: str) -> None:
+    """A fingerprint key belongs to one account on one phone, so switching accounts drops it."""
+    c.execute(
+        "UPDATE installs SET finger_key = CASE WHEN phone = %(p)s THEN finger_key END, phone = %(p)s, verified_at = now() WHERE token_hash = %(t)s",
+        {"p": phone, "t": bearer(request)})
+
+
+def _just_verified(c: db.Connection, request: Request) -> str:
+    """Changing how someone proves who they are needs a fresh proof."""
+    row = c.execute(
+        "SELECT i.phone FROM installs i JOIN people p USING (phone) WHERE token_hash = %s AND verified_at > now() - interval '10 minutes'",
+        (bearer(request),)).fetchone()
+    if not row:
+        raise HTTPException(403, {"reason": "verify_first"})
+    return row["phone"]
+
+
+# ---- For the app ----
+
+@router.get("/v1/people/{phone}", dependencies=FOR_APP)
+def exists(phone: Phone, request: Request, c: Conn):
+    """Asked before sign-up, so nobody scans an NID for a number that already has an account."""
+    limit(request, "people", most=30, seconds=600)
+    return {"exists": phone == ME or bool(c.execute("SELECT 1 FROM people WHERE phone = %s", (phone,)).fetchone())}
+
+
+@router.post("/v1/people", dependencies=FOR_APP, status_code=201)
+def sign_up(s: SignUp, request: Request, c: Conn):
+    """Also logs this phone in. It never replaces an existing account."""
+    limit(request, "sign_up", most=20, seconds=3600)
+    new = s.phone != ME and c.execute(  # ME is the shared demo account of debug builds
+        "INSERT INTO people (phone, name, nid_last4, pin_hash, face) VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+        (s.phone, s.name.strip(), s.nid_last4, _hash_pin(request, s.phone, s.pin), _seal(request, s.phone, s.face))).rowcount
+    if not new:
+        return _refuse("exists", 409)
+    _log_in(c, request, s.phone)
+    return _profile(c, request, s.phone)
+
+
+@router.post("/v1/challenge", dependencies=FOR_APP)
+def challenge(request: Request, c: Conn):
+    text = secrets.token_urlsafe(32)
+    c.execute("UPDATE installs SET challenge = %s, challenge_at = now() WHERE token_hash = %s", (text, bearer(request)))
+    return {"challenge": text}
+
+
+@router.post("/v1/verify", dependencies=FOR_APP)
+def verify(proof: Proof, request: Request, c: Conn):
+    """Logs in, unlocks or approves a payment. The answer never says how close a face was, so it can't be used to search for a match."""
+    limit(request, "verify", most=30)
+    rules = RULES["identity"]
+    person = c.execute("SELECT *, greatest(0, extract(epoch FROM pin_locked_until - now()))::float8 AS wait FROM people WHERE phone = %s FOR UPDATE", (proof.phone,)).fetchone()
+    if not person:
+        return _refuse("no_account", 404)
+
+    if proof.method == "pin":
+        if person["wait"]:
+            return _refuse("locked", minutes=int(person["wait"] // 60) + 1)
+        if not _same_pin(request, person, proof):
+            left = rules["pin_tries"] - person["pin_fails"] - 1
+            if left <= 0:
+                c.execute("UPDATE people SET pin_fails = 0, pin_locked_until = now() + make_interval(mins => %s) WHERE phone = %s", (rules["pin_lock_minutes"], proof.phone))
+                return _refuse("locked", minutes=rules["pin_lock_minutes"])
+            c.execute("UPDATE people SET pin_fails = pin_fails + 1 WHERE phone = %s", (proof.phone,))
+            return _refuse("wrong", left=left)
+    elif proof.method == "face":
+        if person["face"] is None or person["face_fails"] >= rules["face_tries"]:
+            return _refuse("face_off")
+        if not _same_face(request, person, proof):
+            c.execute("UPDATE people SET face_fails = face_fails + 1 WHERE phone = %s", (proof.phone,))
+            return _refuse("wrong")
+    else:
+        code = _take_challenge(request, c)
+        mine = c.execute("SELECT finger_key FROM installs WHERE token_hash = %s AND phone = %s", (bearer(request), proof.phone)).fetchone()
+        if not mine or not mine["finger_key"]:
+            return _refuse("fingerprint_off")
+        if not _signed(code, mine["finger_key"], proof.signature):
+            return _refuse("wrong")
+
+    # Too many wrong faces turn face login off until the owner proves themselves another way.
+    c.execute("UPDATE people SET face_fails = 0, pin_fails = CASE WHEN %s THEN pin_fails ELSE 0 END WHERE phone = %s", (proof.method == "face", proof.phone))
+    _log_in(c, request, proof.phone)
+    return _profile(c, request, proof.phone)
+
+
+@router.put("/v1/me/fingerprint", dependencies=FOR_APP)
+def add_fingerprint(k: FingerKey, request: Request, c: Conn):
+    phone = _just_verified(c, request)
+    if not _signed(_take_challenge(request, c), k.public_key, k.signature):
+        return _refuse("wrong")
+    c.execute("UPDATE installs SET finger_key = %s WHERE token_hash = %s", (k.public_key, bearer(request)))
+    return _profile(c, request, phone)
+
+
+@router.delete("/v1/me/fingerprint", dependencies=FOR_APP)
+def remove_fingerprint(request: Request, c: Conn):
+    c.execute("UPDATE installs SET finger_key = NULL WHERE token_hash = %s", (bearer(request),))
+    return {"ok": True}
+
+
+@router.put("/v1/me/face", dependencies=FOR_APP)
+def change_face(n: NewFace, request: Request, c: Conn):
+    phone = _just_verified(c, request)
+    c.execute("UPDATE people SET face = %s, face_fails = 0 WHERE phone = %s", (_seal(request, phone, n.face), phone))
+    return _profile(c, request, phone)
+
+
+@router.delete("/v1/me/face", dependencies=FOR_APP)
+def remove_face(request: Request, c: Conn):
+    phone = _just_verified(c, request)
+    c.execute("UPDATE people SET face = NULL WHERE phone = %s", (phone,))
+    return _profile(c, request, phone)
+
+
+@router.put("/v1/me/pin", dependencies=FOR_APP)
+def change_pin(n: ChangePin, request: Request, c: Conn):
+    phone = _just_verified(c, request)
+    c.execute("UPDATE people SET pin_hash = %s, pin_fails = 0, pin_locked_until = NULL WHERE phone = %s", (_hash_pin(request, phone, n.pin), phone))
+    return _profile(c, request, phone)
+
+
+def _delete(c: db.Connection, phone: str) -> bool:
+    c.execute("UPDATE installs SET phone = NULL, finger_key = NULL, verified_at = NULL WHERE phone = %s", (phone,))
+    return bool(c.execute("DELETE FROM people WHERE phone = %s", (phone,)).rowcount)
+
+
+@router.delete("/v1/me", dependencies=FOR_APP)
+def delete_me(request: Request, c: Conn):
+    """Removes the account, face, PIN and fingerprint keys. Fraud records about the number stay, or scammers could wipe theirs."""
+    return {"deleted": _delete(c, _just_verified(c, request))}
+
+
+# ---- For the team ----
+
+@router.delete("/admin/people/{phone}", dependencies=FOR_ADMIN)
+def reset(phone: Phone, c: Conn):
+    """For someone who has lost every way in. They can then sign up again."""
+    return {"deleted": _delete(c, phone)}

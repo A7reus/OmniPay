@@ -54,8 +54,16 @@ CREATE TABLE IF NOT EXISTS installs (  -- each copy of the app gets its own toke
   token_hash TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   ai_day DATE, ai_calls INT NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS people (  -- OmniPay accounts. How each column is protected: people.py
+  phone TEXT PRIMARY KEY, name TEXT NOT NULL, nid_last4 TEXT NOT NULL, pin_hash BYTEA NOT NULL, face BYTEA,
+  pin_fails INT NOT NULL DEFAULT 0, pin_locked_until TIMESTAMPTZ, face_fails INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE installs  -- the account this phone is logged in to, and its fingerprint key
+  ADD COLUMN IF NOT EXISTS phone TEXT, ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS finger_key TEXT,
+  ADD COLUMN IF NOT EXISTS challenge TEXT, ADD COLUMN IF NOT EXISTS challenge_at TIMESTAMPTZ;
 """
-TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs")
+TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people")
 
 
 def open_pool(url: str) -> ConnectionPool:

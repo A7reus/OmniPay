@@ -11,13 +11,15 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as OmniPayApp
-        app.biometricHelper.attach(this)
+        app.fingerprint.attach(this)
         setContent { OmniPayRoot(app.container) }
     }
 
     override fun onStart() {
         super.onStart()
-        (application as OmniPayApp).wakeServer()
+        val app = application as OmniPayApp
+        app.wakeServer()
+        if (app.container.ui.locked.value) app.container.ui.tryFace.value = true
     }
 
     override fun onStop() {

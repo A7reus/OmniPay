@@ -63,6 +63,11 @@ object BanglaFormat {
         return toBangla("$day ${BN_MONTHS[month.toInt() - 1]}, $part $time")
     }
 
+    /** "৫ মার্চ ১৯৯৮" or "5 March 1998". */
+    fun date(day: java.time.LocalDate, lang: Lang): String =
+        if (lang == Lang.BN) toBangla("${day.dayOfMonth} ${BN_MONTHS[day.monthValue - 1]} ${day.year}")
+        else "${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} ${day.year}"
+
     /** Adds the Bangla object suffix: রহিমকে, but ০১৭…-কে. */
     fun ke(name: String): String = toBangla(name).let { if (it.lastOrNull() in '\u0981'..'\u09DF') "${it}কে" else "$it-কে" }
 

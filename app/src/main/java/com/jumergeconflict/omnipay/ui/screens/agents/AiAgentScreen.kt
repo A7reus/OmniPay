@@ -109,8 +109,8 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
             text = {
                 Text(
                     tr(
-                        "${agent.label} আপনার ব্যালান্স আর লেনদেন দেখতে পারবে, কিন্তু নিজে থেকে টাকা পাঠাতে পারবে না। এরপর ফিঙ্গারপ্রিন্ট বা ফেস ভেরিফাই করতে হবে।",
-                        "${agent.label} will be able to see your balance and transactions, but can't send money by itself. You'll verify with your fingerprint or face next.",
+                        "${agent.label} আপনার ব্যালান্স আর লেনদেন দেখতে পারবে, কিন্তু নিজে থেকে টাকা পাঠাতে পারবে না। এরপর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করতে হবে।",
+                        "${agent.label} will be able to see your balance and transactions, but can't send money by itself. You'll verify that it's you next.",
                     ),
                 )
             },

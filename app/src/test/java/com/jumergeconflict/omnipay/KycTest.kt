@@ -1,7 +1,7 @@
 package com.jumergeconflict.omnipay
 
-import com.jumergeconflict.omnipay.kyc.FaceCheck
-import com.jumergeconflict.omnipay.kyc.FaceCheck.Verdict
+import com.jumergeconflict.omnipay.kyc.LiveFace
+import com.jumergeconflict.omnipay.kyc.LiveFace.Step
 import com.jumergeconflict.omnipay.kyc.FaceGuide
 import com.jumergeconflict.omnipay.kyc.FaceHint
 import com.jumergeconflict.omnipay.kyc.FaceReading
@@ -132,46 +132,47 @@ class FaceGuideTest {
     }
 }
 
-class FaceCheckTest {
+class LiveFaceTest {
     private val me = floatArrayOf(1f, 0f)
-    private val stranger = floatArrayOf(0.5f, 0.866f) // similarity 0.5, under the limit
     private fun face(yaw: Float = 0f, eyes: Float = 1f, id: Int = 1) = listOf(FaceReading(id, 0.5f, 0.5f, 0.5f, yaw, 0f, eyes, eyes))
 
-    @Test fun `the owner gets in after a blink`() {
-        val c = FaceCheck(me)
+    @Test fun `a blink shows that someone is there`() {
+        val c = LiveFace()
         repeat(5) { c.onFrame(face(), me) }
-        assertEquals("a photo stops here", Verdict.NEEDS_MOVEMENT, c.onFrame(face(), me))
-        assertEquals(Verdict.NEEDS_MOVEMENT, c.onFrame(face(eyes = 0.1f), me))
-        assertEquals(Verdict.MATCH, c.onFrame(face(), me))
+        assertEquals("a photo stops here", Step.NEEDS_MOVEMENT, c.onFrame(face(), me))
+        assertEquals(Step.NEEDS_MOVEMENT, c.onFrame(face(eyes = 0.1f), me))
+        assertEquals(Step.READY, c.onFrame(face(), me))
     }
 
     @Test fun `one flickering eye in a still photo isn't a blink`() {
-        val c = FaceCheck(me)
+        val c = LiveFace()
         listOf(0.06f, 0.82f, 0.6f, 0.87f, 0.02f, 0.83f, 0.13f, 0.9f).forEach { right ->
-            assertFalse(c.onFrame(listOf(FaceReading(1, 0.5f, 0.5f, 0.5f, 1f, 0f, 0.03f, right)), me) == Verdict.MATCH)
+            assertFalse(c.onFrame(listOf(FaceReading(1, 0.5f, 0.5f, 0.5f, 1f, 0f, 0.03f, right)), me) == Step.READY)
         }
     }
 
     @Test fun `a turn of the head works for people who can't blink`() {
-        val c = FaceCheck(me)
-        repeat(3) { c.onFrame(face(eyes = 0f), me) }
-        assertEquals(Verdict.MATCH, c.onFrame(face(yaw = 20f, eyes = 0f), null))
+        val c = LiveFace()
+        repeat(5) { c.onFrame(face(eyes = 0f), me) }
+        assertEquals(Step.READY, c.onFrame(face(yaw = 20f, eyes = 0f), null))
     }
 
-    @Test fun `a stranger is refused however much they move`() {
-        val c = FaceCheck(me)
-        c.onFrame(face(yaw = -20f), null); c.onFrame(face(eyes = 0f), stranger)
-        assertEquals(Verdict.STRANGER, (1..12).map { c.onFrame(face(yaw = 10f), stranger) }.last())
+    @Test fun `dark or blurred first frames are forgotten`() {
+        val c = LiveFace()
+        repeat(6) { c.onFrame(face(), floatArrayOf(0f, 1f)) }
+        repeat(8) { c.onFrame(face(), me) }
+        assertEquals(8, c.frames.count { it.contentEquals(me) })
     }
 
-    @Test fun `movement by one person doesn't count for another`() {
-        val c = FaceCheck(me)
-        c.onFrame(face(id = 2), stranger); c.onFrame(face(id = 2, yaw = 30f), null)
-        repeat(5) { assertFalse(c.onFrame(face(id = 1), me) == Verdict.MATCH) }
+    @Test fun `movement and looks of one person don't count for another`() {
+        val c = LiveFace()
+        c.onFrame(face(id = 2), me); c.onFrame(face(id = 2, yaw = 30f), null)
+        repeat(6) { assertFalse(c.onFrame(face(id = 1), me) == Step.READY) }
+        assertEquals(6, c.frames.size)
     }
 
-    @Test fun `two people at once is never a match`() {
-        val c = FaceCheck(me)
-        repeat(20) { assertEquals(Verdict.LOOKING, c.onFrame(face() + face(id = 2), null)) }
+    @Test fun `two people at once are never ready`() {
+        val c = LiveFace()
+        repeat(20) { assertEquals(Step.LOOKING, c.onFrame(face() + face(id = 2), null)) }
     }
 }

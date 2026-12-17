@@ -11,10 +11,16 @@ import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.data.Txn
-import com.jumergeconflict.omnipay.security.BiometricStatus
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
+import com.jumergeconflict.omnipay.security.FingerprintSensor
 import com.jumergeconflict.omnipay.security.FraudShield
+import com.jumergeconflict.omnipay.security.Identity
+import com.jumergeconflict.omnipay.security.Profile
+import com.jumergeconflict.omnipay.security.Proof
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.security.Signed
+import com.jumergeconflict.omnipay.security.Verdict
 import com.jumergeconflict.omnipay.security.ReportResult
 import com.jumergeconflict.omnipay.security.Risk
 import com.jumergeconflict.omnipay.util.Lang
@@ -33,7 +39,55 @@ class FakeBiometrics(var result: BiometricResult = BiometricResult.Success) : Bi
     var calls = 0
     var onAuthenticate: () -> Unit = {}
     override suspend fun authenticate(title: String, subtitle: String): BiometricResult { calls++; onAuthenticate(); return result }
-    override fun status() = BiometricStatus(true, true, true)
+}
+
+/** One account per number, with the server's rules that matter to the app. */
+class FakeIdentity : Identity {
+    class Person(val name: String, val nid: String, var pin: String, var face: FloatArray?, var finger: String? = null)
+    val people = mutableMapOf<String, Person>()
+    var online = true
+    var asked = mutableListOf<String>()
+    private var here: Person? = null
+
+    private fun profile(p: Person) = Verdict.Ok(Profile(p.name, p.nid, p.face != null, p.finger != null))
+    private fun change(block: (Person) -> Unit): Verdict { val p = here; return if (!online) Verdict.Unreachable else if (p == null) Verdict.TooLate else { block(p); profile(p) } }
+
+    override suspend fun exists(phone: String) = if (online) phone in people else null
+    override suspend fun signUp(phone: String, name: String, nidLast4: String, pin: String, face: FloatArray): Verdict {
+        if (!online) return Verdict.Unreachable
+        if (phone in people) return Verdict.Exists
+        return profile(Person(name, nidLast4, pin, face).also { people[phone] = it; here = it })
+    }
+    override suspend fun verify(phone: String, proof: Proof): Verdict {
+        asked += proof::class.simpleName!!
+        if (!online) return Verdict.Unreachable
+        val p = people[phone] ?: return Verdict.NoAccount
+        val saved = p.face
+        val ok = when (proof) {
+            is Proof.Pin -> proof.pin == p.pin
+            is Proof.Face -> if (saved == null) return Verdict.Off else proof.frames.count { com.jumergeconflict.omnipay.kyc.FaceMath.similarity(it, saved) > 0.6f } >= 3
+            is Proof.Fingerprint -> if (p.finger == null) return Verdict.Off else proof.signature == "signed challenge"
+        }
+        if (!ok) return Verdict.Wrong(if (proof is Proof.Pin) 4 else null)
+        here = p
+        return profile(p)
+    }
+    override suspend fun challenge() = "challenge".takeIf { online }
+    override suspend fun addFingerprint(publicKey: String, signature: String) = change { it.finger = publicKey }
+    override suspend fun removeFingerprint() = online.also { here?.finger = null }
+    override suspend fun saveFace(face: FloatArray) = change { it.face = face }
+    override suspend fun removeFace() = change { it.face = null }
+    override suspend fun changePin(pin: String) = change { it.pin = pin }
+    override suspend fun deleteAccount() = online.also { people.values.remove(here) }
+}
+
+class FakeSensor(var state: SensorState = SensorState.NONE, var result: Signed? = null) : FingerprintSensor {
+    var prompts = 0
+    private var key = false
+    override fun state() = state
+    override suspend fun newKey() = "key".also { key = true }
+    override fun hasKey() = key
+    override suspend fun sign(text: String, title: String, subtitle: String, cancel: String): Signed { prompts++; return result ?: Signed.Ok("signed $text") }
 }
 
 class FakeSpeechInput : SpeechInput {
@@ -87,17 +141,22 @@ fun testStore() = PreferenceDataStoreFactory.create { File.createTempFile("setti
 
 fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, testStore(), FakeSealer)
 
-fun testContainer(bio: FakeBiometrics = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off): AppContainer {
+/** [bio] null uses the real verify screen. */
+fun testContainer(
+    bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FraudShield.Off,
+    identity: Identity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(),
+): AppContainer {
     val context = ApplicationProvider.getApplicationContext<Context>()
     return AppContainer(
         db = Room.inMemoryDatabaseBuilder(context, OmniPayDb::class.java).allowMainThreadQueries().build(),
         store = testStore(),
-        realBiometrics = bio,
+        identity = identity,
+        fingerprint = sensor,
         speechInput = lazy { FakeSpeechInput() },
         speechOutput = lazy { speech },
         llm = llm,
         shield = { _, _ -> shield },
-        sealer = FakeSealer,
+        testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     )
 }

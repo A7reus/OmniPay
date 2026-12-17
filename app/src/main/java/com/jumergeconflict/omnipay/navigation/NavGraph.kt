@@ -114,7 +114,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }
             composable(Screen.NOTIFICATIONS.key) { NotificationsScreen(c, back) }
             composable(Screen.SUPPORT.key) { SupportScreen(c, back) }
-            composable(Screen.FACE_SETUP.key) { FaceStep(c, null, back) { face -> c.scope.launch { c.faces.save(face) }; back() } }
+            composable(Screen.FACE_SETUP.key) { FaceStep(c, null, back) { face -> c.scope.launch { c.saveFace(face) }; back() } }
             composable(Screen.CREDIT.key) { ComingSoonScreen(c, Screen.CREDIT, null) }
             listOf(Screen.ACCOUNT_HEALTH, Screen.IMPORT_CREDIT, Screen.BILL_PAYMENT).forEach { s ->
                 composable(s.key) { ComingSoonScreen(c, s, back) }

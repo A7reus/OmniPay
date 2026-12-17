@@ -105,7 +105,7 @@ fun NidStep(c: AppContainer, vm: AuthViewModel) {
 
     CameraStep(
         c, AuthStep.NID.title(lang), AuthStep.NID, { vm.back(c.session.current.registered) }, hint,
-        why = tr("NID কার্ড পড়তে ক্যামেরার পারমিশন লাগবে। কোনো ছবি সেভ করা হয় না।", "Reading your NID card needs the camera. No picture is saved."),
+        why = tr("NID কার্ড পড়তে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন। কোনো ছবি সেভ করা হয় না।", "Reading your NID card needs the camera. Choose “While using the app”. No picture is saved."),
         actions = {
             SecondaryButton(tr("স্ক্যান না করে লিখব বা বলব", "Type or say it instead"), vm::typeNid)
             if (BuildConfig.DEBUG) SecondaryButton("DEBUG: pick a picture", { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
@@ -128,17 +128,20 @@ fun FaceStep(c: AppContainer, step: AuthStep?, onBack: () -> Unit, onDone: (Floa
     var hint by remember { mutableStateOf(FaceHint.NO_FACE) }
     var progress by remember { mutableFloatStateOf(0f) }
     var asking by remember { mutableStateOf(false) }
+    var dark by remember { mutableStateOf(false) }
+    LightTheFace(dark)
     LaunchedEffect(progress) { if (progress > 0f) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     LaunchedEffect(hint) { if (hint == FaceHint.DONE) { delay(600); guide.owner?.let(onDone) } }
 
     CameraStep(
         c, AuthStep.FACE.title(lang), step, onBack, hint.text(lang),
-        why = tr("মুখ দেখতে ক্যামেরার পারমিশন লাগবে। কোনো ছবি সেভ করা হয় না।", "Seeing your face needs the camera. No picture is saved."),
+        why = tr("মুখ দেখতে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন, তাহলে পরে অ্যাপ খুললেই আপনাকে চিনবে। কোনো ছবি সেভ করা হয় না।", "Seeing your face needs the camera. Choose “While using the app”, so you are recognised whenever you open it. No picture is saved."),
         actions = {
             if (asking) SecondaryButton(tr("এটা পারছি না, অন্য কিছু দিন", "I can't do this one, give me another"), { guide.swap(); guide.asking?.let { hint = FaceHint.of(it) } })
         },
     ) { onUnavailable ->
         CameraPreview(front = true, onUnavailable = onUnavailable) { frame ->
+            if (frame.brightness < 60) dark = true
             reader.read(frame).addOnSuccessListener { s ->
                 hint = guide.onFrame(s.faces, s.description)
                 progress = guide.progress

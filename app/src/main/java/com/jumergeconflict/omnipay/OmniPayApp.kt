@@ -17,6 +17,7 @@ import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
@@ -24,14 +25,19 @@ import com.jumergeconflict.omnipay.data.seed.SeedData
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
-import com.jumergeconflict.omnipay.security.BiometricHelper
+import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.security.DraftManager
-import com.jumergeconflict.omnipay.security.FaceVault
+import com.jumergeconflict.omnipay.security.FingerprintSensor
 import com.jumergeconflict.omnipay.security.FraudShield
+import com.jumergeconflict.omnipay.security.Identity
+import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 import com.jumergeconflict.omnipay.security.KeystoreSealer
-import com.jumergeconflict.omnipay.security.Sealer
+import com.jumergeconflict.omnipay.security.ServerIdentity
 import com.jumergeconflict.omnipay.security.SwitchableBiometrics
+import com.jumergeconflict.omnipay.security.Verdict
+import com.jumergeconflict.omnipay.security.Verifier
 import com.jumergeconflict.omnipay.security.VigilClient
+import com.jumergeconflict.omnipay.security.error
 import com.jumergeconflict.omnipay.voice.AndroidSpeechInput
 import com.jumergeconflict.omnipay.voice.AndroidSpeechOutput
 import com.jumergeconflict.omnipay.voice.SpeechInput
@@ -44,7 +50,7 @@ import kotlinx.coroutines.launch
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
 
 class OmniPayApp : Application() {
-    val biometricHelper by lazy { BiometricHelper(this) }
+    val fingerprint by lazy { KeystoreFingerprint(this) }
 
     private val backend by lazy { Backend(BuildConfig.BACKEND_URL, settingsStore, KeystoreSealer) }
 
@@ -52,7 +58,8 @@ class OmniPayApp : Application() {
         AppContainer(
             db = Room.databaseBuilder(this, OmniPayDb::class.java, "omnipay.db").build(),
             store = settingsStore,
-            realBiometrics = biometricHelper,
+            identity = ServerIdentity(backend),
+            fingerprint = fingerprint,
             speechInput = lazy { AndroidSpeechInput(this) },
             speechOutput = lazy { AndroidSpeechOutput(this) },
             llm = GeminiClient(backend),
@@ -76,18 +83,18 @@ class OmniPayApp : Application() {
 class AppContainer(
     val db: OmniPayDb,
     store: DataStore<Preferences>,
-    realBiometrics: BiometricAuthenticator,
+    val identity: Identity,
+    val fingerprint: FingerprintSensor,
     speechInput: Lazy<SpeechInput>,
     speechOutput: Lazy<SpeechOutput>,
     llm: LlmClient,
     shield: (myPhone: suspend () -> String, scope: CoroutineScope) -> FraudShield = { _, _ -> FraudShield.Off },
-    sealer: Sealer = KeystoreSealer,
+    testBiometrics: BiometricAuthenticator? = null,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     clock: () -> Long = System::currentTimeMillis,
 ) {
     val settings = SettingsRepo(store, scope)
     val session = SessionRepo(store, scope)
-    val faces = FaceVault(store, sealer)
     val account = AccountRepo(db, clock)
     val contacts = ContactRepo(db)
     val txns = TxnRepo(db)
@@ -99,17 +106,46 @@ class AppContainer(
     val ui = UiController()
     val pending = PendingActions()
 
-    val biometrics: BiometricAuthenticator =
-        SwitchableBiometrics(realBiometrics) { BuildConfig.DEBUG && settings.current.fakeBiometrics }
+    val verifier = Verifier()
+    /** Debug builds can pretend, for the demo account, which the server doesn't know. */
+    val pretending get() = BuildConfig.DEBUG && settings.current.fakeBiometrics
+    val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val shield: FraudShield = shield({ account.get().phone }, scope)
     val drafts = DraftManager(account, biometrics, this.shield, clock)
     val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, this.shield)
     val orchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
-    /** The owner has proved who they are on the lock screen. */
+    /** The owner has proved who they are. */
     fun welcomeBack() {
+        ui.tryFace.value = true // for payments from here on
         ui.locked.value = false
         say(settings.current.language.pick("OmniPay-তে স্বাগতম। মাইক চেপে বলুন, কী করতে চান।", "Welcome to OmniPay. Tap the mic and tell me what you need."))
+    }
+
+    suspend fun changePin(pin: String) {
+        val lang = settings.current.language
+        say(identity.changePin(pin).error()?.text(lang) ?: lang.pick("PIN বদলে গেছে।", "Your PIN has been changed."))
+    }
+
+    /** Asks the owner to prove who they are first. */
+    suspend fun deleteAccount() {
+        val lang = settings.current.language
+        if (biometrics.authenticate(lang.pick("অ্যাকাউন্ট মুছুন", "Delete your account"), "") != BiometricResult.Success) return
+        if (!identity.deleteAccount()) return say(checkNotNull(Verdict.Unreachable.error()).text(lang))
+        ui.tryFace.value = false
+        session.save(Session())
+        ui.lock()
+        account.resetDemo(keepOwner = false)
+        orchestrator.reset()
+        say(lang.pick("আপনার অ্যাকাউন্ট মুছে দিয়েছি।", "Your account has been deleted."))
+    }
+
+    /** Replaces the face on the server. Needs a verification just before. */
+    suspend fun saveFace(face: FloatArray) {
+        val error = identity.saveFace(face).error()
+        if (error == null) session.save(session.current.copy(face = true))
+        val lang = settings.current.language
+        say(error?.text(lang) ?: lang.pick("হয়েছে। এখন থেকে মুখ দেখেই আপনাকে চিনব।", "Done. I'll recognise your face from now on."))
     }
 
     /** Speaks in the user's chosen speech rate. */

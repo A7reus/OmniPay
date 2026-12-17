@@ -1,28 +1,37 @@
 package com.jumergeconflict.omnipay
 
 import android.app.Application
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.jumergeconflict.omnipay.data.repo.AppSettings
 import com.jumergeconflict.omnipay.data.repo.Session
-import com.jumergeconflict.omnipay.kyc.FaceMath
 import com.jumergeconflict.omnipay.kyc.NidCard
 import com.jumergeconflict.omnipay.navigation.OmniPayRoot
-import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.security.Errors
+import com.jumergeconflict.omnipay.security.Profile
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.security.Signed
+import com.jumergeconflict.omnipay.ui.screens.auth.AuthField
 import com.jumergeconflict.omnipay.ui.screens.auth.AuthStep
 import com.jumergeconflict.omnipay.ui.screens.auth.AuthViewModel
+import com.jumergeconflict.omnipay.ui.components.DateField
+import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.voice.SpeechState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -40,21 +49,23 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 
-private val FACE = FloatArray(192) { if (it == 0) 1f else 0f }
+internal val FACE = FloatArray(192) { if (it == 0) 1f else 0f }
+internal const val PIN = "73914"
 private val CARD = NidCard("Demo Rahman", "1234567890", LocalDate.of(1998, 3, 5))
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class AuthViewModelTest {
-    private val bio = FakeBiometrics()
+    private val server = FakeIdentity()
+    private val sensor = FakeSensor()
     private val speech = FakeSpeechOutput()
     private lateinit var c: AppContainer
     private lateinit var vm: AuthViewModel
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        c = testContainer(bio, speech = speech)
+        c = testContainer(null, identity = server, sensor = sensor, speech = speech)
         vm = AuthViewModel(c) { LocalDate.of(2026, 12, 17) }
         vm.begin(false)
     }
@@ -71,7 +82,7 @@ class AuthViewModelTest {
         vm.onSpoken("শূন্য এক সাত এক এক এক এক এক এক এক এক")
         assertEquals("01711111111", vm.state.value.phone)
         assertTrue("০১৭১১১১১১১১" in vm.state.value.heard)
-        vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.NID, step)
+        vm.onSpoken("হ্যাঁ"); until { step == AuthStep.NID }
         vm.typeNid()
         vm.onSpoken("ডেমো রহমান")
         vm.onSpoken("১২৩৪৫৬৭৮৯০")
@@ -80,74 +91,99 @@ class AuthViewModelTest {
         vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.FACE, step)
         vm.onSpoken("হ্যাঁ"); assertEquals("only the face scan moves on", AuthStep.FACE, step)
         vm.onFaceDone(FACE)
-        assertTrue(c.ui.locked.value)
-        vm.onSpoken("হ্যাঁ")
+        assertEquals(AuthStep.PIN, step)
+        vm.onSpoken("৭ ৩ ৯ ১ ৪"); vm.listen()
+        assertEquals("a PIN is never taken from speech", "", vm.state.value.pin); assertEquals(SpeechState.Idle, c.speechInput.state.value)
+        vm.onPinFull(PIN); vm.onPinFull(PIN)
         until { !c.ui.locked.value && c.session.current.loggedIn }
         assertEquals("ডেমো রহমান", account().nameBn); assertEquals("01711111111", account().phone)
-        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "7890", nidScanned = false), c.session.current)
-        assertEquals(1f, FaceMath.similarity(FACE, runBlocking { c.faces.load()!! }), 1e-5f)
-        assertEquals(1, bio.calls)
-        assertEquals("the NID number is forgotten", "", vm.state.value.nid)
+        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "7890", nidScanned = false, face = true), c.session.current)
+        assertEquals(PIN, server.people["01711111111"]!!.pin)
+        assertEquals("the NID number is forgotten", "", vm.state.value.nid); assertEquals(null, vm.state.value.chosenPin)
     }
 
-    @Test fun `nothing changes when the fingerprint is cancelled`() {
-        bio.result = BiometricResult.Cancelled
-        scanTo(AuthStep.ACTIVATE); vm.next()
-        until { !vm.state.value.busy }
-        assertTrue(c.ui.locked.value); assertFalse(c.session.current.registered)
-        assertEquals("no face is kept", null, runBlocking { c.faces.load() })
-        assertEquals("01710000000", account().phone)
-        assertEquals(AuthStep.ACTIVATE, step)
+    @Test fun `sign up adds the fingerprint`() {
+        sensor.state = SensorState.READY
+        signUp()
+        until { step == AuthStep.FINGERPRINT && !vm.state.value.busy }
+        assertTrue("still signing up", c.ui.locked.value); assertTrue(c.session.current.registered); assertFalse(c.session.current.loggedIn)
+        assertTrue("nothing to go back to", vm.back(true)); assertEquals(AuthStep.FINGERPRINT, step)
+        sensor.result = Signed.Cancelled; vm.next(); until { vm.state.value.error != null }
+        assertEquals("FINGERPRINT_CANCELLED", vm.state.value.error!!.code); assertTrue(c.ui.locked.value)
+        sensor.result = null; vm.onSpoken("হ্যাঁ"); until { c.session.current.loggedIn }
+        assertTrue(c.session.current.fingerprint); assertEquals("key", server.people["01711111111"]!!.finger)
     }
 
-    @Test fun `a phone without a screen lock can't activate`() {
-        bio.result = BiometricResult.Failed(Errors.BIOMETRIC_NOT_SET)
-        scanTo(AuthStep.ACTIVATE); vm.next()
-        until { vm.state.value.error != null }
-        assertEquals(Errors.BIOMETRIC_NOT_SET, vm.state.value.error)
-        assertFalse(c.session.current.registered)
+    @Test fun `the fingerprint can wait`() {
+        sensor.state = SensorState.NOT_SET
+        signUp(); until { step == AuthStep.FINGERPRINT && !vm.state.value.busy }
+        vm.next(); assertEquals("ADD_A_FINGER", vm.state.value.error!!.code); assertEquals(0, sensor.prompts)
+        vm.onSpoken("পরে করব"); until { c.session.current.loggedIn }
+        assertFalse(c.session.current.fingerprint)
     }
 
-    @Test fun `log out, then log in needs the right number and the fingerprint`() {
-        scanTo(AuthStep.ACTIVATE); vm.next(); until { c.session.current.loggedIn }
-        runBlocking { c.session.logOut() }; c.ui.locked.value = true
-        vm.begin(true); assertEquals(AuthStep.LOGIN, step)
-        vm.onSpoken("01722222222"); vm.next(); until { vm.state.value.error != null }
-        assertEquals("NO_ACCOUNT", vm.state.value.error!!.code); assertEquals(1, bio.calls); assertTrue(c.ui.locked.value)
-        vm.onSpoken("01711111111"); vm.onSpoken("হ্যাঁ"); until { !c.ui.locked.value }
-        assertEquals(2, bio.calls); assertTrue(c.session.current.loggedIn)
+    @Test fun `the PIN must be entered twice and not be easy`() {
+        scanTo(AuthStep.PIN)
+        vm.onPinFull("12345"); assertEquals("PIN_TOO_EASY", vm.state.value.error!!.code); assertEquals(null, vm.state.value.chosenPin)
+        vm.onPinFull(PIN); assertEquals(PIN, vm.state.value.chosenPin)
+        vm.onPinFull("73915"); assertEquals("PIN_DIFFERENT", vm.state.value.error!!.code); assertEquals(null, vm.state.value.chosenPin)
+        assertTrue(server.people.isEmpty())
     }
 
-    @Test fun `log in by face, without a number or the fingerprint`() {
-        vm.faceLogin(true); vm.onRecognised()
-        assertTrue("nobody is registered yet", c.ui.locked.value)
-        vm.faceLogin(false)
-        scanTo(AuthStep.ACTIVATE); vm.next(); until { c.session.current.loggedIn }
-        runBlocking { c.session.logOut() }; c.ui.locked.value = true
-        vm.begin(true); vm.onRecognised()
-        assertTrue("only counts while the face is being checked", c.ui.locked.value)
-        vm.onSpoken("মুখ দেখিয়ে"); until { vm.state.value.faceLogin }
-        vm.onRecognised(); until { !c.ui.locked.value }
-        assertEquals(1, bio.calls)
+    @Test fun `nothing changes on the phone when the server can't be reached`() {
+        scanTo(AuthStep.PIN); server.online = false
+        vm.onPinFull(PIN); vm.onPinFull(PIN); until { vm.state.value.error != null && !vm.state.value.busy }
+        assertEquals("NO_SERVER", vm.state.value.error!!.code); assertEquals(AuthStep.PIN, step)
+        assertFalse(c.session.current.registered); assertEquals("01710000000", account().phone)
+        server.online = true; vm.onPinFull(PIN); until { c.session.current.loggedIn }
     }
 
-    @Test fun `face login stops after five refusals until the owner uses the phone's lock`() = runBlocking {
-        c.faces.save(FACE); assertTrue(c.faces.ready.first())
-        repeat(5) { c.faces.refused() }
-        assertFalse(c.faces.ready.first()); assertTrue(c.faces.enrolled.first())
-        c.faces.forgive(); assertTrue(c.faces.ready.first())
-        c.faces.clear(); assertFalse(c.faces.enrolled.first())
+    @Test fun `a number that has an account goes to login before any scanning`() {
+        server.people["01711111111"] = FakeIdentity.Person("Rahim", "1111", PIN, FACE)
+        vm.go(AuthStep.PHONE); vm.onSpoken("01711111111"); vm.next(); until { step == AuthStep.LOGIN }
+        assertEquals("ACCOUNT_EXISTS", vm.state.value.error!!.code); assertEquals("01711111111", vm.state.value.phone)
+    }
+
+    @Test fun `logging in works on a phone that has never seen the account`() {
+        server.people["01711111111"] = FakeIdentity.Person("Rahim", "1111", PIN, FACE)
+        vm.go(AuthStep.LOGIN)
+        vm.set(AuthField.PHONE, "01722222222"); vm.next(); until { vm.state.value.error != null }
+        assertEquals("NO_ACCOUNT", vm.state.value.error!!.code); assertFalse(vm.state.value.verifying)
+        vm.set(AuthField.PHONE, "01711111111"); vm.next(); until { vm.state.value.verifying }
+        vm.onVerified(Profile("Rahim", "1111", face = true, fingerprint = false)); until { !c.ui.locked.value }
+        assertEquals("Rahim", account().nameEn); assertEquals("01711111111", account().phone)
+        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "1111", face = true), c.session.current)
+    }
+
+    @Test fun `after logging out the face isn't looked for until the app is opened again`() {
+        signUp(); until { c.session.current.loggedIn }
+        c.ui.tryFace.value = false; runBlocking { c.session.logOut() }; c.ui.lock()
+        vm.begin(true); until { vm.state.value.phone.isNotEmpty() }
+        assertEquals(AuthStep.LOGIN, step); assertFalse(vm.state.value.verifying)
+        c.ui.tryFace.value = true
+        val reopened = AuthViewModel(c); reopened.begin(true); until { reopened.state.value.verifying }
+        assertEquals("01711111111", reopened.state.value.phone)
+        val txns = runBlocking { c.txns.all().size }
+        reopened.onVerified(Profile("Demo Rahman", "7890", face = true, fingerprint = false)); until { !c.ui.locked.value }
+        assertEquals("their transactions are still there", txns, runBlocking { c.txns.all().size })
+    }
+
+    @Test fun `nobody gets in without the server's answer`() {
+        signUp(); until { c.session.current.loggedIn }
+        c.ui.tryFace.value = false; runBlocking { c.session.logOut() }; c.ui.lock()
+        vm.begin(true); vm.onVerified(Profile("x", "0000", face = true, fingerprint = true))
+        assertTrue(c.ui.locked.value); assertFalse(c.session.current.loggedIn)
     }
 
     @Test fun `resetting the sample data keeps who registered`() {
-        scanTo(AuthStep.ACTIVATE); vm.next(); until { c.session.current.loggedIn }
+        signUp(); until { c.session.current.loggedIn }
         runBlocking { c.account.resetDemo(keepOwner = true) }
         assertEquals("Demo Rahman", account().nameEn); assertEquals("01711111111", account().phone)
     }
 
     @Test fun `bad details are explained and spoken`() {
         scanTo(AuthStep.DETAILS)
-        vm.set(com.jumergeconflict.omnipay.ui.screens.auth.AuthField.BIRTH, "18/12/2008"); vm.next()
+        vm.set(AuthField.BIRTH, "18/12/2008"); vm.next()
         assertEquals("TOO_YOUNG", vm.state.value.error!!.code); assertEquals(AuthStep.DETAILS, step)
         assertTrue(speech.spoken.last().contains("১৮"))
     }
@@ -165,11 +201,13 @@ class AuthViewModelTest {
     }
 
     private fun scanTo(to: AuthStep) {
-        vm.go(AuthStep.PHONE); vm.onSpoken("01711111111"); vm.next(); vm.onNid(CARD)
+        vm.go(AuthStep.PHONE); vm.onSpoken("01711111111"); vm.next(); until { step == AuthStep.NID }; vm.onNid(CARD)
         if (to == AuthStep.DETAILS) return
         vm.next(); vm.onFaceDone(FACE)
         assertEquals(to, step)
     }
+
+    private fun signUp() { scanTo(AuthStep.PIN); vm.onPinFull(PIN); vm.onPinFull(PIN) }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -187,5 +225,15 @@ class AuthScreenTest {
         rule.onNode(hasSetTextAction()).performTextInput("123")
         rule.onNodeWithText("লগ ইন করুন").performScrollTo().performClick()
         await(Errors.INVALID_NUMBER.bn)
+    }
+
+    @Test fun `the date of birth is chosen from a calendar`() {
+        var picked: LocalDate? = null
+        rule.setContent { OmniPayTheme(AppSettings()) { DateField("জন্মতারিখ", LocalDate.of(1998, 3, 5), LocalDate.of(2026, 12, 17), { picked = it }, {}) } }
+        rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        rule.onNodeWithContentDescription("জন্মতারিখ").assert(hasStateDescription("৫ মার্চ ১৯৯৮")).performClick()
+        rule.onNode(hasText("১৬", substring = true) and hasClickAction()).performClick()
+        rule.onNodeWithText("ঠিক আছে").performClick()
+        assertEquals(LocalDate.of(1998, 3, 16), picked)
     }
 }

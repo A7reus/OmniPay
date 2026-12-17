@@ -9,7 +9,7 @@ The fraud part is adapted from [Vigil](https://github.com/A7reus/Vigil), which w
 ## Run
 
 ```bash
-./make-env.sh                  # .env with a random admin key. Add your GEMINI_API_KEY
+./make-env.sh                  # .env with random keys. Add your GEMINI_API_KEY
 docker compose up -d --build   # API on localhost:8000, Postgres on localhost:5433
 curl localhost:8000/health     # interactive docs: http://localhost:8000/docs
 docker compose down -v         # stop and wipe the data; the demo accounts are reloaded next time
@@ -29,6 +29,7 @@ pytest                         # uses a separate vigil_test database
 | `DATABASE_URL` | Postgres. Tables are created on first start |
 | `GEMINI_API_KEY` | For the voice assistant, from [AI Studio](https://aistudio.google.com). Without it the app only knows simple commands |
 | `GEMINI_MODELS` | Optional. Models to try in order, separated by commas |
+| `IDENTITY_KEY` | Protects faces and PINs: 32 random bytes in base64. The server won't start without it. **If it is lost or changed, everyone must sign up again** |
 | `VIGIL_ADMIN_KEY` | For analysts. Never put it in the app |
 | `VIGIL_SEED_DEMO` | `1` loads fictional demo accounts into an empty database |
 
@@ -64,11 +65,19 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/transactions` | Record a finished payment. Safe to repeat |
 | `POST /v1/reports` | Report a number |
 | `GET /v1/accounts/{phone}` | What is known about a number |
+| `GET /v1/people/{phone}` | Whether the number has an account |
+| `POST /v1/people` | Sign up |
+| `POST /v1/verify` | Prove who you are by face, fingerprint or PIN. Also logs this phone in |
+| `POST /v1/challenge` | One-time text for the fingerprint key to sign |
+| `PUT`, `DELETE` `/v1/me/…` | Change or remove the face, fingerprint or PIN, or delete the account. Needs a proof from the last 10 minutes |
+
+Once a number has an account, only phones logged in to it can pay or report as that number. How identity works: [`docs/identity.md`](../docs/identity.md).
 
 | For analysts (`X-Admin-Key`) | |
 |---|---|
 | `GET /admin/accounts` | Reported and flagged accounts, most reported first |
 | `GET /admin/accounts/{phone}` | Reports, payments, checks and past decisions |
+| `DELETE /admin/people/{phone}` | Remove an account, for someone who has lost every way in |
 | `POST /admin/accounts/{phone}/status` | Set `flagged`, `frozen` or `normal` |
 
 ```bash

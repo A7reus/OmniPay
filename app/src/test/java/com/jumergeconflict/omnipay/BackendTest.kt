@@ -5,6 +5,10 @@ import com.jumergeconflict.omnipay.agent.GeminiClient
 import com.jumergeconflict.omnipay.agent.LlmException
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.net.HttpError
+import com.jumergeconflict.omnipay.security.Profile
+import com.jumergeconflict.omnipay.security.Proof
+import com.jumergeconflict.omnipay.security.ServerIdentity
+import com.jumergeconflict.omnipay.security.Verdict
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,12 +38,14 @@ class BackendTest {
     private var status = 200
     private var reply = "{}"
     private val requests = CopyOnWriteArrayList<String>()
+    private val methods = CopyOnWriteArrayList<String>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = Executors.newFixedThreadPool(4)
         createContext("/") { x ->
             val body = x.requestBody.readBytes().decodeToString()
             val token = x.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ")
             requests += "${x.requestURI.path} $token $body"
+            methods += x.requestMethod
             val (code, text) = when {
                 x.requestURI.path == "/health" -> 200 to "{}"
                 x.requestURI.path == "/v1/installs" -> { installs++; known = known + "token-$installs"; 201 to """{"token":"token-$installs"}""" }
@@ -93,6 +99,24 @@ class BackendTest {
         val said = Json.parseToJsonElement("""{"role":"user","parts":[{"text":"hello"}]}""").jsonObject
         assertEquals("hi", GeminiClient(backend).generate("sys", listOf(said), JsonArray(emptyList())).text)
         assertTrue(requests.last(), requests.last() == """/v1/assistant token-1 {"system":"sys","contents":[$said],"tools":[]}""")
+    }
+
+    @Test fun `the server's answers about who someone is`() = runBlocking {
+        val people = ServerIdentity(backend)
+        suspend fun pin() = people.verify("01711111111", Proof.Pin("73914"))
+        reply = """{"name":"Rahim","nid_last4":"7890","face":true,"fingerprint":false}"""
+        assertEquals(Verdict.Ok(Profile("Rahim", "7890", face = true, fingerprint = false)), pin())
+        assertEquals("""/v1/verify token-1 {"phone":"01711111111","method":"pin","pin":"73914"}""", requests.last())
+        people.changePin("73915"); assertEquals("PUT", methods.last())
+        people.removeFace(); assertEquals("DELETE", methods.last())
+        status = 403
+        for ((text, verdict) in listOf(
+            """{"reason":"wrong","left":2}""" to Verdict.Wrong(2), """{"reason":"wrong"}""" to Verdict.Wrong(), """{"reason":"locked","minutes":15}""" to Verdict.Locked(15),
+            """{"reason":"face_off"}""" to Verdict.Off, """{"reason":"no_account"}""" to Verdict.NoAccount, """{"detail":{"reason":"verify_first"}}""" to Verdict.TooLate, "<html>" to Verdict.Unreachable,
+        )) { reply = text; assertEquals(verdict, pin()) }
+        status = 200; assertEquals("nonsense is never a yes", Verdict.Unreachable, pin())
+        assertEquals(Verdict.Unreachable, ServerIdentity(testBackend("http://127.0.0.1:1")).verify("01711111111", Proof.Pin("73914")))
+        assertEquals(null, ServerIdentity(testBackend("http://127.0.0.1:1")).exists("01711111111"))
     }
 
     @Test fun `trouble becomes an LlmException, so the app answers offline`() {

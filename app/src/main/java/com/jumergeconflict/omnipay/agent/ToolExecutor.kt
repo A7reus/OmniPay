@@ -155,9 +155,10 @@ class ToolExecutor(
             }
         },
         "get_biometric_status" to { _, _ ->
-            val s = biometrics.status()
-            ok(say = if (s.enrolled) lang.pick("বায়োমেট্রিক চালু আছে।", "Biometrics are set up.") else lang.pick("বায়োমেট্রিক সেট করা নেই।", "Biometrics aren't set up.")) {
-                put("available", s.hardwareAvailable); put("enrolled", s.enrolled); put("device_pin_fallback", s.canAuthenticate)
+            val s = session.current
+            val on = listOfNotNull(lang.pick("মুখ", "face").takeIf { s.face }, lang.pick("ফিঙ্গারপ্রিন্ট", "fingerprint").takeIf { s.fingerprint }, "PIN").joinToString(", ")
+            ok(say = lang.pick("চালু আছে: $on।", "Set up: $on.")) {
+                put("face", s.face); put("fingerprint", s.fingerprint); put("omnipay_pin", true)
                 put("preferred_method", settings.current.biometricMethod.key)
             }
         },
@@ -227,8 +228,8 @@ class ToolExecutor(
         "update_setting" to { a, _ -> updateSetting(a) },
         "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
         "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
-        "lock_app" to { _, _ -> ui.locked.value = true; done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
-        "log_out" to { _, _ -> session.logOut(); ui.locked.value = true; done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+        "lock_app" to { _, _ -> ui.lock(); done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
+        "log_out" to { _, _ -> ui.tryFace.value = false; session.logOut(); ui.lock(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
     )
 
     private val helpTools = handlers(

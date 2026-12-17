@@ -37,27 +37,27 @@ Anyone can unpack an APK, so nothing secret may go into it.
 Use a real phone for speech, fingerprint or face, and the camera. Enable USB debugging, then run `./gradlew installDebug`.
 
 Before you start:
-- **Screen lock:** set a PIN and enrol a fingerprint or face. OmniPay won't unlock or pay without one.
+- **Fingerprint (optional):** add a finger in the phone's settings to try it. The phone's own screen lock isn't used.
 - **Bangla speech-to-text:** install or update the Google app and *Speech Recognition & Synthesis*. For offline use, open the phone's settings → *Google voice typing* → *Offline speech recognition* → add **বাংলা (বাংলাদেশ)**. Menu names vary by phone.
 - **Bangla text-to-speech:** settings → *Text-to-speech output* → Google engine → install voice data → Bangla.
 
-On an **emulator**, use the keyboard button in the assistant, turn on *Fake biometrics* (unlock screen or Settings, debug builds only), and use *গ্যালারি থেকে নিন* on the QR screen.
+On an **emulator**, use the keyboard button in the assistant, open the demo account (debug builds only; it skips the identity check), and use *গ্যালারি থেকে নিন* on the QR screen.
 
 ## Sign up and log in
 
 Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud, and the accessibility switch is on the first screen.
 
-**Sign up:** consent → mobile number → NID scan → check the details → face scan → activate with the phone's lock.
-**Log in:** the app recognises your face when it opens and goes straight to Home. If it can't, it asks for the phone's fingerprint, face or PIN. After logging out, use your face or your mobile number plus the phone's lock.
+**Sign up:** consent → mobile number → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
+**Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number.
 
 - The NID scan takes the picture by itself, says what to fix, and turns on the flash in the dark. Anyone who can't scan can type or say the details.
 - The face scan gives directions such as "move the phone up a little", and any gesture can be swapped.
-- There is no OmniPay PIN or OTP, because the app promises never to ask for one.
-- Of the NID, only the last 4 digits are kept. The face is kept as encrypted numbers, on the phone only.
+- The PIN is only typed on OmniPay's own keypad. The assistant never asks for it, and it is never taken from speech.
+- Of the NID, only the last 4 digits are kept. The server keeps the face as encrypted numbers and the PIN as a protected hash. No pictures are sent.
 - The account lives on this phone. On a new phone, sign up again.
 - A spoken NID number goes through the phone's speech service, which may be online. Typing or scanning keeps it on the phone.
 
-Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. How face login works and how accurate it is: [`docs/face-login.md`](docs/face-login.md).
+Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. How it works, how accurate the face check is, and its weak points: [`docs/identity.md`](docs/identity.md).
 
 ## Try these voice commands
 
@@ -67,10 +67,10 @@ Open the demo account (above) so the numbers match. Reset first: Settings → **
 |---|---|---|
 | 1 | "OmniPay, আমার ব্যালান্স কত?" | Speaks ৳১২,৪৫০.৭৫ and shows a balance card |
 | 2 | "আমার লাস্ট ট্রানজেকশনগুলো দেখাও" | A list card, with the latest ones read aloud |
-| 3 | "রহিমকে ৫০০ টাকা পাঠাও" → "রহিম উদ্দিন" → "হ্যাঁ" | Asks which রহিম, reads the draft back, asks for biometrics, then shows a success card. Balance ৳১১,৯৫০.৭৫ |
-| 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, biometrics, success. Balance ৳১১,৮৫০.৭৫ |
+| 3 | "রহিমকে ৫০০ টাকা পাঠাও" → "রহিম উদ্দিন" → "হ্যাঁ" | Asks which রহিম, reads the draft back, checks it's you, then shows a success card. Balance ৳১১,৯৫০.৭৫ |
+| 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, checks it's you, success. Balance ৳১১,৮৫০.৭৫ |
 | 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or tap the mic and say "হ্যাঁ" |
-| 6 | "GrokBot কানেক্ট করো" → "হ্যাঁ" | Consent card, biometrics, then connected (mocked) |
+| 6 | "GrokBot কানেক্ট করো" → "হ্যাঁ" | Consent card, checks it's you, then connected (mocked) |
 | 7 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
 After a question the mic reopens by itself, so there is no need to tap it again.
@@ -83,7 +83,7 @@ Before every payment the app asks the backend in [`backend/`](backend/) what is 
 |---|---|---|
 | Safe | Nothing notable | No extra words |
 | Caution | 2+ people reported the number, money came to it from flagged accounts, or the payment is unusual for this user | A spoken warning with the reason |
-| Danger | 5+ reports, flagged by an analyst, or very unusual | A warning, then a **second yes** before the fingerprint |
+| Danger | 5+ reports, flagged by an analyst, or very unusual | A warning, then a **second yes** before the identity check |
 | Blocked | An analyst froze the account | The payment is refused, with the reason |
 
 Try sending ৳500 to these made-up numbers:
@@ -116,7 +116,7 @@ Then rebuild the debug app; release builds only accept `https`. The API, analyst
 1. a live draft (2-minute expiry) within the limits (৳২৫,০০০ per transaction, recharge ৳২০–১,০০০, never above the balance);
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. It can't come from the same utterance that created the draft;
-4. a passed `BiometricPrompt`, after which the draft is checked again.
+4. a passed identity check on the server (face, fingerprint or PIN), after which the draft is checked again.
 
 Read-backs and success messages are built from the draft, not from model text. The model also can't reach the fake-biometrics switch.
 
@@ -125,7 +125,7 @@ Read-backs and success messages are built from the draft, not from model text. T
 | Path | What |
 |---|---|
 | `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
-| `security/` | `DraftManager`, biometrics, `FraudShield` (fraud checks), `FaceVault` |
+| `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token |
 | `kyc/` | Reading the NID, the face scan, face matching |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |

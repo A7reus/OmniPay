@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,22 +54,27 @@ class Frame(private val proxy: ImageProxy, val image: InputImage) {
     fun bitmap(): Bitmap = proxy.toBitmap()
 }
 
+/** On for whatever is behind the verify screen: that needs the camera for itself, and a phone can't run both. */
+val LocalCameraPaused = compositionLocalOf { false }
+
 /**
  * Live camera. [analyze] gets one frame at a time and returns the ML Kit task reading it. Frames are never saved.
- * [onUnavailable] is called when the phone has no usable camera. With [visible] off, the camera works but nothing is shown.
- * [sharp] analyses larger frames, for small print.
+ * [onUnavailable] is called when the phone has no usable camera.
+ * [sharp] analyses larger frames, for small print. [round] lets the picture be clipped to a shape.
  */
 @OptIn(ExperimentalGetImage::class)
 @Composable
-fun CameraPreview(front: Boolean = false, torch: Boolean = false, visible: Boolean = true, sharp: Boolean = false, onUnavailable: () -> Unit = {}, analyze: (Frame) -> Task<*>) {
+fun CameraPreview(front: Boolean = false, torch: Boolean = false, sharp: Boolean = false, round: Boolean = false, onUnavailable: () -> Unit = {}, analyze: (Frame) -> Task<*>) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val latest by rememberUpdatedState(analyze)
     val unavailable by rememberUpdatedState(onUnavailable)
-    val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val view = remember { PreviewView(context).apply { if (round) implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FILL_CENTER } }
     var camera by remember { mutableStateOf<Camera?>(null) }
 
-    DisposableEffect(owner, front) {
+    val paused = LocalCameraPaused.current
+    DisposableEffect(owner, front, paused) {
+        if (paused) return@DisposableEffect onDispose { }
         val executor = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var disposed = false
@@ -91,7 +97,7 @@ fun CameraPreview(front: Boolean = false, torch: Boolean = false, visible: Boole
                 }
                 future.get().unbindAll()
                 val lens = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                camera = if (visible) future.get().bindToLifecycle(owner, lens, preview, analysis) else future.get().bindToLifecycle(owner, lens, analysis)
+                camera = future.get().bindToLifecycle(owner, lens, preview, analysis)
             }.onFailure { unavailable() }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
@@ -102,7 +108,7 @@ fun CameraPreview(front: Boolean = false, torch: Boolean = false, visible: Boole
         }
     }
     LaunchedEffect(camera, torch) { camera?.takeIf { it.cameraInfo.hasFlashUnit() }?.cameraControl?.enableTorch(torch) }
-    if (visible) AndroidView({ view }, Modifier.fillMaxSize())
+    AndroidView({ view }, Modifier.fillMaxSize())
 }
 
 /** Average of a sparse sample of the luminance plane. */

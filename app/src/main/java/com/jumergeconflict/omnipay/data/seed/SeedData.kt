@@ -61,8 +61,8 @@ object SeedData {
         ),
         Notice(
             titleBn = "সিকিউরিটি টিপস", titleEn = "Security tip",
-            bodyBn = "OmniPay কখনো আপনার PIN বা OTP চাইবে না। কাউকে বলবেন না।",
-            bodyEn = "OmniPay never asks for your PIN or OTP. Don't share them with anyone.", timestamp = now - 2 * DAY,
+            bodyBn = "OmniPay-র কেউ কখনো ফোনে বা মেসেজে আপনার PIN বা OTP চাইবে না। কাউকে বলবেন না।",
+            bodyEn = "Nobody from OmniPay will ever call or message you for your PIN or OTP. Don't share them with anyone.", timestamp = now - 2 * DAY,
         ),
         Notice(
             titleBn = "OmniPay-তে স্বাগতম", titleEn = "Welcome to OmniPay",

@@ -45,8 +45,8 @@ data class Draft(
         // The warning comes first, so it is heard before the question.
         val warning = risk?.text(lang).orEmpty().let { if (it.isEmpty()) "" else "$it " }
         return warning + what + lang.pick(
-            " \"হ্যাঁ\" বলুন, তারপর ফিঙ্গারপ্রিন্ট বা ফেস ভেরিফাই করুন।",
-            " Say \"yes\", then verify with your fingerprint or face.",
+            " \"হ্যাঁ\" বলুন, তারপর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করুন।",
+            " Say \"yes\", then verify that it's you.",
         )
     }
 }
@@ -175,12 +175,6 @@ object Errors {
     val DRAFT_EXPIRED = AppError("DRAFT_EXPIRED", "সময় শেষ হয়ে গেছে। নিরাপত্তার জন্য আবার শুরু করুন।", "That timed out. For your safety, please start again.")
     val CONFIRMATION_REQUIRED = AppError("CONFIRMATION_REQUIRED", "আগে \"হ্যাঁ\" বলুন অথবা কনফার্ম চাপুন।", "Please say \"yes\" or tap Confirm first.")
     val BIOMETRIC_CANCELLED = AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই টাকা কাটা হয়নি।", "Not verified, so no money was moved.")
-    val BIOMETRIC_LOCKOUT = AppError("BIOMETRIC_LOCKOUT", "অনেকবার ভুল হয়েছে। একটু পরে আবার চেষ্টা করুন।", "Too many attempts. Please try again later.")
-    val BIOMETRIC_NOT_SET = AppError(
-        "BIOMETRIC_NOT_SET",
-        "ফোনে ফিঙ্গারপ্রিন্ট, ফেস বা স্ক্রিন লক সেট করা নেই। আগে ফোনের সেটিংস থেকে চালু করুন।",
-        "No fingerprint, face or screen lock is set up. Turn one on in your phone's settings first.",
-    )
     val INVALID_NUMBER = AppError("INVALID_NUMBER", "মোবাইল নম্বরটা ঠিক নেই। ১১ ডিজিটের নম্বর দিন।", "That mobile number isn't valid. Use an 11-digit number.")
     val INVALID_QR = AppError("INVALID_QR", "এটা OmniPay-র QR কোড নয়।", "That isn't an OmniPay QR code.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")

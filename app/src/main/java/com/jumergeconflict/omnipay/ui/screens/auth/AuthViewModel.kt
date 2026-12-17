@@ -9,8 +9,13 @@ import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.kyc.NidCard
 import com.jumergeconflict.omnipay.kyc.NidParser
 import com.jumergeconflict.omnipay.kyc.SpokenDigits
-import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.security.Errors
+import com.jumergeconflict.omnipay.security.PinRules
+import com.jumergeconflict.omnipay.security.Profile
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.security.Verdict
+import com.jumergeconflict.omnipay.security.error
+import com.jumergeconflict.omnipay.security.setUpFingerprint
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
@@ -18,7 +23,6 @@ import com.jumergeconflict.omnipay.voice.SpeechState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -31,13 +35,14 @@ enum class AuthStep(val bn: String, val en: String) {
     NID("NID স্ক্যান", "Scan your NID"),
     DETAILS("তথ্য মিলিয়ে নিন", "Check your details"),
     FACE("ফেস স্ক্যান", "Face scan"),
-    ACTIVATE("অ্যাকাউন্ট চালু করুন", "Activate your account");
+    PIN("OmniPay PIN", "OmniPay PIN"),
+    FINGERPRINT("ফিঙ্গারপ্রিন্ট", "Fingerprint");
 
     /** 1-based place in sign-up, or 0 outside it. */
     val number get() = (ordinal - CONSENT.ordinal + 1).coerceAtLeast(0)
     fun title(lang: Lang) = lang.pick(bn, en)
 
-    companion object { val COUNT = ACTIVATE.number }
+    companion object { val COUNT = FINGERPRINT.number }
 }
 
 enum class AuthField { PHONE, NAME, NID, BIRTH }
@@ -47,11 +52,14 @@ data class AuthState(
     val phone: String = "",
     val name: String = "",
     val nid: String = "",
-    /** As typed, e.g. "05/03/1998". */
+    /** Always like "05/03/1998". */
     val birth: String = "",
     val nidScanned: Boolean = false,
-    /** Looking for the owner's face instead of showing the login form. */
-    val faceLogin: Boolean = false,
+    /** The digits on the PIN pad, and the PIN chosen a moment ago, which has to be entered twice. */
+    val pin: String = "",
+    val chosenPin: String? = null,
+    /** Checking that this number's owner is here, instead of showing the login form. */
+    val verifying: Boolean = false,
     val busy: Boolean = false,
     val error: AppError? = null,
     /** Added to the spoken prompt, to read back what was just heard. */
@@ -63,8 +71,8 @@ data class AuthState(
 }
 
 /**
- * Sign-up and login. Everything is checked on the phone. There is no PIN or OTP to remember: the phone's own lock proves who is holding it.
- * The same steps work by touch, by keyboard and by voice ([onSpoken]).
+ * Sign-up and login. The NID is read on the phone; the account, with its face and PIN, is on the server, so it works on any phone.
+ * The same steps work by touch, by keyboard and by voice ([onSpoken]), except the PIN, which is never spoken.
  */
 class AuthViewModel(private val c: AppContainer, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
     private val _state = MutableStateFlow(AuthState())
@@ -94,11 +102,15 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         if (begun) return
         begun = true
         _state.value = AuthState(if (registered) AuthStep.LOGIN else AuthStep.WELCOME)
+        if (registered) viewModelScope.launch {
+            _state.update { it.copy(phone = c.account.get().phone) }
+            if (c.ui.tryFace.value) logIn() // no number to type on a phone that knows them
+        }
     }
 
     fun go(step: AuthStep) {
         c.speechInput.stop()
-        _state.update { it.copy(step = step, error = null, heard = "") }
+        _state.update { it.copy(step = step, error = null, heard = "", pin = "", chosenPin = null) }
     }
 
     /** False when there is nowhere to go back to. */
@@ -108,12 +120,16 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val previous = when (s.step) {
             AuthStep.WELCOME -> return false
             AuthStep.LOGIN -> if (registered) return false else AuthStep.WELCOME
+            AuthStep.FINGERPRINT -> return true // the account is open now, so there is nothing to go back to
             AuthStep.CONSENT -> if (registered) AuthStep.LOGIN else AuthStep.WELCOME
             else -> AuthStep.entries[s.step.ordinal - 1]
         }
         go(previous)
         return true
     }
+
+    fun setBirth(day: LocalDate) = set(AuthField.BIRTH, day.written())
+    val latestBirth: LocalDate get() = today()
 
     fun set(field: AuthField, value: String) = _state.update {
         when (field) {
@@ -127,7 +143,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     /** [field] is null for the main mic button, which works out what was meant from the step. */
     fun listen(field: AuthField? = null) {
         if (speech.value is SpeechState.Listening) return c.speechInput.stop()
-        if (state.value.busy) return
+        if (state.value.busy || state.value.step == AuthStep.PIN) return
         c.speechOutput.stop()
         target = field
         _state.update { it.copy(error = null) }
@@ -140,19 +156,15 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         if (s.busy) return
         when (s.step) {
             AuthStep.WELCOME, AuthStep.CONSENT -> go(if (s.step == AuthStep.WELCOME) AuthStep.CONSENT else AuthStep.PHONE)
-            AuthStep.PHONE -> {
-                val phone = PhoneNumber.normalize(s.phone) ?: return fail(Errors.INVALID_NUMBER)
-                _state.update { it.copy(phone = phone) }
-                go(AuthStep.NID)
-            }
+            AuthStep.PHONE -> checkNumber()
             AuthStep.DETAILS -> {
                 if (s.name.count(Char::isLetter) < 2) return fail(NO_NAME)
                 NidParser.check(s.nid, s.birth, today())?.let { return fail(it) }
                 go(AuthStep.FACE)
             }
             AuthStep.LOGIN -> logIn()
-            AuthStep.ACTIVATE -> activate()
-            AuthStep.NID, AuthStep.FACE -> Unit // only the camera moves these on
+            AuthStep.FINGERPRINT -> addFingerprint()
+            AuthStep.NID, AuthStep.FACE, AuthStep.PIN -> Unit // only the camera and the PIN pad move these on
         }
     }
 
@@ -161,7 +173,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         _state.update {
             it.copy(
                 name = card.name ?: "", nid = card.number.orEmpty(), nidScanned = true,
-                birth = card.birth?.let { d -> "%02d/%02d/%d".format(java.util.Locale.ROOT, d.dayOfMonth, d.monthValue, d.year) } ?: "",
+                birth = card.birth?.written().orEmpty(),
             )
         }
         go(AuthStep.DETAILS)
@@ -175,47 +187,107 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     fun onFaceDone(owner: FloatArray) {
         if (state.value.step != AuthStep.FACE) return
         face = owner
-        go(AuthStep.ACTIVATE)
+        go(AuthStep.PIN)
     }
 
-    fun faceLogin(on: Boolean) {
-        c.speechInput.stop()
-        c.speechOutput.stop()
-        _state.update { it.copy(faceLogin = on, error = null) }
+    fun onPin(digits: String) = _state.update { it.copy(pin = digits, error = null) }
+
+    /** All five digits are in. */
+    fun onPinFull(pin: String) {
+        val s = state.value
+        when {
+            s.step != AuthStep.PIN || s.busy -> Unit
+            s.chosenPin == null && PinRules.tooEasy(pin) -> again(AuthStep.PIN, PinRules.TOO_EASY)
+            s.chosenPin == null -> _state.update { it.copy(pin = "", chosenPin = pin, error = null, heard = "", turn = it.turn + 1) }
+            s.chosenPin != pin -> again(AuthStep.PIN, PinRules.DIFFERENT)
+            else -> signUp(pin)
+        }
     }
 
-    /** The owner's face was recognised on the login screen. There is one account per phone, so no number is needed. */
-    fun onRecognised() { if (state.value.faceLogin && c.session.current.registered) viewModelScope.launch { enter(c.session.current.copy(loggedIn = true)) } }
+    /** Goes to [step] and says why, together with what to do there. */
+    private fun again(step: AuthStep, why: AppError) {
+        go(step)
+        _state.update { it.copy(error = why, heard = why.text(lang) + " ", turn = it.turn + 1) }
+    }
+
+    private fun checkNumber() = whileBusy {
+        val phone = PhoneNumber.normalize(state.value.phone) ?: return@whileBusy fail(Errors.INVALID_NUMBER)
+        _state.update { it.copy(phone = phone) }
+        when (c.identity.exists(phone)) {
+            null -> fail(checkNotNull(Verdict.Unreachable.error()))
+            true -> again(AuthStep.LOGIN, checkNotNull(Verdict.Exists.error()))
+            false -> go(AuthStep.NID)
+        }
+    }
 
     private fun logIn() = whileBusy {
         val phone = PhoneNumber.normalize(state.value.phone) ?: return@whileBusy fail(Errors.INVALID_NUMBER)
-        if (!c.session.current.registered || phone != c.account.get().phone) return@whileBusy fail(NO_ACCOUNT)
-        if (verify(lang.pick("OmniPay-তে লগ ইন করুন", "Log in to OmniPay"))) enter(c.session.current.copy(loggedIn = true))
+        when (c.identity.exists(phone)) {
+            null -> fail(checkNotNull(Verdict.Unreachable.error()))
+            false -> fail(checkNotNull(Verdict.NoAccount.error()))
+            true -> {
+                c.ui.tryFace.value = true // they asked to come in
+                _state.update { it.copy(phone = phone, verifying = true, error = null) }
+            }
+        }
     }
 
-    private fun activate() = whileBusy {
-        val owner = face ?: return@whileBusy go(AuthStep.FACE)
-        if (!verify(lang.pick("অ্যাকাউন্ট চালু করুন", "Activate your account"))) return@whileBusy
+    suspend fun onThisPhone(phone: String) = c.session.current.registered && c.account.get().phone == phone
+
+    fun stopVerifying(error: AppError? = null) {
+        _state.update { it.copy(verifying = false, error = null) }
+        if (error != null) fail(error)
+    }
+
+    /** The server has recognised the owner. */
+    fun onVerified(profile: Profile) {
         val s = state.value
-        // Only now is an account already on this phone replaced.
-        c.account.openFor(s.name.trim(), s.phone)
-        c.faces.save(owner)
-        c.orchestrator.reset()
-        enter(Session(registered = true, loggedIn = true, nidLast4 = checkNotNull(NidParser.normalizeNumber(s.nid)).takeLast(4), nidScanned = s.nidScanned))
+        if (!s.verifying) return
+        viewModelScope.launch {
+            if (!onThisPhone(s.phone)) { c.account.openFor(profile.name, s.phone); c.orchestrator.reset() }
+            enter(Session(registered = true, loggedIn = true, nidLast4 = profile.nidLast4, nidScanned = c.session.current.nidScanned, face = profile.face, fingerprint = profile.fingerprint))
+        }
     }
 
-    /** Debug builds only: the sample user, without an NID. */
+    private fun signUp(pin: String) = whileBusy {
+        val owner = face ?: return@whileBusy go(AuthStep.FACE)
+        val s = state.value
+        val last4 = checkNotNull(NidParser.normalizeNumber(s.nid)).takeLast(4)
+        when (val v = c.identity.signUp(s.phone, s.name.trim(), last4, pin, owner)) {
+            is Verdict.Ok -> {
+                // Only now is an account already on this phone replaced.
+                c.account.openFor(s.name.trim(), s.phone)
+                c.orchestrator.reset()
+                // Not logged in yet: if the app closes during the next step, the account is there to log in to.
+                c.session.save(Session(registered = true, loggedIn = false, nidLast4 = last4, nidScanned = s.nidScanned, face = true))
+                face = null
+                if (c.fingerprint.state() == SensorState.NONE) finish()
+                else { go(AuthStep.FINGERPRINT); _state.update { it.copy(nid = "", birth = "") } }
+            }
+            Verdict.Exists -> again(AuthStep.LOGIN, checkNotNull(v.error()))
+            else -> { _state.update { it.copy(pin = "") }; fail(checkNotNull(v.error())) } // the second entry can simply be repeated
+        }
+    }
+
+    private fun addFingerprint() {
+        if (c.fingerprint.state() != SensorState.READY) return fail(ADD_A_FINGER)
+        whileBusy {
+            val error = setUpFingerprint(c.identity, c.fingerprint, lang)
+            if (error != null) return@whileBusy fail(error)
+            c.session.save(c.session.current.copy(fingerprint = true))
+            finish()
+        }
+    }
+
+    fun skipFingerprint() { if (state.value.step == AuthStep.FINGERPRINT && !state.value.busy) viewModelScope.launch { finish() } }
+
+    private suspend fun finish() = enter(c.session.current.copy(loggedIn = true))
+
+    /** Debug builds only: the sample user, without an NID or the server. */
     fun openDemo() = whileBusy {
-        if (!verify(lang.pick("ডেমো অ্যাকাউন্ট খুলুন", "Open the demo account"))) return@whileBusy
+        c.settings.update { it.copy(fakeBiometrics = true) }
         c.account.resetDemo(keepOwner = false)
-        c.faces.clear()
         enter(Session(registered = true, loggedIn = true))
-    }
-
-    private suspend fun verify(title: String): Boolean = when (val r = c.biometrics.authenticate(title, lang.pick("ফিঙ্গারপ্রিন্ট, ফেস বা ফোনের PIN দিন", "Use your fingerprint, face or phone PIN"))) {
-        BiometricResult.Success -> { c.faces.forgive(); true }
-        BiometricResult.Cancelled -> false
-        is BiometricResult.Failed -> { fail(r.error); false }
     }
 
     private suspend fun enter(session: Session) {
@@ -225,8 +297,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         c.session.save(session)
         begun = false
         face = null
-        c.ui.tryFace.value = false
-        _state.value = AuthState() // don't keep the NID number in memory
+        c.ui.tryFace.value = true // for payments
+        _state.value = AuthState() // don't keep the NID number or the PIN in memory
         c.say(lang.pick("স্বাগতম, $name। মাইক চেপে বলুন, কী করতে চান।", "Welcome, $name. Tap the mic and tell me what you need."))
     }
 
@@ -246,6 +318,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         fun said(vararg options: String) = options.any { it in words }
         val step = state.value.step
         when {
+            step == AuthStep.PIN || state.value.verifying -> Unit // a PIN is never taken from speech
             field != null -> fill(field, text)
             said("ইংরেজি", "ইংলিশ", "english") -> language(Lang.EN)
             said("বাংলা", "bangla", "bengali") -> language(Lang.BN)
@@ -253,9 +326,10 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("আবার বল", "কী বললে", "repeat", "say again") -> _state.update { it.copy(heard = "", error = null, turn = it.turn + 1) }
             said("নতুন অ্যাকাউন্ট", "নতুন একাউন্ট", "অ্যাকাউন্ট খুল", "একাউন্ট খুল", "new account", "sign up", "register") && step in setOf(AuthStep.WELCOME, AuthStep.LOGIN) -> go(AuthStep.CONSENT)
             said("লগ ইন", "লগইন", "log in", "login") && step == AuthStep.WELCOME -> go(AuthStep.LOGIN)
-            said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> viewModelScope.launch { if (c.session.current.registered && c.faces.ready.first()) faceLogin(true) else fail(NOT_UNDERSTOOD) }
+            said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> next()
+            said("পরে", "later", "skip") && step == AuthStep.FINGERPRINT -> skipFingerprint()
             Affirmation.isYes(text) -> next()
-            Affirmation.isNo(text) -> back(c.session.current.registered)
+            Affirmation.isNo(text) -> if (step == AuthStep.FINGERPRINT) skipFingerprint() else back(c.session.current.registered)
             step == AuthStep.PHONE || step == AuthStep.LOGIN -> fill(AuthField.PHONE, text)
             step == AuthStep.DETAILS -> fill(firstMissing() ?: return fail(NOT_UNDERSTOOD), text)
             else -> fail(NOT_UNDERSTOOD)
@@ -276,12 +350,13 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val value = when (field) {
             AuthField.PHONE -> PhoneNumber.normalize(SpokenDigits.from(text)) ?: return fail(Errors.INVALID_NUMBER)
             AuthField.NID -> NidParser.normalizeNumber(SpokenDigits.from(text)) ?: return fail(NidParser.BAD_NUMBER)
-            AuthField.BIRTH -> NidParser.parseDate(text)?.let { "%02d/%02d/%d".format(java.util.Locale.ROOT, it.dayOfMonth, it.monthValue, it.year) } ?: return fail(NidParser.BAD_DATE)
+            AuthField.BIRTH -> NidParser.parseDate(text)?.written() ?: return fail(NidParser.BAD_DATE)
             AuthField.NAME -> text.trim()
         }
         set(field, value)
         // The NID number isn't read out in full, because someone nearby could hear it.
-        val shown = if (field == AuthField.NID) lang.pick("NID-র শেষ চার সংখ্যা ${BanglaFormat.toBangla(value.takeLast(4)).toList().joinToString(" ")}", "NID ending in ${value.takeLast(4).toList().joinToString(" ")}") else BanglaFormat.digits(value, lang)
+        val shown = if (field == AuthField.NID) lang.pick("NID-র শেষ চার সংখ্যা ${BanglaFormat.toBangla(value.takeLast(4)).toList().joinToString(" ")}", "NID ending in ${value.takeLast(4).toList().joinToString(" ")}")
+            else if (field == AuthField.BIRTH) BanglaFormat.date(checkNotNull(NidParser.parseDate(value)), lang) else BanglaFormat.digits(value, lang)
         _state.update { it.copy(heard = lang.pick("পেয়েছি: $shown। ", "I heard: $shown. "), turn = it.turn + 1) }
     }
 
@@ -293,8 +368,11 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     }
 
     private companion object {
-        val NO_ACCOUNT = AppError("NO_ACCOUNT", "এই ফোনে এই নম্বরের কোনো অ্যাকাউন্ট নেই। নম্বর মিলিয়ে দেখুন, অথবা নতুন অ্যাকাউন্ট খুলুন।", "There's no account for this number on this phone. Check the number, or open a new account.")
+        val ADD_A_FINGER = AppError("ADD_A_FINGER", "আগে ফোনের সেটিংসে আঙুলের ছাপ যোগ করুন, তারপর এখানে ফিরে আসুন।", "First add a finger in the phone's settings, then come back here.")
         val NO_NAME = AppError("NO_NAME", "আপনার নাম দিন।", "Please give your name.")
         val NOT_UNDERSTOOD = AppError("NOT_UNDERSTOOD", "বুঝতে পারিনি। “হ্যাঁ”, “পেছনে” বা “আবার বলো” বলতে পারেন।", "I didn't get that. You can say “yes”, “go back” or “repeat”.")
     }
 }
+
+/** The form kept in [AuthState.birth]. */
+private fun LocalDate.written() = "%02d/%02d/%d".format(java.util.Locale.ROOT, dayOfMonth, monthValue, year)

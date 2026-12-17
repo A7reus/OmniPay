@@ -1,0 +1,274 @@
+package com.jumergeconflict.omnipay.ui.screens.auth
+
+import android.Manifest
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.jumergeconflict.omnipay.AppContainer
+import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.repo.BiometricMethod
+import com.jumergeconflict.omnipay.kyc.FaceHint
+import com.jumergeconflict.omnipay.kyc.LiveFace
+import com.jumergeconflict.omnipay.security.Profile
+import com.jumergeconflict.omnipay.security.Proof
+import com.jumergeconflict.omnipay.security.SensorState
+import com.jumergeconflict.omnipay.security.Signed
+import com.jumergeconflict.omnipay.security.Verdict
+import com.jumergeconflict.omnipay.security.error
+import com.jumergeconflict.omnipay.ui.components.CameraPreview
+import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.Mascot
+import com.jumergeconflict.omnipay.ui.components.PinPad
+import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
+import com.jumergeconflict.omnipay.ui.theme.tr
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The rules of proving who you are, without any UI: the face first, then the PIN, with the fingerprint always one tap away if it is set up.
+ * The server decides each try. [known] is false when logging in to an account this phone hasn't seen.
+ */
+class VerifyModel(private val c: AppContainer, private val phone: String, private val known: Boolean, private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit) {
+    enum class Way { FACE, PIN }
+
+    private val session get() = c.session.current
+    val canFinger get() = known && session.fingerprint && c.fingerprint.state() == SensorState.READY
+    /** On a new phone nobody knows yet whether the account has a face, so it is tried. */
+    private val canFace get() = !known || session.face
+
+    var way by mutableStateOf(if (canFace && c.ui.tryFace.value && !fingerFirst) Way.FACE else Way.PIN)
+        private set
+    /** Go straight to the fingerprint prompt, for people who chose that in Settings. */
+    val fingerFirst get() = canFinger && c.settings.current.biometricMethod == BiometricMethod.FINGERPRINT
+    var error by mutableStateOf<AppError?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var pin by mutableStateOf("")
+    private var refusals = 0
+
+    fun tryFace() { error = null; refusals = 0; way = Way.FACE }
+    val offerFace get() = canFace
+
+    fun usePin(why: AppError? = null) { pin = ""; error = why; way = Way.PIN }
+
+    suspend fun face(frames: List<FloatArray>) {
+        if (busy || way != Way.FACE) return
+        busy = true
+        val verdict = c.identity.verify(phone, Proof.Face(frames))
+        busy = false
+        when (verdict) {
+            is Verdict.Wrong -> if (++refusals >= MAX_REFUSALS) usePin(NOT_YOU)
+            Verdict.Off -> usePin(FACE_OFF)
+            else -> finish(verdict)
+        }
+    }
+
+    suspend fun pin(value: String) {
+        if (busy) return
+        busy = true; error = null
+        val verdict = c.identity.verify(phone, Proof.Pin(value))
+        busy = false; pin = ""
+        finish(verdict)
+    }
+
+    suspend fun fingerprint(title: String, subtitle: String, cancel: String) {
+        if (busy) return
+        busy = true; error = null
+        val challenge = c.identity.challenge()
+        val signed = challenge?.let { c.fingerprint.sign(it, title, subtitle, cancel) }
+        val verdict = (signed as? Signed.Ok)?.let { c.identity.verify(phone, Proof.Fingerprint(it.signature)) }
+        busy = false
+        when {
+            challenge == null -> usePin(Verdict.Unreachable.error())
+            signed == Signed.Cancelled -> Unit
+            signed == Signed.Blocked -> usePin(FINGER_BLOCKED)
+            signed == Signed.KeyLost || verdict == Verdict.Off -> { c.session.save(session.copy(fingerprint = false)); usePin(FINGER_LOST) }
+            verdict != null -> finish(verdict)
+        }
+    }
+
+    private suspend fun finish(v: Verdict) {
+        when (v) {
+            is Verdict.Ok -> { if (known) c.session.save(session.copy(face = v.profile.face, fingerprint = v.profile.fingerprint)); onOk(v.profile) }
+            Verdict.NoAccount -> onNoAccount(checkNotNull(v.error()))
+            else -> usePin(v.error())
+        }
+    }
+
+    companion object {
+        private const val MAX_REFUSALS = 3
+        val NOBODY = AppError("FACE_NOT_SEEN", "মুখ দেখা যায়নি। PIN দিন, অথবা আবার মুখ দেখান।", "I couldn't see your face. Enter your PIN, or try your face again.")
+        val NO_CAMERA = AppError("NO_CAMERA", "ক্যামেরার পারমিশন নেই, তাই মুখ দেখা যাচ্ছে না। PIN দিন।", "The camera isn't allowed, so I can't see your face. Enter your PIN.")
+        private val NOT_YOU = AppError("FACE_NOT_MATCHED", "মুখ মেলেনি। PIN দিন, অথবা ভালো আলোতে আবার চেষ্টা করুন।", "Your face didn't match. Enter your PIN, or try again in better light.")
+        private val FACE_OFF = AppError("FACE_OFF", "মুখ দিয়ে খোলা এখন বন্ধ আছে। PIN দিলে আবার চালু হবে, যদি সেট করা থাকে।", "Your face can't be used right now. If you've set it up, it works again after you enter your PIN.")
+        private val FINGER_BLOCKED = AppError("FINGER_BLOCKED", "ফিঙ্গারপ্রিন্ট কাজ করছে না। PIN দিন।", "The fingerprint isn't working. Enter your PIN.")
+        private val FINGER_LOST = AppError("FINGER_LOST", "ফোনের ফিঙ্গারপ্রিন্ট বদলেছে, তাই এটা বন্ধ করা হয়েছে। PIN দিন, পরে সেটিংস থেকে আবার চালু করুন।", "This phone's fingerprints changed, so it was turned off. Enter your PIN, then turn it on again in Settings.")
+    }
+}
+
+/**
+ * One screen for opening the app, logging in and approving payments. When the face is recognised straight away, nothing has to be touched.
+ * [title] is null when opening the app: then it looks like a splash screen, not a lock. [onCancel] is null when there is nowhere to go back to.
+ */
+@Composable
+fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: String, onCancel: (() -> Unit)?, known: Boolean = true, onNoAccount: (AppError) -> Unit = {}, onOk: (Profile) -> Unit) {
+    val ok by rememberUpdatedState(onOk)
+    val none by rememberUpdatedState(onNoAccount)
+    val scope = rememberCoroutineScope()
+    val m = remember(phone) { VerifyModel(c, phone, known, { ok(it) }, { none(it) }) }
+    val heading = title ?: tr("OmniPay খুলুন", "Open OmniPay")
+    val usePin = tr("PIN দিন", "Use PIN")
+    val context = LocalContext.current
+    fun finger() { scope.launch { m.fingerprint(heading, subtitle, usePin) } }
+
+    BackHandler(onCancel != null) { onCancel?.invoke() }
+    LaunchedEffect(m) { if (m.fingerFirst && c.ui.tryFace.value) finger() }
+    var left by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { left = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (left && m.way == VerifyModel.Way.PIN && m.offerFace && !m.fingerFirst && !m.busy) m.tryFace(); left = false } // coming back to the app looks for the owner again
+
+    Surface(Modifier.fillMaxSize().semantics { paneTitle = heading }, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+            if (title == null) Text("OmniPay", style = WordmarkStyle, color = MaterialTheme.colorScheme.primary)
+            else {
+                Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+            }
+            when (m.way) {
+                VerifyModel.Way.FACE -> LookForOwner(c, m)
+                VerifyModel.Way.PIN -> {
+                    Mascot(80.dp)
+                    val ask = tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
+                    val why = m.error?.text(LocalLang.current)
+                    LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }).joinToString(" ")) } }
+                    ErrorText(why)
+                    Text(ask, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    if (m.busy) CircularProgressIndicator()
+                    PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
+                }
+            }
+            if (m.way == VerifyModel.Way.PIN && m.offerFace) Way(Icons.Rounded.Face, tr("মুখ দেখান", "Use your face"), !m.busy) { m.tryFace() }
+            if (m.canFinger) Way(Icons.Rounded.Fingerprint, tr("ফিঙ্গারপ্রিন্ট দিন", "Use your fingerprint"), !m.busy) { finger() }
+            if (m.way == VerifyModel.Way.FACE) Way(Icons.Rounded.Pin, usePin, true) { m.usePin() }
+            if (onCancel != null) TextButton(onCancel) { Text(tr("বাতিল", "Cancel")) }
+        }
+    }
+}
+
+@Composable
+private fun Way(icon: ImageVector, text: String, enabled: Boolean, onClick: () -> Unit) =
+    FilledTonalButton(onClick, Modifier.fillMaxWidth(), enabled = enabled, shape = CircleShape) { Icon(icon, null, Modifier.padding(end = 12.dp, top = 8.dp, bottom = 8.dp)); Text(text) }
+
+/** The camera part. Asks for the camera if it isn't allowed, for example after "Only this time". */
+@Composable
+private fun LookForOwner(c: AppContainer, m: VerifyModel) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(cameraAllowed(context)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) allowed = true else m.usePin(VerifyModel.NO_CAMERA) }
+    LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
+    if (!allowed) return Mascot(160.dp)
+
+    val scope = rememberCoroutineScope()
+    val reader = rememberFaceReader()
+    val live = remember { LiveFace() }
+    var running by remember { mutableStateOf(false) } // the camera has started
+    var seen by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf(LiveFace.Step.LOOKING) }
+    var nobody by remember { mutableStateOf(false) }
+    var turned by remember { mutableStateOf(false) }
+    var dark by remember { mutableStateOf(false) }
+    LightTheFace(dark)
+
+    fun giveUp(why: String, error: AppError) { if (m.way == VerifyModel.Way.FACE) { Log.i("VerifyScreen", "Face not used: $why"); m.usePin(error) } }
+    // The clock starts with the first picture, because some cameras and the first face search take seconds to start.
+    LaunchedEffect(running) {
+        if (!running) { delay(START_MS); return@LaunchedEffect giveUp("the camera didn't start", VerifyModel.NOBODY) }
+        delay(NOBODY_MS)
+        if (!seen) return@LaunchedEffect giveUp("nobody seen", VerifyModel.NOBODY)
+        delay(TOTAL_MS - NOBODY_MS)
+        while (m.busy) delay(100)
+        giveUp("no answer in time, last step $step", VerifyModel.NOBODY)
+    }
+
+    Box(Modifier.size(240.dp).clip(CircleShape), Alignment.Center) {
+        CameraPreview(front = true, round = true, onUnavailable = { giveUp("no camera", VerifyModel.NO_CAMERA) }) { frame ->
+            if (frame.brightness < 60) dark = true
+            reader.read(frame).addOnSuccessListener { s ->
+                running = true
+                nobody = s.faces.isEmpty()
+                turned = s.faces.isNotEmpty() && s.description == null
+                if (!nobody) seen = true
+                if (m.busy) return@addOnSuccessListener
+                step = live.onFrame(s.faces, s.description)
+                if (step == LiveFace.Step.READY) {
+                    val frames = live.frames
+                    live.restart()
+                    scope.launch { m.face(frames) }
+                }
+            }
+        }
+    }
+    val lang = LocalLang.current
+    val hint = when {
+        m.busy || !running -> null
+        step == LiveFace.Step.NEEDS_MOVEMENT -> tr("চোখ একটু বন্ধ করে খুলুন, বা মাথা একটু ঘোরান।", "Close your eyes for a moment, or turn your head a little.")
+        nobody -> FaceHint.NO_FACE.text(lang)
+        turned -> FaceHint.STRAIGHT.text(lang)
+        else -> null
+    }
+    if (hint != null) SpokenHint(c, hint, wait = 1_200)
+    Text(
+        hint ?: tr("আপনাকে চিনছি…", "Recognising you…"), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+    )
+}
+
+private const val START_MS = 10_000L
+private const val NOBODY_MS = 8_000L
+private const val TOTAL_MS = 30_000L

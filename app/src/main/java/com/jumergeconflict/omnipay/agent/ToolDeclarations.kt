@@ -53,7 +53,7 @@ object ToolDeclarations {
                 "prepare_send_money", "Create a send-money draft. Does not move money.",
                 "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional note"),
             ),
-            fn("confirm_transaction", "Run a draft after the user said yes to it. Triggers a fingerprint or face check.", "transaction_draft_id!" to str("Draft id")),
+            fn("confirm_transaction", "Run a draft after the user said yes to it. OmniPay then checks who is paying, by face, fingerprint or PIN.", "transaction_draft_id!" to str("Draft id")),
             fn("cancel_transaction", "Cancel a draft.", "transaction_draft_id!" to str("Draft id")),
             // Fraud
             fn("check_number", "Look up whether a number has been reported or flagged for fraud. Use when the user asks if a person or number is safe.", "recipient!" to str("A contact's name or id, or an 11-digit number")),
@@ -68,9 +68,9 @@ object ToolDeclarations {
             fn("open_qr_scanner", "Open the camera to scan a QR code."),
             fn("prepare_qr_payment", "Create a payment draft from a scanned OmniPay QR code. Does not move money.", "qr_data!" to str("The omnipay:// text"), "amount" to num("Taka; needed if the QR has no amount")),
             // Biometrics
-            fn("request_biometric_verification", "Ask the user to verify with fingerprint or face. Not needed for payments, which do it themselves.", "method!" to enum(METHODS), "purpose!" to str("Short reason")),
-            fn("get_biometric_status", "Check whether biometrics are available and set up."),
-            fn("set_biometric_method", "Store the preferred biometric method.", "method!" to enum(METHODS)),
+            fn("request_biometric_verification", "Ask the user to prove who they are by face, fingerprint or PIN. Not needed for payments, which do it themselves.", "method!" to enum(METHODS), "purpose!" to str("Short reason")),
+            fn("get_biometric_status", "Check which ways of proving who they are the user has set up."),
+            fn("set_biometric_method", "Choose what is tried first, face or fingerprint. The PIN is always the last resort.", "method!" to enum(METHODS)),
             // AI agents
             fn("list_connected_agents", "List the AI finance agents and whether each is connected."),
             fn("connect_agent", "Start connecting an AI agent. The app then asks for consent and biometrics.", "agent!" to enum(AGENTS)),
@@ -85,7 +85,7 @@ object ToolDeclarations {
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
             fn("lock_app", "Lock the app."),
-            fn("log_out", "Log out. Logging in again needs the phone number and fingerprint, face or phone PIN."),
+            fn("log_out", "Log out. Logging in again needs the mobile number, then the face, fingerprint or OmniPay PIN."),
             // Help
             fn("contact_support", "Show the support screen with the hotline number.", "issue" to str("What the user needs help with")),
         ),

@@ -24,7 +24,8 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.concurrent.TimeUnit
 
-class HttpError(val code: Int) : IOException("HTTP $code")
+/** [body] is the server's explanation, when it sent one. */
+class HttpError(val code: Int, val body: JsonObject? = null) : IOException("HTTP $code")
 
 /**
  * The OmniPay server (see /backend). The app carries no keys: each install asks for its own random token
@@ -45,7 +46,7 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
     suspend fun wake() {
         if (!configured || (awake && token != null)) return
         try {
-            send("health", null, null, 90_000)
+            send("health", null, null, 90_000, "GET")
             currentToken(10_000)
         } catch (e: IOException) {
             Log.w(TAG, "The server didn't wake up: ${e.message}")
@@ -54,16 +55,15 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
         }
     }
 
-    /** POSTs [body], or GETs when it is null. */
-    suspend fun call(path: String, body: JsonObject? = null, timeoutMs: Long = 4_000): JsonObject {
+    suspend fun call(path: String, body: JsonObject? = null, timeoutMs: Long = 4_000, method: String = if (body == null) "GET" else "POST"): JsonObject {
         val mine = currentToken(timeoutMs)
         return try {
-            send(path, body, mine, timeoutMs)
+            send(path, body, mine, timeoutMs, method)
         } catch (e: HttpError) {
             if (e.code != 401) throw e
             // The server no longer knows this install, for example after its database was reset.
             lock.withLock { if (token == mine) { token = null; store.edit { it -= TOKEN } } }
-            send(path, body, currentToken(timeoutMs), timeoutMs)
+            send(path, body, currentToken(timeoutMs), timeoutMs, method)
         }
     }
 
@@ -76,7 +76,7 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
     }
 
     private suspend fun register(timeoutMs: Long): String {
-        val new = requireNotNull(send("v1/installs", JsonObject(emptyMap()), null, timeoutMs)["token"]) { "No token" }.jsonPrimitive.content
+        val new = requireNotNull(send("v1/installs", JsonObject(emptyMap()), null, timeoutMs, "POST")["token"]) { "No token" }.jsonPrimitive.content
         try {
             store.edit { it[TOKEN] = sealer.seal(new.encodeToByteArray()) }
         } catch (e: GeneralSecurityException) {
@@ -85,15 +85,16 @@ class Backend(private val baseUrl: String, private val store: DataStore<Preferen
         return new
     }
 
-    private suspend fun send(path: String, body: JsonObject?, bearer: String?, timeoutMs: Long): JsonObject = withContext(Dispatchers.IO) {
+    private suspend fun send(path: String, body: JsonObject?, bearer: String?, timeoutMs: Long, method: String): JsonObject = withContext(Dispatchers.IO) {
         val request = Request.Builder().url("${baseUrl.trimEnd('/')}/$path").apply {
             bearer?.let { header("Authorization", "Bearer $it") }
-            body?.let { post(it.toString().toRequestBody("application/json".toMediaType())) }
+            method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
         }.build()
         val call = http.newCall(request).apply { timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS) }
         call.execute().use { r ->
-            if (!r.isSuccessful) throw HttpError(r.code)
-            Json.parseToJsonElement(r.body.string()).jsonObject.also { lastAnswer = SystemClock.elapsedRealtime() }
+            val text = r.body.string()
+            if (!r.isSuccessful) throw HttpError(r.code, runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull())
+            Json.parseToJsonElement(text).jsonObject.also { lastAnswer = SystemClock.elapsedRealtime() }
         }
     }
 

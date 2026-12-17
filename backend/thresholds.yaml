@@ -20,3 +20,9 @@ assistant:
   # Requests to Gemini. One spoken command takes one to three.
   per_install_per_day: 400
   per_day: 4000       # everyone together, so a misused token can't run up the bill
+identity:
+  face_similarity: 0.6    # how this was chosen: docs/identity.md
+  face_frames: 3          # frames that must reach it, out of up to 10
+  face_tries: 10          # wrong faces before face login is off until the PIN or fingerprint is used
+  pin_tries: 5
+  pin_lock_minutes: 15

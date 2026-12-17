@@ -38,6 +38,7 @@ import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.PayResult
 import com.jumergeconflict.omnipay.ui.components.ConfirmCard
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.Keypad
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.SuccessCard
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
@@ -176,7 +177,7 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
         ConfirmCard(draft, enabled = !state.busy, loading = state.busy, onConfirm = vm::confirm, onCancel = onBack)
         ErrorText(state.error?.text(LocalLang.current))
         Text(
-            tr("কনফার্ম করার পর ফিঙ্গারপ্রিন্ট বা ফেস ভেরিফাই করতে হবে।", "You'll verify with your fingerprint or face after confirming."),
+            tr("কনফার্ম করার পর মুখ, ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করতে হবে।", "You'll verify with your face, fingerprint or PIN after confirming."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -208,30 +209,5 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?) {
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
         Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(DraftManager.MAX_TXN, lang)}", "At most ${BanglaFormat.money(DraftManager.MAX_TXN, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun Keypad(value: String, onChange: (String) -> Unit) {
-    val lang = LocalLang.current
-    val delete = tr("মুছুন", "Delete")
-    val point = tr("দশমিক", "Decimal point")
-    Column(Modifier.widthIn(max = 360.dp), Arrangement.spacedBy(8.dp)) {
-        listOf("123", "456", "789", ".0<").forEach { row ->
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                row.forEach { key ->
-                    val label = when (key) { '<' -> delete; '.' -> point; else -> BanglaFormat.digits("$key", lang) }
-                    Surface(
-                        onClick = { onChange(if (key == '<') value.dropLast(1) else value + key) },
-                        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                    ) {
-                        Column(Modifier.clearAndSetSemantics { contentDescription = label }, Arrangement.Center, Alignment.CenterHorizontally) {
-                            if (key == '<') Icon(Icons.AutoMirrored.Rounded.Backspace, null) else Text(if (key == '.') "." else label, style = MaterialTheme.typography.headlineSmall)
-                        }
-                    }
-                }
-            }
-        }
     }
 }

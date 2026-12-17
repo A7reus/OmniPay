@@ -2,6 +2,26 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.3.0 (2026-12-17)
+
+### New
+- **Your account is on the server.** Log in on any phone with your mobile number and your face or PIN.
+- **OmniPay PIN:** five digits, for when nothing else works.
+- **Fingerprint** can be added during sign-up.
+- The **date of birth** is chosen from a calendar, or said.
+- Settings: change your PIN, turn your face or fingerprint on and off, and delete your account.
+
+### Changed
+- **The app opens by looking for your face,** and falls back to the OmniPay PIN. It no longer uses the phone's own fingerprint, PIN or screen lock by itself.
+- Payments use the same check: face, then PIN, with the fingerprint one tap away.
+
+### Fixed
+- The fingerprint prompt could appear instead of the face check: after allowing the camera "only this time", in poor light, or while the camera was still starting.
+
+### Good to know
+- **Accounts made in 0.2.0 have to sign up again.**
+- The app now needs internet to open.
+
 ## 0.2.0 (2026-12-17)
 
 The first public APK.

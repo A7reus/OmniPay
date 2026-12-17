@@ -8,38 +8,44 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
 import com.jumergeconflict.omnipay.AppContainer
+import com.jumergeconflict.omnipay.data.repo.Session
+import com.jumergeconflict.omnipay.security.BiometricResult
+import com.jumergeconflict.omnipay.ui.components.LocalCameraPaused
+import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantSheet
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantViewModel
 import com.jumergeconflict.omnipay.ui.screens.auth.AuthFlow
-import com.jumergeconflict.omnipay.ui.screens.auth.FaceLogin
-import com.jumergeconflict.omnipay.ui.screens.auth.cameraAllowed
-import com.jumergeconflict.omnipay.ui.screens.unlock.UnlockScreen
+import com.jumergeconflict.omnipay.ui.screens.auth.VerifyScreen
 import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 fun OmniPayRoot(c: AppContainer) {
     val settings by c.settings.settings.collectAsStateWithLifecycle()
     val session by c.session.session.collectAsStateWithLifecycle()
     val locked by c.ui.locked.collectAsStateWithLifecycle()
-    val tryFace by c.ui.tryFace.collectAsStateWithLifecycle()
-    val faceReady by remember { c.faces.ready.map<Boolean, Boolean?> { it } }.collectAsStateWithLifecycle(null)
-    val context = LocalContext.current
+    val request by c.verifier.request.collectAsStateWithLifecycle()
+    LaunchedEffect(locked) { if (locked) c.verifier.answer(BiometricResult.Cancelled) }
     OmniPayTheme(settings) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             // The assistant's ViewModel outlives the lock screen, so it can clear its session when the app locks.
@@ -48,12 +54,34 @@ fun OmniPayRoot(c: AppContainer) {
             when {
                 s == null -> Unit // still reading from disk
                 !s.registered || !s.loggedIn -> AuthFlow(c, s.registered)
-                locked && tryFace && faceReady == null -> Unit
-                locked && tryFace && faceReady == true && cameraAllowed(context) -> FaceLogin(c, { c.ui.tryFace.value = false; c.welcomeBack() }) { c.ui.tryFace.value = false }
-                locked -> UnlockScreen(c)
-                else -> Unlocked(c, assistant)
+                locked -> Locked(c)
+                // While OmniPay checks who is paying, hide what's behind it from TalkBack and let go of the camera.
+                else -> CompositionLocalProvider(LocalCameraPaused provides (request != null)) {
+                    Box(if (request != null) Modifier.clearAndSetSemantics {} else Modifier) { Unlocked(c, assistant) }
+                }
+            }
+            request?.let { r ->
+                key(r) { OwnerCheck(c, r.title, r.subtitle, { c.verifier.answer(BiometricResult.Cancelled) }) { c.verifier.answer(BiometricResult.Success) } }
             }
         }
+    }
+}
+
+/** Opening the app: finds the owner by their face, so they don't have to do anything. */
+@Composable
+private fun Locked(c: AppContainer) {
+    if (!c.pretending) return OwnerCheck(c, null, "", null) { c.welcomeBack() }
+    LaunchedEffect(Unit) { if (c.ui.tryFace.value) c.welcomeBack() }
+    PrimaryButton("DEBUG: unlock", c::welcomeBack, Modifier.safeDrawingPadding().padding(24.dp))
+}
+
+@Composable
+private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, onCancel: (() -> Unit)?, onOk: () -> Unit) {
+    val account by c.account.account.collectAsStateWithLifecycle(null)
+    val scope = rememberCoroutineScope()
+    account?.let { a ->
+        // The account was deleted on the server: start over.
+        VerifyScreen(c, a.phone, title, subtitle, onCancel, onNoAccount = { e -> c.say(e.text(c.settings.current.language)); c.ui.locked.value = true; scope.launch { c.session.save(Session()) } }) { onOk() }
     }
 }
 
