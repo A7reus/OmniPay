@@ -25,6 +25,11 @@ class ColorVisionTest {
         assertTrue("$vision dark=$dark $contrast: $own, but the usual colours give $usual", own > usual)
     }
 
+    @Test fun `a filled part stands out from the rest of a slider`() = each.forEach { (vision, dark, contrast) ->
+        val c = colorsFor(dark, contrast, vision)
+        listOf(c.secondaryContainer, c.primaryContainer).forEach { assertTrue("$vision dark=$dark $contrast: ${distance(c.primary, it, vision)}", distance(c.primary, it, vision) >= 13) }
+    }
+
     @Test fun `text can be read on every colour`() = each.forEach { (vision, dark, contrast) ->
         val c = colorsFor(dark, contrast, vision)
         listOf(

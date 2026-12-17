@@ -34,7 +34,7 @@ GREY = {
 
 
 # Material makes these almost white in a dark theme with high contrast, and then they all look the same. Its medium contrast is still easy to read.
-ACCENTS = ("primary", "onPrimary", "tertiary", "onTertiary", "error", "onError")
+ACCENTS = ("primary", "onPrimary", "primaryContainer", "onPrimaryContainer", "secondaryContainer", "onSecondaryContainer", "tertiary", "onTertiary", "error", "onError")
 
 
 def colours(kind, dark, level):
