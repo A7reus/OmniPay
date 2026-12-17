@@ -1,0 +1,161 @@
+package com.jumergeconflict.omnipay.agent
+
+import com.jumergeconflict.omnipay.data.repo.SettingsRepo
+import com.jumergeconflict.omnipay.navigation.UiController
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+data class AgentReply(val text: String, val expectsReply: Boolean = false)
+
+/** One user utterance in, one spoken reply out, with tool calls (and their cards) in between. */
+class AgentOrchestrator(
+    private val llm: LlmClient,
+    private val tools: ToolExecutor,
+    private val settings: SettingsRepo,
+    private val ui: UiController,
+    private val pending: PendingActions,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val history = mutableListOf<JsonObject>()
+    private val lock = Mutex()
+    private val lang get() = settings.current.language
+
+    fun reset() {
+        history.clear()
+        pending.current.value = null
+    }
+
+    suspend fun handle(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply = lock.withLock {
+        answerPending(utterance, onCard)?.let { return it }
+
+        val turn = TurnContext(userSaidYes = Affirmation.isYes(utterance))
+        val contents = mutableListOf(textTurn("user", utterance))
+        var lastSay: String? = null
+        var toolsRan = false
+        var answer: String? = null
+
+        try {
+            for (round in 1..MAX_ROUNDS) {
+                val system = SystemPrompt.build(lang, ui.currentScreen.value, ui.scannedQr.value, settings.current.accessibilityMode, clock())
+                val reply = withTimeoutOrNull(LLM_TIMEOUT_MS) { llm.generate(system, history + contents, ToolDeclarations.all) }
+                    ?: throw LlmException("Timed out")
+                contents += reply.content
+                if (reply.calls.isEmpty()) {
+                    answer = reply.text.ifBlank { null }
+                    break
+                }
+                var final: String? = null
+                val quick = reply.calls.size == 1 && utterance.trim().split(Regex("\\s+")).size <= QUICK_WORDS
+                val responses = reply.calls.map { call ->
+                    val result = tools.execute(call.name, call.args, turn)
+                    toolsRan = true
+                    result.card?.let(onCard)
+                    result.say?.let { lastSay = it }
+                    if (result.final || (quick && result.quick)) final = result.say
+                    functionResponse(call, result)
+                }
+                contents += buildJsonObject { put("role", "user"); put("parts", JsonArray(responses)) }
+                // Anything about moving money or granting access is worded by code, not by the model.
+                // Simple one-step requests end here too, which halves the wait.
+                if (final != null) {
+                    answer = final
+                    contents += textTurn("model", final)
+                    break
+                }
+            }
+        } catch (e: LlmException) {
+            if (!toolsRan) return offline(utterance, onCard)
+            // The tools already did their work: speak their own summary, or ask for a retry if there is none.
+            answer = lastSay ?: lang.pick("AI সার্ভারে একটু সমস্যা হচ্ছে। আরেকবার বলুন।", "The AI server had a problem. Please say that again.")
+        }
+
+        val text = answer ?: lastSay ?: lang.pick("বুঝতে পারিনি, আবার বলুন।", "I didn't get that. Please say it again.")
+        if (contents.last()["role"] != JsonPrimitive("model")) contents += textTurn("model", text)
+        remember(contents)
+        AgentReply(text, expectsReply = pending.current.value != null || text.trimEnd().endsWith("?"))
+    }
+
+    /** The Confirm / Cancel buttons and a bare spoken yes / no end up in the same place. */
+    suspend fun resolve(action: PendingAction, yes: Boolean, onCard: (AssistantCard) -> Unit): AgentReply = lock.withLock {
+        resolveLocked(action, yes, lang.pick(if (yes) "হ্যাঁ" else "না", if (yes) "Yes" else "No"), onCard)
+    }
+
+    private suspend fun answerPending(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply? {
+        val action = pending.current.value ?: return null
+        return when {
+            Affirmation.isYes(utterance) -> resolveLocked(action, true, utterance, onCard)
+            Affirmation.isNo(utterance) -> resolveLocked(action, false, utterance, onCard)
+            else -> {
+                // The user moved on, so a later bare "yes" no longer means this action.
+                pending.clear(action)
+                null
+            }
+        }
+    }
+
+    private suspend fun resolveLocked(action: PendingAction, yes: Boolean, userText: String, onCard: (AssistantCard) -> Unit): AgentReply {
+        val result = when (action) {
+            is PendingAction.Pay -> if (yes) tools.confirmPayment(action.draftId, userSaidYes = true) else tools.cancelPayment(action.draftId)
+            is PendingAction.ConnectAgent -> if (yes) tools.connectAgent(action.agent) else tools.cancelConsent(action.agent)
+        }
+        result.card?.let(onCard)
+        val text = result.say.orEmpty()
+        remember(listOf(textTurn("user", userText), textTurn("model", text)))
+        return AgentReply(text)
+    }
+
+    private suspend fun offline(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply {
+        val command = KeywordFallback.match(utterance)
+        if (command != null) {
+            val result = tools.execute(command.tool, command.args, TurnContext(userSaidYes = false))
+            result.card?.let(onCard)
+            return AgentReply(result.say.orEmpty())
+        }
+        return AgentReply(
+            lang.pick(
+                "এখন AI সার্ভারে কানেক্ট করতে পারছি না। তবে ব্যালান্স, লেনদেন দেখা বা স্ক্রিন খোলার কথা বলতে পারেন।",
+                "I can't reach the AI server right now. You can still ask for your balance or transactions, or to open a screen.",
+            ),
+        )
+    }
+
+    private fun remember(contents: List<JsonObject>) {
+        history += contents
+        // Keep the last turns, cutting only where a real user message starts so call/response pairs stay whole.
+        val starts = history.indices.filter { i ->
+            history[i]["role"] == JsonPrimitive("user") && "text" in history[i].getValue("parts").jsonArray.first().jsonObject
+        }
+        if (starts.size > MAX_TURNS) repeat(starts[starts.size - MAX_TURNS]) { history.removeAt(0) }
+    }
+
+    private fun textTurn(role: String, text: String) = buildJsonObject {
+        put("role", role)
+        putJsonArray("parts") { addJsonObject { put("text", text) } }
+    }
+
+    private fun functionResponse(call: FunctionCall, result: ToolResult) = buildJsonObject {
+        putJsonObject("functionResponse") {
+            call.id?.let { put("id", it) }
+            put("name", call.name)
+            put("response", result.toJson())
+        }
+    }
+
+    private companion object {
+        const val MAX_ROUNDS = 5
+        const val MAX_TURNS = 10
+        const val QUICK_WORDS = 6
+        const val LLM_TIMEOUT_MS = 25_000L
+    }
+}

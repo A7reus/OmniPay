@@ -1,0 +1,118 @@
+package com.jumergeconflict.omnipay.agent
+
+import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.data.repo.BiometricMethod
+import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.util.PhoneOperator
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+
+/** Function declarations sent to Gemini. Every name here must have a handler in ToolExecutor (a unit test checks this). */
+object ToolDeclarations {
+    private val LANGS = listOf("bn", "en")
+    private val AGENTS = AgentKind.entries.map { it.key }
+    private val METHODS = BiometricMethod.entries.map { it.key }
+
+    val all: JsonArray = JsonArray(
+        listOf(
+            // Navigation
+            fn("navigate_to", "Open a screen of the app.", "screen!" to enum(Screen.entries.filter { it.forAssistant }.map { it.key })),
+            fn("go_back", "Go back to the previous screen."),
+            fn("open_more_menu", "Open the home screen's More menu (recharge, bill payment, my QR)."),
+            // Voice
+            fn("start_voice_listening", "Start listening to the user again after this reply."),
+            fn("stop_voice_listening", "Stop listening and stop speaking after this reply."),
+            fn("switch_to_text_input", "Show the keyboard so the user can type."),
+            fn("read_screen_aloud", "Get a summary of what is on the current screen, to read it to the user."),
+            fn("set_speech_rate", "Change how fast the assistant speaks.", "rate!" to num("0.5 (slow) to 2.0 (fast); 1.0 is normal")),
+            fn("set_voice_language", "Change only the language the assistant listens for.", "language!" to enum(LANGS)),
+            // Account
+            fn("get_balance", "Get the current account balance."),
+            fn("get_account_info", "Get the user's name, mobile number and balance."),
+            // Transactions
+            fn("get_recent_transactions", "Get the latest transactions.", "limit" to int("1 to 20, default 5")),
+            fn(
+                "search_transactions", "Search the transaction history.",
+                "query" to str("Name, number or note to look for"),
+                "type" to enum(TxnType.entries.map { it.key }),
+                "date_from" to str("ISO-8601 date, inclusive"), "date_to" to str("ISO-8601 date, inclusive"),
+                "min_amount" to num("Taka"), "max_amount" to num("Taka"),
+            ),
+            fn("get_transaction_details", "Get one transaction.", "transaction_id!" to str("Like TXN7K2M15")),
+            fn("read_transactions_aloud", "Read specific transactions to the user in full.", "transaction_ids!" to strings("Transaction IDs")),
+            // Send money
+            fn("find_contact", "Find saved contacts by name (Bangla or English) or number. Returns every match.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
+            fn("get_saved_contacts", "List all saved contacts."),
+            fn(
+                "prepare_send_money", "Create a send-money draft. Does not move money.",
+                "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional note"),
+            ),
+            fn("confirm_transaction", "Run a draft after the user said yes to it. Triggers a fingerprint or face check.", "transaction_draft_id!" to str("Draft id")),
+            fn("cancel_transaction", "Cancel a draft.", "transaction_draft_id!" to str("Draft id")),
+            // Recharge
+            fn(
+                "prepare_mobile_recharge", "Create a mobile recharge draft. Does not move money.",
+                "phone_number!" to str("11-digit number, or \"me\" for the user's own number"), "amount!" to num("Taka, 20 to 1000"),
+                "operator" to enum(PhoneOperator.entries.map { it.key }),
+            ),
+            // QR
+            fn("open_qr_scanner", "Open the camera to scan a QR code."),
+            fn("prepare_qr_payment", "Create a payment draft from a scanned OmniPay QR code. Does not move money.", "qr_data!" to str("The omnipay:// text"), "amount" to num("Taka; needed if the QR has no amount")),
+            // Biometrics
+            fn("request_biometric_verification", "Ask the user to verify with fingerprint or face. Not needed for payments, which do it themselves.", "method!" to enum(METHODS), "purpose!" to str("Short reason")),
+            fn("get_biometric_status", "Check whether biometrics are available and set up."),
+            fn("set_biometric_method", "Store the preferred biometric method.", "method!" to enum(METHODS)),
+            // AI agents
+            fn("list_connected_agents", "List the AI finance agents and whether each is connected."),
+            fn("connect_agent", "Start connecting an AI agent. The app then asks for consent and biometrics.", "agent!" to enum(AGENTS)),
+            fn("disconnect_agent", "Disconnect an AI agent.", "agent!" to enum(AGENTS)),
+            fn("set_agent_permissions", "Replace a connected agent's permissions.", "agent!" to enum(AGENTS), "permissions!" to strings("The full new list", AgentPermission.entries.map { it.key })),
+            // Notifications
+            fn("get_notifications", "Get notifications."),
+            fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
+            // Settings
+            fn("get_settings", "Get the app settings."),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages")),
+            fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
+            fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
+            fn("lock_app", "Lock the app."),
+            fn("log_out", "Log out to the unlock screen."),
+            // Help
+            fn("contact_support", "Show the support screen with the hotline number.", "issue" to str("What the user needs help with")),
+        ),
+    )
+
+    /** A trailing "!" on a parameter name marks it as required. */
+    private fun fn(name: String, description: String, vararg params: Pair<String, JsonObject>) = buildJsonObject {
+        put("name", name)
+        put("description", description)
+        if (params.isNotEmpty()) putJsonObject("parameters") {
+            put("type", "object")
+            putJsonObject("properties") { params.forEach { (key, schema) -> put(key.removeSuffix("!"), schema) } }
+            val required = params.map { it.first }.filter { it.endsWith("!") }.map { JsonPrimitive(it.removeSuffix("!")) }
+            if (required.isNotEmpty()) put("required", JsonArray(required))
+        }
+    }
+
+    private fun prop(type: String, description: String? = null, values: List<String>? = null) = buildJsonObject {
+        put("type", type)
+        description?.let { put("description", it) }
+        values?.let { v -> put("enum", JsonArray(v.map(::JsonPrimitive))) }
+    }
+
+    private fun str(description: String) = prop("string", description)
+    private fun num(description: String) = prop("number", description)
+    private fun int(description: String) = prop("integer", description)
+    private fun enum(values: List<String>) = prop("string", values = values)
+    private fun strings(description: String, values: List<String>? = null) = buildJsonObject {
+        put("type", "array")
+        put("description", description)
+        put("items", prop("string", values = values))
+    }
+}

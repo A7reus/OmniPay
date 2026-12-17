@@ -1,0 +1,521 @@
+package com.jumergeconflict.omnipay.agent
+
+import com.jumergeconflict.omnipay.data.AgentConnection
+import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.data.repo.AccountRepo
+import com.jumergeconflict.omnipay.data.repo.AgentRepo
+import com.jumergeconflict.omnipay.data.repo.BiometricMethod
+import com.jumergeconflict.omnipay.data.repo.ContactRepo
+import com.jumergeconflict.omnipay.data.repo.Contrast
+import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.SettingsRepo
+import com.jumergeconflict.omnipay.data.repo.TxnRepo
+import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.navigation.UiEvent
+import com.jumergeconflict.omnipay.security.BiometricAuthenticator
+import com.jumergeconflict.omnipay.security.BiometricResult
+import com.jumergeconflict.omnipay.security.DraftKind
+import com.jumergeconflict.omnipay.security.DraftManager
+import com.jumergeconflict.omnipay.security.DraftResult
+import com.jumergeconflict.omnipay.security.Errors
+import com.jumergeconflict.omnipay.security.PayResult
+import com.jumergeconflict.omnipay.util.BanglaFormat
+import com.jumergeconflict.omnipay.util.Lang
+import com.jumergeconflict.omnipay.util.PhoneNumber
+import com.jumergeconflict.omnipay.util.PhoneOperator
+import com.jumergeconflict.omnipay.util.QrPayload
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Runs the tools the model asks for. To add one later (fraud, credit, bills): declare it in ToolDeclarations
+ * and add a handler to one of the maps below.
+ */
+class ToolExecutor(
+    private val account: AccountRepo,
+    private val contacts: ContactRepo,
+    private val txns: TxnRepo,
+    private val notices: NoticeRepo,
+    private val agents: AgentRepo,
+    private val settings: SettingsRepo,
+    private val drafts: DraftManager,
+    private val biometrics: BiometricAuthenticator,
+    private val ui: UiController,
+    private val pending: PendingActions,
+) {
+    private val lang get() = settings.current.language
+    private fun money(amount: Long) = BanglaFormat.money(amount, lang)
+
+    private val navigation = handlers(
+        "navigate_to" to { a, _ ->
+            val screen = Screen.fromKey(a.str("screen"))?.takeIf { it.forAssistant }
+            if (screen == null) fail(INVALID_ARGUMENT) else open(screen)
+        },
+        "go_back" to { _, _ -> ui.send(UiEvent.Back); done(lang.pick("আগের স্ক্রিনে ফিরে গেছি।", "Went back.")) },
+        "open_more_menu" to { _, _ ->
+            ui.moreExpanded.value = true
+            ui.navigate(Screen.HOME)
+            done(lang.pick("আরও মেনু খুলেছি: মোবাইল রিচার্জ, বিল পেমেন্ট আর আমার QR।", "The More menu is open: recharge, bill payment and My QR."))
+        },
+    )
+
+    private val voice = handlers(
+        "start_voice_listening" to { _, _ -> ui.send(UiEvent.StartListening); done(lang.pick("বলুন, শুনছি।", "I'm listening.")) },
+        "stop_voice_listening" to { _, _ -> ui.send(UiEvent.StopListening); done(lang.pick("ঠিক আছে।", "Okay.")) },
+        "switch_to_text_input" to { _, _ -> ui.send(UiEvent.TextInput); done(lang.pick("এখন লিখতে পারেন।", "You can type now.")) },
+        "read_screen_aloud" to { _, _ ->
+            val summary = ui.screenSummary.value.ifBlank { ui.currentScreen.value.title(lang) }
+            ok(say = summary) { put("screen", ui.currentScreen.value.key); put("summary", summary) }
+        },
+        "set_speech_rate" to { a, _ -> a.num("rate")?.let { setSpeechRate(it) } ?: fail(INVALID_ARGUMENT) },
+        "set_voice_language" to { a, _ -> a.lang("language")?.let { setVoiceLanguage(it) } ?: fail(INVALID_ARGUMENT) },
+    )
+
+    private val accountTools = handlers(
+        "get_balance" to { _, _ ->
+            val balance = account.balance()
+            ok(AssistantCard.Balance(balance), lang.pick("আপনার ব্যালান্স ${money(balance)}।", "Your balance is ${money(balance)}.")) {
+                amount("balance", balance)
+            }.copy(quick = true)
+        },
+        "get_account_info" to { _, _ ->
+            val a = account.get()
+            ok(say = "${a.name(lang)}, ${BanglaFormat.digits(a.phone, lang)}") {
+                put("name", a.name(lang)); put("phone", a.phone); amount("balance", a.balance)
+            }
+        },
+    )
+
+    private val transactionTools = handlers(
+        "get_recent_transactions" to { a, _ -> listTransactions(txns.all().take((a.num("limit")?.toInt() ?: 5).coerceIn(1, 20))) },
+        "search_transactions" to { a, _ -> search(a) },
+        "get_transaction_details" to { a, _ ->
+            txns.get(a.str("transaction_id").orEmpty())?.let { listTransactions(listOf(it), detailed = true) } ?: fail(TXN_NOT_FOUND)
+        },
+        "read_transactions_aloud" to { a, _ ->
+            val found = a.strings("transaction_ids").mapNotNull { txns.get(it) }
+            if (found.isEmpty()) fail(TXN_NOT_FOUND) else listTransactions(found, detailed = true)
+        },
+    )
+
+    private val sendTools = handlers(
+        "find_contact" to { a, _ -> contactsResult(contacts.find(a.str("name_or_number").orEmpty())) },
+        "get_saved_contacts" to { _, _ -> contactsResult(contacts.all(), listing = true) },
+        "prepare_send_money" to { a, turn -> prepareSend(a, turn) },
+        "confirm_transaction" to { a, turn ->
+            val id = a.str("transaction_draft_id").orEmpty()
+            // The yes must answer a draft the user has already heard, so it can't come from the turn that created it.
+            confirmPayment(id, userSaidYes = turn.userSaidYes && id !in turn.draftsCreatedThisTurn)
+        },
+        "cancel_transaction" to { a, _ -> cancelPayment(a.str("transaction_draft_id").orEmpty()) },
+    )
+
+    private val rechargeTools = handlers("prepare_mobile_recharge" to { a, turn -> prepareRecharge(a, turn) })
+
+    private val qrTools = handlers(
+        "open_qr_scanner" to { _, _ ->
+            open(Screen.SCAN_QR, lang.pick("QR স্ক্যানার খুলেছি। ক্যামেরা QR কোডের দিকে ধরুন।", "The QR scanner is open. Point the camera at a QR code."))
+        },
+        "prepare_qr_payment" to { a, turn -> prepareQr(a, turn) },
+    )
+
+    private val biometricTools = handlers(
+        "request_biometric_verification" to { a, _ ->
+            when (val r = biometrics.authenticate(lang.pick("ভেরিফাই করুন", "Verify it's you"), a.str("purpose").orEmpty().take(60))) {
+                BiometricResult.Success -> done(lang.pick("ভেরিফাই হয়েছে।", "Verified."))
+                BiometricResult.Cancelled -> fail(Errors.BIOMETRIC_CANCELLED.copy(bn = "ভেরিফাই বাতিল হয়েছে।", en = "Verification was cancelled."))
+                is BiometricResult.Failed -> fail(r.error)
+            }
+        },
+        "get_biometric_status" to { _, _ ->
+            val s = biometrics.status()
+            ok(say = if (s.enrolled) lang.pick("বায়োমেট্রিক চালু আছে।", "Biometrics are set up.") else lang.pick("বায়োমেট্রিক সেট করা নেই।", "Biometrics aren't set up.")) {
+                put("available", s.hardwareAvailable); put("enrolled", s.enrolled); put("device_pin_fallback", s.canAuthenticate)
+                put("preferred_method", settings.current.biometricMethod.key)
+            }
+        },
+        "set_biometric_method" to { a, _ -> setBiometricMethod(a.str("method")) },
+    )
+
+    private val agentTools = handlers(
+        "list_connected_agents" to { _, _ ->
+            val all = AgentKind.entries.map { agents.get(it) }
+            val connected = all.filter { it.connected }.joinToString(", ") { it.agent.label }
+            ok(
+                AssistantCard.Agents(all),
+                if (connected.isEmpty()) lang.pick("কোনো AI এজেন্ট কানেক্ট করা নেই।", "No AI agent is connected.")
+                else lang.pick("কানেক্ট করা আছে: $connected।", "Connected: $connected."),
+            ) { put("agents", JsonArray(all.map { it.toJson() })) }
+        },
+        "connect_agent" to { a, _ ->
+            val agent = AgentKind.fromKey(a.str("agent"))
+            when {
+                agent == null -> fail(INVALID_ARGUMENT)
+                agents.get(agent).connected -> done(lang.pick("${agent.label} আগে থেকেই কানেক্ট করা আছে।", "${agent.label} is already connected."))
+                else -> {
+                    pending.current.value = PendingAction.ConnectAgent(agent)
+                    ok(AssistantCard.Consent(agent), consentText(agent), final = true) { put("status", "waiting_for_user_consent") }
+                }
+            }
+        },
+        "disconnect_agent" to { a, _ ->
+            AgentKind.fromKey(a.str("agent"))?.let {
+                agents.disconnect(it)
+                ok(AssistantCard.Agents(listOf(agents.get(it))), lang.pick("${it.label} ডিসকানেক্ট করা হয়েছে।", "${it.label} is disconnected.")) { put("connected", false) }
+            } ?: fail(INVALID_ARGUMENT)
+        },
+        "set_agent_permissions" to { a, _ -> setAgentPermissions(a) },
+    )
+
+    private val notificationTools = handlers(
+        "get_notifications" to { _, _ ->
+            val all = notices.all().take(10)
+            val unread = all.count { !it.read }
+            ok(
+                AssistantCard.Notices(all.take(5)),
+                lang.pick("${BanglaFormat.toBangla("$unread")}টা নতুন নোটিফিকেশন আছে। ", "You have $unread new notifications. ") +
+                    all.firstOrNull()?.let { lang.pick(it.bodyBn, it.bodyEn) }.orEmpty(),
+            ) {
+                put("unread_count", unread)
+                put("notifications", JsonArray(all.map { n ->
+                    buildJsonObject { put("id", n.id.toString()); put("text", lang.pick(n.bodyBn, n.bodyEn)); put("read", n.read); put("time", BanglaFormat.dateTime(n.timestamp, lang)) }
+                }))
+            }
+        },
+        "mark_notifications_read" to { a, _ ->
+            notices.markRead(a.strings("notification_ids").mapNotNull { it.toLongOrNull() }.ifEmpty { null })
+            done(lang.pick("নোটিফিকেশন পড়া হয়েছে হিসেবে মার্ক করেছি।", "Notifications marked as read."))
+        },
+    )
+
+    private val settingsTools = handlers(
+        "get_settings" to { _, _ ->
+            val s = settings.current
+            ok(say = lang.pick("অ্যাপের ভাষা বাংলা, কথার স্পিড ${BanglaFormat.toBangla("${s.speechRate}")}।", "The app is in English and the speech rate is ${s.speechRate}.")) {
+                put("language", s.language.code); put("voice_language", s.voiceLanguage.code); put("speech_rate", s.speechRate)
+                put("high_contrast", s.contrast != Contrast.STANDARD); put("accessibility_mode", s.accessibilityMode)
+                put("biometric_method", s.biometricMethod.key)
+            }
+        },
+        "update_setting" to { a, _ -> updateSetting(a) },
+        "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
+        "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
+        "lock_app" to { _, _ -> ui.locked.value = true; done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
+        "log_out" to { _, _ -> ui.locked.value = true; done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+    )
+
+    private val helpTools = handlers(
+        "contact_support" to { _, _ ->
+            ui.navigate(Screen.SUPPORT)
+            ok(say = lang.pick("সাপোর্টের হটলাইন ${BanglaFormat.toBangla(HOTLINE)}।", "The support hotline is $HOTLINE.")) {
+                put("hotline", HOTLINE); put("note", "Demo number")
+            }
+        },
+    )
+
+    // Future groups go here: fraudTools, creditTools, healthAndBillTools.
+    private val all: Map<String, Handler> =
+        navigation + voice + accountTools + transactionTools + sendTools + rechargeTools + qrTools +
+            biometricTools + agentTools + notificationTools + settingsTools + helpTools
+
+    val toolNames: Set<String> get() = all.keys
+
+    suspend fun execute(name: String, args: JsonObject, turn: TurnContext): ToolResult {
+        val handler = all[name] ?: return fail(AppError("UNKNOWN_TOOL", "এই কাজটা এখনো করা যায় না।", "That isn't supported yet."))
+        return try {
+            handler(Args(args), turn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(AppError("INTERNAL", "একটা সমস্যা হয়েছে। আবার চেষ্টা করুন।", "Something went wrong. Please try again."))
+        }
+    }
+
+    // ---- Used by both the tools and the Confirm/Cancel buttons ----
+
+    suspend fun confirmPayment(draftId: String, userSaidYes: Boolean): ToolResult =
+        when (val r = drafts.confirm(draftId, userSaidYes, lang)) {
+            is PayResult.Success -> {
+                pending.clear(PendingAction.Pay(draftId))
+                val t = r.txn
+                val number = BanglaFormat.digits(t.phone, lang)
+                val what = when (t.type) {
+                    TxnType.RECHARGE -> lang.pick("$number নম্বরে ${money(t.amount)} রিচার্জ হয়েছে।", "${money(t.amount)} recharged to $number.")
+                    TxnType.PAYMENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পেমেন্ট হয়েছে।", "Paid ${money(t.amount)} to ${t.name(lang)}.")
+                    else -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে।", "Sent ${money(t.amount)} to ${t.name(lang)}.")
+                }
+                ok(
+                    AssistantCard.Success(t, r.newBalance),
+                    what + lang.pick(" এখন ব্যালান্স ${money(r.newBalance)}।", " Your balance is now ${money(r.newBalance)}."),
+                    final = true,
+                ) { put("status", "success"); put("transaction", t.toJson()); amount("new_balance", r.newBalance) }
+            }
+            is PayResult.Failed -> {
+                if (drafts.get(draftId) == null) pending.clear(PendingAction.Pay(draftId))
+                fail(r.error).copy(say = r.error.text(lang), final = true)
+            }
+        }
+
+    fun cancelPayment(draftId: String): ToolResult {
+        pending.clear(PendingAction.Pay(draftId))
+        return if (drafts.cancel(draftId)) done(lang.pick("ঠিক আছে, বাতিল করেছি। টাকা কাটা হয়নি।", "Okay, cancelled. No money was moved."))
+        else fail(Errors.DRAFT_NOT_FOUND)
+    }
+
+    suspend fun connectAgent(agent: AgentKind, permissions: Set<AgentPermission> = AgentPermission.DEFAULT): ToolResult {
+        pending.clear(PendingAction.ConnectAgent(agent))
+        return when (val r = biometrics.authenticate(lang.pick("${agent.label} কানেক্ট করুন", "Connect ${agent.label}"), lang.pick("আপনার পারমিশন ভেরিফাই করুন", "Verify your permission"))) {
+            BiometricResult.Success -> {
+                agents.connect(agent, permissions)
+                ok(
+                    AssistantCard.Agents(listOf(agents.get(agent))),
+                    lang.pick("${agent.label} কানেক্ট হয়েছে। এটা এখন আপনার পার্সোনাল ফাইন্যান্স এজেন্ট।", "${agent.label} is connected as your personal finance agent."),
+                    final = true,
+                ) { put("connected", true) }
+            }
+            BiometricResult.Cancelled -> fail(AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই কানেক্ট করা হয়নি।", "Not verified, so nothing was connected.")).copy(final = true)
+            is BiometricResult.Failed -> fail(r.error).copy(final = true)
+        }
+    }
+
+    fun cancelConsent(agent: AgentKind): ToolResult {
+        pending.clear(PendingAction.ConnectAgent(agent))
+        return done(lang.pick("ঠিক আছে, ${agent.label} কানেক্ট করিনি।", "Okay, ${agent.label} wasn't connected."))
+    }
+
+    // ---- Handlers that need more than a line ----
+
+    private fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.")): ToolResult {
+        ui.navigate(screen)
+        return ok(say = say) { put("opened", screen.key) }.copy(quick = true)
+    }
+
+    private suspend fun search(a: Args): ToolResult {
+        val type = a.str("type")?.let { TxnType.fromKey(it) ?: return fail(INVALID_ARGUMENT) }
+        val from = a.str("date_from")?.let { parseDate(it, endOfDay = false) ?: return fail(INVALID_ARGUMENT) }
+        val to = a.str("date_to")?.let { parseDate(it, endOfDay = true) ?: return fail(INVALID_ARGUMENT) }
+        val min = a.money("min_amount")
+        val max = a.money("max_amount")
+        val query = a.str("query")?.trim().orEmpty()
+        val people = if (query.isEmpty()) emptySet() else contacts.find(query).map { it.phone }.toSet()
+        val found = txns.all().filter { t ->
+            (type == null || t.type == type) &&
+                (from == null || t.timestamp >= from) && (to == null || t.timestamp <= to) &&
+                (min == null || t.amount >= min) && (max == null || t.amount <= max) &&
+                (query.isEmpty() || t.phone in people ||
+                    listOf(t.nameBn, t.nameEn, t.phone, t.note.orEmpty(), t.id).any { it.contains(BanglaFormat.toLatin(query), true) || it.contains(query, true) })
+        }
+        return listTransactions(found)
+    }
+
+    private fun listTransactions(items: List<Txn>, detailed: Boolean = false): ToolResult {
+        if (items.isEmpty()) return ok(say = lang.pick("কোনো লেনদেন পাওয়া যায়নি।", "No transactions found.")) { put("count", 0) }
+        val spoken = items.take(if (detailed) 5 else 3).joinToString(" ") { t ->
+            val m = money(t.amount)
+            when (t.type) {
+                TxnType.SENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} পাঠিয়েছেন $m।", "Sent $m to ${t.nameEn}.")
+                TxnType.RECEIVED -> lang.pick("${t.nameBn} থেকে পেয়েছেন $m।", "Received $m from ${t.nameEn}.")
+                TxnType.RECHARGE -> lang.pick("রিচার্জ করেছেন $m।", "Recharged $m.")
+                TxnType.PAYMENT -> lang.pick("${t.nameBn}-এ পেমেন্ট করেছেন $m।", "Paid $m to ${t.nameEn}.")
+            } + if (detailed) " ${BanglaFormat.dateTime(t.timestamp, lang)}।" else ""
+        }
+        return ok(AssistantCard.Transactions(items.take(20)), spoken) {
+            put("count", items.size)
+            val (credit, debit) = items.partition { it.type.isCredit }
+            amount("total_in", credit.sumOf { it.amount })
+            amount("total_out", debit.sumOf { it.amount })
+            put("transactions", JsonArray(items.take(20).map { it.toJson() }))
+        }
+    }
+
+    private fun contactsResult(found: List<Contact>, listing: Boolean = false): ToolResult {
+        if (found.isEmpty()) return fail(CONTACT_NOT_FOUND)
+        val names = found.joinToString(", ") { it.name(lang) }
+        val ambiguous = !listing && found.size > 1
+        return ok(
+            card = if (listing || ambiguous) AssistantCard.Contacts(found) else null,
+            // A single match is only a step towards something else, so it has nothing to say by itself.
+            say = if (ambiguous) whichOne(found) else names.takeIf { listing },
+        ) {
+            put("ambiguous", ambiguous)
+            if (ambiguous) put("instruction", "Ask the user which one. Do not choose for them.")
+            put("contacts", JsonArray(found.map { c -> buildJsonObject { put("id", c.id); put("name", c.name(lang)); put("phone", c.phone) } }))
+        }
+    }
+
+    private fun whichOne(found: List<Contact>) = lang.pick(
+        "কাকে? ${found.joinToString(" নাকি ") { "${it.nameBn}, শেষে ${BanglaFormat.toBangla(it.phone.takeLast(3))}" }}?",
+        "Which one? ${found.joinToString(" or ") { "${it.nameEn}, ending ${it.phone.takeLast(3)}" }}?",
+    )
+
+    private suspend fun prepareSend(a: Args, turn: TurnContext): ToolResult {
+        val recipient = a.str("recipient").orEmpty()
+        val amount = a.money("amount") ?: return fail(Errors.INVALID_AMOUNT)
+        val matches = contacts.find(recipient)
+        if (matches.size > 1) {
+            return fail(AppError("AMBIGUOUS_RECIPIENT", whichOne(matches), whichOne(matches)))
+                .copy(card = AssistantCard.Contacts(matches), data = contactsResult(matches).data, final = true)
+        }
+        val contact = matches.firstOrNull()
+        val phone = contact?.phone ?: PhoneNumber.normalize(recipient)
+            ?: return fail(if (recipient.any { it.isDigit() }) Errors.INVALID_NUMBER else CONTACT_NOT_FOUND)
+        if (phone == account.get().phone) return fail(Errors.SELF_TRANSFER)
+        return drafted(drafts.create(DraftKind.SEND, contact?.nameBn ?: phone, contact?.nameEn ?: phone, phone, amount, a.str("note")?.take(80)), turn)
+    }
+
+    private suspend fun prepareRecharge(a: Args, turn: TurnContext): ToolResult {
+        val raw = a.str("phone_number").orEmpty()
+        val phone = if (raw.lowercase() in setOf("me", "self", "my", "mine")) account.get().phone
+        else PhoneNumber.normalize(raw) ?: contacts.find(raw).singleOrNull()?.phone ?: return fail(Errors.INVALID_NUMBER)
+        val amount = a.money("amount") ?: return fail(Errors.INVALID_AMOUNT)
+        // The operator follows the number unless the user named one (numbers can be ported).
+        val operator = PhoneOperator.fromKey(a.str("operator")) ?: PhoneOperator.detect(phone)
+        val contact = contacts.find(phone).firstOrNull()
+        return drafted(drafts.create(DraftKind.RECHARGE, contact?.nameBn ?: phone, contact?.nameEn ?: phone, phone, amount, operator = operator), turn)
+    }
+
+    private suspend fun prepareQr(a: Args, turn: TurnContext): ToolResult {
+        val qr = QrPayload.parse(a.str("qr_data").orEmpty()) ?: return fail(Errors.INVALID_QR)
+        if (qr.to == account.get().phone) return fail(Errors.SELF_TRANSFER)
+        val amount = qr.amount ?: a.money("amount")
+            ?: return fail(AppError("AMOUNT_REQUIRED", "${BanglaFormat.ke(qr.name)} কত টাকা দেবেন?", "How much do you want to pay ${qr.name}?"))
+        val known = contacts.find(qr.to).firstOrNull()
+        return drafted(drafts.create(DraftKind.QR_PAYMENT, known?.nameBn ?: qr.name, known?.nameEn ?: qr.name, qr.to, amount), turn)
+    }
+
+    private fun drafted(result: DraftResult, turn: TurnContext): ToolResult = when (result) {
+        is DraftResult.Rejected -> fail(result.error)
+        is DraftResult.Ok -> {
+            val d = result.draft
+            turn.draftsCreatedThisTurn += d.id
+            pending.current.value = PendingAction.Pay(d.id)
+            ok(AssistantCard.Confirm(d), d.readBack(lang), final = true) {
+                put("transaction_draft_id", d.id); put("recipient", d.name(lang)); put("phone", d.phone); amount("amount", d.amount)
+                put("status", "waiting_for_user_yes"); put("expires_in_seconds", DraftManager.TTL_MS / 1000)
+            }
+        }
+    }
+
+    fun consentText(agent: AgentKind) = lang.pick(
+        "${agent.label} আপনার ব্যালান্স আর লেনদেন দেখতে পারবে, কিন্তু নিজে থেকে টাকা পাঠাতে পারবে না। পারমিশন দেবেন? \"হ্যাঁ\" বলুন, তারপর ভেরিফাই করুন।",
+        "${agent.label} will be able to see your balance and transactions, but can't send money by itself. Allow it? Say \"yes\", then verify.",
+    )
+
+    private suspend fun setAgentPermissions(a: Args): ToolResult {
+        val agent = AgentKind.fromKey(a.str("agent")) ?: return fail(INVALID_ARGUMENT)
+        val requested = a.strings("permissions").map { AgentPermission.fromKey(it) ?: return fail(INVALID_ARGUMENT) }.toSet()
+        if (!agents.get(agent).connected) return fail(AppError("NOT_CONNECTED", "${agent.label} কানেক্ট করা নেই।", "${agent.label} isn't connected."))
+        agents.connect(agent, requested)
+        val updated = agents.get(agent)
+        return ok(AssistantCard.Agents(listOf(updated)), lang.pick("${agent.label}-এর পারমিশন আপডেট হয়েছে।", "${agent.label}'s permissions are updated.")) {
+            put("agent", updated.toJson())
+        }
+    }
+
+    private suspend fun updateSetting(a: Args): ToolResult = when (a.str("key")) {
+        "language" -> a.lang("value")?.let { setAppLanguage(it) }
+        "voice_language" -> a.lang("value")?.let { setVoiceLanguage(it) }
+        "speech_rate" -> a.num("value")?.let { setSpeechRate(it) }
+        "accessibility_mode" -> a.bool("value")?.let { setAccessibility(it) }
+        "biometric_method" -> setBiometricMethod(a.str("value"))
+        "high_contrast" -> a.bool("value")?.let { on ->
+            settings.update { it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }
+            done(if (on) lang.pick("হাই কনট্রাস্ট চালু করেছি।", "High contrast is on.") else lang.pick("হাই কনট্রাস্ট বন্ধ করেছি।", "High contrast is off."))
+        }
+        // Anything else (such as the debug biometrics switch) is deliberately out of the model's reach.
+        else -> fail(AppError("UNKNOWN_SETTING", "এই সেটিংটা বদলানো যায় না।", "That setting can't be changed."))
+    } ?: fail(INVALID_ARGUMENT)
+
+    private suspend fun setSpeechRate(rate: Double): ToolResult {
+        if (rate !in 0.5..2.0) return fail(AppError("OUT_OF_RANGE", "স্পিড ০.৫ থেকে ২ এর মধ্যে হতে হবে।", "The rate must be between 0.5 and 2."))
+        settings.update { it.copy(speechRate = rate.toFloat()) }
+        return done(lang.pick("কথার স্পিড বদলেছি।", "Speech rate changed."))
+    }
+
+    private suspend fun setVoiceLanguage(l: Lang): ToolResult {
+        settings.update { it.copy(voiceLanguage = l) }
+        return done(if (l == Lang.BN) lang.pick("এখন বাংলায় বলুন।", "You can speak Bangla now.") else lang.pick("এখন ইংরেজিতে বলুন।", "You can speak English now."))
+    }
+
+    private suspend fun setAppLanguage(l: Lang): ToolResult {
+        settings.update { it.copy(language = l, voiceLanguage = l) }
+        return done(l.pick("এখন থেকে বাংলায় কথা বলব।", "I'll speak English from now on."))
+    }
+
+    private suspend fun setAccessibility(on: Boolean): ToolResult {
+        settings.update { it.copy(accessibilityMode = on) }
+        return done(if (on) lang.pick("অ্যাক্সেসিবিলিটি মোড চালু করেছি।", "Accessibility mode is on.") else lang.pick("অ্যাক্সেসিবিলিটি মোড বন্ধ করেছি।", "Accessibility mode is off."))
+    }
+
+    private suspend fun setBiometricMethod(key: String?): ToolResult {
+        val method = BiometricMethod.entries.firstOrNull { it.key == key } ?: return fail(INVALID_ARGUMENT)
+        settings.update { it.copy(biometricMethod = method) }
+        return done(lang.pick("${method.bn} সেট করেছি।", "${method.en} is now your preference."))
+    }
+
+    // ---- Helpers ----
+
+    private fun handlers(vararg h: Pair<String, Handler>): Map<String, Handler> = mapOf(*h)
+    private fun fail(error: AppError) = ToolResult(error = error, say = error.text(lang))
+    private fun done(say: String, final: Boolean = false) = ok(say = say, final = final) { put("message", say) }
+    private fun ok(card: AssistantCard? = null, say: String? = null, final: Boolean = false, data: JsonObjectBuilder.() -> Unit) =
+        ToolResult(buildJsonObject(data), card = card, say = say, final = final)
+
+    /** Adds both a number the model can compare and a ready-formatted string it can speak. */
+    private fun JsonObjectBuilder.amount(key: String, poisha: Long) {
+        put(key, poisha / 100.0)
+        put("${key}_text", money(poisha))
+    }
+
+    private fun Txn.toJson() = buildJsonObject {
+        put("id", id); put("type", type.key); put("name", name(lang)); put("phone", phone); amount("amount", amount)
+        put("time", BanglaFormat.dateTime(timestamp, lang)); put("status", status.name.lowercase()); note?.let { put("note", it) }
+    }
+
+    private fun AgentConnection.toJson() = buildJsonObject {
+        put("agent", agent.key); put("name", agent.label); put("connected", connected)
+        put("permissions", JsonArray(permissions.map { JsonPrimitive(it.key) }))
+    }
+
+    private fun parseDate(text: String, endOfDay: Boolean): Long? = runCatching {
+        if ("T" in text && text.endsWith("Z")) return Instant.parse(text).toEpochMilli()
+        val day = LocalDate.parse(text.take(10)).let { if (endOfDay) it.plusDays(1) else it }
+        day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - if (endOfDay) 1 else 0
+    }.getOrNull()
+
+    companion object {
+        const val HOTLINE = "09600000000"
+        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "high_contrast", "accessibility_mode", "biometric_method")
+
+        private val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
+        private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
+        private val TXN_NOT_FOUND = AppError("TRANSACTION_NOT_FOUND", "লেনদেনটা পাওয়া যায়নি।", "I couldn't find that transaction.")
+    }
+}
+
+internal typealias Handler = suspend (Args, TurnContext) -> ToolResult
+
+/** Lenient argument reader: models sometimes send numbers as strings, or in Bangla digits. */
+internal class Args(private val json: JsonObject) {
+    fun str(key: String): String? = (json[key] as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+    fun num(key: String): Double? = str(key)?.let { BanglaFormat.toLatin(it).replace(",", "").toDoubleOrNull() }?.takeIf { it.isFinite() }
+    fun money(key: String): Long? = num(key)?.takeIf { it > 0 && it < 1e9 }?.let { Math.round(it * 100) }
+    fun bool(key: String): Boolean? = when (str(key)?.lowercase()) { "true", "on", "1" -> true; "false", "off", "0" -> false; else -> null }
+    fun lang(key: String): Lang? = Lang.entries.firstOrNull { it.code == str(key)?.lowercase() }
+    fun strings(key: String): List<String> = (json[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+}

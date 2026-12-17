@@ -1,0 +1,92 @@
+package com.jumergeconflict.omnipay
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.Room
+import com.jumergeconflict.omnipay.agent.AgentOrchestrator
+import com.jumergeconflict.omnipay.agent.GeminiClient
+import com.jumergeconflict.omnipay.agent.LlmClient
+import com.jumergeconflict.omnipay.agent.PendingActions
+import com.jumergeconflict.omnipay.agent.ToolExecutor
+import com.jumergeconflict.omnipay.data.db.OmniPayDb
+import com.jumergeconflict.omnipay.data.repo.AccountRepo
+import com.jumergeconflict.omnipay.data.repo.AgentRepo
+import com.jumergeconflict.omnipay.data.repo.ContactRepo
+import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.SettingsRepo
+import com.jumergeconflict.omnipay.data.repo.TxnRepo
+import com.jumergeconflict.omnipay.data.seed.SeedData
+import com.jumergeconflict.omnipay.navigation.UiController
+import com.jumergeconflict.omnipay.security.BiometricAuthenticator
+import com.jumergeconflict.omnipay.security.BiometricHelper
+import com.jumergeconflict.omnipay.security.DraftManager
+import com.jumergeconflict.omnipay.security.SwitchableBiometrics
+import com.jumergeconflict.omnipay.voice.AndroidSpeechInput
+import com.jumergeconflict.omnipay.voice.AndroidSpeechOutput
+import com.jumergeconflict.omnipay.voice.SpeechInput
+import com.jumergeconflict.omnipay.voice.SpeechOutput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
+
+class OmniPayApp : Application() {
+    val biometricHelper by lazy { BiometricHelper(this) }
+
+    val container by lazy {
+        AppContainer(
+            db = Room.databaseBuilder(this, OmniPayDb::class.java, "omnipay.db").build(),
+            store = settingsStore,
+            realBiometrics = biometricHelper,
+            speechInput = lazy { AndroidSpeechInput(this) },
+            speechOutput = lazy { AndroidSpeechOutput(this) },
+            llm = GeminiClient(
+                BuildConfig.GEMINI_API_KEY,
+                (listOf(BuildConfig.GEMINI_MODEL) + BuildConfig.GEMINI_FALLBACK_MODELS.split(",")).filter { it.isNotBlank() }.distinct(),
+            ),
+        )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        container.scope.launch { SeedData.seedIfEmpty(container.db) }
+    }
+}
+
+/** Manual DI: one object graph. Tests build it with an in-memory DB and fakes. */
+class AppContainer(
+    val db: OmniPayDb,
+    store: DataStore<Preferences>,
+    realBiometrics: BiometricAuthenticator,
+    speechInput: Lazy<SpeechInput>,
+    speechOutput: Lazy<SpeechOutput>,
+    llm: LlmClient,
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    clock: () -> Long = System::currentTimeMillis,
+) {
+    val settings = SettingsRepo(store, scope)
+    val account = AccountRepo(db, clock)
+    val contacts = ContactRepo(db)
+    val txns = TxnRepo(db)
+    val notices = NoticeRepo(db)
+    val agents = AgentRepo(db)
+
+    val speechInput by speechInput
+    val speechOutput by speechOutput
+    val ui = UiController()
+    val pending = PendingActions()
+
+    val biometrics: BiometricAuthenticator =
+        SwitchableBiometrics(realBiometrics) { BuildConfig.DEBUG && settings.current.fakeBiometrics }
+    val drafts = DraftManager(account, biometrics, clock)
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, drafts, biometrics, ui, pending)
+    val orchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
+
+    /** Speaks in the user's chosen speech rate. */
+    fun say(text: String, onDone: () -> Unit = {}) = speechOutput.speak(text, settings.current.speechRate, onDone)
+}

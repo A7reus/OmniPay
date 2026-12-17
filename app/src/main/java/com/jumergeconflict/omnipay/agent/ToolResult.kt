@@ -1,0 +1,71 @@
+package com.jumergeconflict.omnipay.agent
+
+import com.jumergeconflict.omnipay.data.AgentConnection
+import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Notice
+import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.security.Draft
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** Inline cards in the chat. Always built from tool data, never from model text. */
+sealed interface AssistantCard {
+    data class Balance(val amount: Long) : AssistantCard
+    data class Transactions(val items: List<Txn>) : AssistantCard
+    data class Contacts(val items: List<Contact>) : AssistantCard
+    data class Confirm(val draft: Draft) : AssistantCard
+    data class Success(val txn: Txn, val newBalance: Long) : AssistantCard
+    data class Consent(val agent: AgentKind) : AssistantCard
+    data class Agents(val items: List<AgentConnection>) : AssistantCard
+    data class Notices(val items: List<Notice>) : AssistantCard
+}
+
+/**
+ * [say] is the sentence to speak when the model isn't asked for one: offline, or for anything about moving money,
+ * where the wording must come from code.
+ */
+data class ToolResult(
+    val data: JsonObject = JsonObject(emptyMap()),
+    val error: AppError? = null,
+    val card: AssistantCard? = null,
+    val say: String? = null,
+    /** True when [say] must be spoken as is and the model's turn ends here. */
+    val final: Boolean = false,
+    /** True for simple requests where [say] already answers a short utterance, so a second model call is wasted time. */
+    val quick: Boolean = false,
+) {
+    val ok get() = error == null
+
+    fun toJson(): JsonObject = buildJsonObject {
+        put("ok", ok)
+        if (error == null) {
+            put("data", data)
+        } else {
+            put("error", error.code)
+            put("message_bn", error.bn)
+            put("message_en", error.en)
+            if (data.isNotEmpty()) put("data", data)
+        }
+    }
+}
+
+/** What a bare "yes" currently refers to. */
+sealed interface PendingAction {
+    data class Pay(val draftId: String) : PendingAction
+    data class ConnectAgent(val agent: AgentKind) : PendingAction
+}
+
+class PendingActions {
+    val current = MutableStateFlow<PendingAction?>(null)
+
+    fun clear(action: PendingAction) { current.compareAndSet(action, null) }
+}
+
+/** Facts about the current user turn that tools may need for safety checks. */
+class TurnContext(val userSaidYes: Boolean) {
+    val draftsCreatedThisTurn = mutableSetOf<String>()
+}

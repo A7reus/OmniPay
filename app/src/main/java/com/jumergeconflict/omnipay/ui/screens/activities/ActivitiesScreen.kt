@@ -1,0 +1,93 @@
+package com.jumergeconflict.omnipay.ui.screens.activities
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jumergeconflict.omnipay.AppContainer
+import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.ui.components.EmptyState
+import com.jumergeconflict.omnipay.ui.components.IconBadge
+import com.jumergeconflict.omnipay.ui.components.LabelValue
+import com.jumergeconflict.omnipay.ui.components.OmniScaffold
+import com.jumergeconflict.omnipay.ui.components.ScreenSummary
+import com.jumergeconflict.omnipay.ui.components.TxnRow
+import com.jumergeconflict.omnipay.ui.components.icon
+import com.jumergeconflict.omnipay.ui.theme.LocalLang
+import com.jumergeconflict.omnipay.ui.theme.tr
+import com.jumergeconflict.omnipay.util.BanglaFormat
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ActivitiesScreen(c: AppContainer) {
+    val lang = LocalLang.current
+    val txns by c.txns.transactions.collectAsStateWithLifecycle(null)
+    var filter by rememberSaveable { mutableStateOf<TxnType?>(null) }
+    var selected by remember { mutableStateOf<Txn?>(null) }
+    val shown = txns?.filter { filter == null || it.type == filter }
+
+    ScreenSummary(
+        c.ui,
+        tr("অ্যাক্টিভিটি স্ক্রিন। মোট ${BanglaFormat.toBangla("${shown?.size ?: 0}")}টা লেনদেন। ", "Activity screen, ${shown?.size ?: 0} transactions. ") +
+            shown?.firstOrNull()?.let { tr("সবশেষ: ${it.nameBn}, ${it.type.bn}, ${BanglaFormat.money(it.amount, lang)}।", "Latest: ${it.type.en}, ${it.nameEn}, ${BanglaFormat.money(it.amount, lang)}.") }.orEmpty(),
+    )
+
+    OmniScaffold(Screen.ACTIVITIES.title(lang)) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                val options = listOf(
+                    null to tr("সব", "All"), TxnType.SENT to tr("পাঠানো", "Sent"), TxnType.RECEIVED to tr("পাওয়া", "Received"),
+                    TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"),
+                )
+                options.forEach { (type, label) -> FilterChip(filter == type, { filter = type }, { Text(label) }) }
+            }
+            when {
+                shown == null -> Unit
+                shown.isEmpty() -> EmptyState(tr("এখানে কোনো লেনদেন নেই", "No transactions here"))
+                else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                    items(shown, key = { it.id }) { txn -> TxnRow(txn) { selected = txn } }
+                }
+            }
+        }
+    }
+
+    selected?.let { txn ->
+        ModalBottomSheet({ selected = null }, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                IconBadge(txn.type.icon, size = 64.dp)
+                Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmall)
+                Text(lang.pick(txn.type.bn, txn.type.en), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LabelValue(if (txn.type.isCredit) tr("প্রেরক", "From") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
+                LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
+                LabelValue(tr("সময়", "Time"), BanglaFormat.dateTime(txn.timestamp, lang))
+                LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
+                LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
+                txn.note?.let { LabelValue(tr("নোট", "Note"), it) }
+            }
+        }
+    }
+}

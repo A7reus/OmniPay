@@ -1,0 +1,28 @@
+package com.jumergeconflict.omnipay.navigation
+
+import com.jumergeconflict.omnipay.util.Lang
+
+/** [key] is both the nav route and the name the assistant uses in navigate_to. */
+enum class Screen(val key: String, val bn: String, val en: String, val isTab: Boolean = false, val forAssistant: Boolean = true) {
+    HOME("home", "হোম", "Home", isTab = true),
+    ACTIVITIES("activities", "অ্যাক্টিভিটি", "Activity", isTab = true),
+    SCAN_QR("scan_qr", "স্ক্যান QR", "Scan QR", isTab = true),
+    CREDIT("credit", "ক্রেডিট", "Credit", isTab = true),
+    SETTINGS("settings", "সেটিংস", "Settings", isTab = true),
+    ACCOUNT_HEALTH("account_health", "অ্যাকাউন্ট হেলথ", "Account health"),
+    AI_AGENT("ai_agent", "AI এজেন্ট", "AI agent"),
+    SEND_MONEY("send_money", "টাকা পাঠান", "Send money"),
+    MOBILE_RECHARGE("mobile_recharge", "মোবাইল রিচার্জ", "Mobile recharge"),
+    MY_QR("my_qr", "আমার QR", "My QR"),
+    QR_PAY("qr_pay", "QR পেমেন্ট", "QR payment", forAssistant = false),
+    NOTIFICATIONS("notifications", "নোটিফিকেশন", "Notifications", forAssistant = false),
+    SUPPORT("support", "সাপোর্ট", "Support", forAssistant = false),
+    BILL_PAYMENT("bill_payment", "বিল পেমেন্ট", "Bill payment", forAssistant = false),
+    IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data", forAssistant = false);
+
+    fun title(lang: Lang) = lang.pick(bn, en)
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key }
+    }
+}
