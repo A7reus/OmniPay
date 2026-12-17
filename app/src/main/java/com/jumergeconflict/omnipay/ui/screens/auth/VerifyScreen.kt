@@ -5,17 +5,13 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -63,6 +59,7 @@ import com.jumergeconflict.omnipay.ui.components.CameraPreview
 import com.jumergeconflict.omnipay.ui.components.ErrorText
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.PinPad
+import com.jumergeconflict.omnipay.ui.components.TopAndBottom
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.WordmarkStyle
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -144,6 +141,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
     companion object {
         private const val MAX_REFUSALS = 3
         val NOBODY = AppError("FACE_NOT_SEEN", "মুখ দেখা যায়নি। PIN দিন, অথবা আবার মুখ দেখান।", "I couldn't see your face. Enter your PIN, or try your face again.")
+        val STILL = AppError("FACE_STILL", "মুখ দেখেছি, কিন্তু চোখ বন্ধ করা বা মাথা ঘোরানো দেখিনি। PIN দিন, অথবা আবার মুখ দেখান।", "I saw a face, but no blink or turn of the head. Enter your PIN, or try your face again.")
         val NO_CAMERA = AppError("NO_CAMERA", "ক্যামেরার পারমিশন নেই, তাই মুখ দেখা যাচ্ছে না। PIN দিন।", "The camera isn't allowed, so I can't see your face. Enter your PIN.")
         private val NOT_YOU = AppError("FACE_NOT_MATCHED", "মুখ মেলেনি। PIN দিন, অথবা ভালো আলোতে আবার চেষ্টা করুন।", "Your face didn't match. Enter your PIN, or try again in better light.")
         private val FACE_OFF = AppError("FACE_OFF", "মুখ দিয়ে খোলা এখন বন্ধ আছে। PIN দিলে আবার চালু হবে, যদি সেট করা থাকে।", "Your face can't be used right now. If you've set it up, it works again after you enter your PIN.")
@@ -174,7 +172,7 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
     LifecycleEventEffect(Lifecycle.Event.ON_START) { if (left && m.way == VerifyModel.Way.PIN && m.offerFace && !m.fingerFirst && !m.busy) m.tryFace(); left = false } // coming back to the app looks for the owner again
 
     Surface(Modifier.fillMaxSize().semantics { paneTitle = heading }, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+        TopAndBottom(Modifier.systemBarsPadding(), top = {
             if (title == null) Text("OmniPay", style = WordmarkStyle, color = MaterialTheme.colorScheme.primary)
             else {
                 Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
@@ -190,9 +188,10 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
                     ErrorText(why)
                     Text(ask, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     if (m.busy) CircularProgressIndicator()
-                    PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
                 }
             }
+        }) {
+            if (m.way == VerifyModel.Way.PIN) PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
             if (m.way == VerifyModel.Way.PIN && m.offerFace) Way(Icons.Rounded.Face, tr("মুখ দেখান", "Use your face"), !m.busy) { m.tryFace() }
             if (m.canFinger) Way(Icons.Rounded.Fingerprint, tr("ফিঙ্গারপ্রিন্ট দিন", "Use your fingerprint"), !m.busy) { finger() }
             if (m.way == VerifyModel.Way.FACE) Way(Icons.Rounded.Pin, usePin, true) { m.usePin() }
@@ -233,7 +232,7 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
         if (!seen) return@LaunchedEffect giveUp("nobody seen", VerifyModel.NOBODY)
         delay(TOTAL_MS - NOBODY_MS)
         while (m.busy) delay(100)
-        giveUp("no answer in time, last step $step", VerifyModel.NOBODY)
+        giveUp("no answer in time, last step $step", if (step == LiveFace.Step.NEEDS_MOVEMENT) VerifyModel.STILL else VerifyModel.NOBODY)
     }
 
     Box(Modifier.size(240.dp).clip(CircleShape), Alignment.Center) {
@@ -255,14 +254,17 @@ private fun LookForOwner(c: AppContainer, m: VerifyModel) {
         }
     }
     val lang = LocalLang.current
-    val hint = when {
+    val now = when {
         m.busy || !running -> null
         step == LiveFace.Step.NEEDS_MOVEMENT -> tr("চোখ একটু বন্ধ করে খুলুন, বা মাথা একটু ঘোরান।", "Close your eyes for a moment, or turn your head a little.")
         nobody -> FaceHint.NO_FACE.text(lang)
         turned -> FaceHint.STRAIGHT.text(lang)
         else -> null
     }
-    if (hint != null) SpokenHint(c, hint, wait = 1_200)
+    // One bad frame in between shouldn't flash a message.
+    var hint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(now) { delay(if (now == null) 0 else 700); hint = now }
+    hint?.let { SpokenHint(c, it) }
     Text(
         hint ?: tr("আপনাকে চিনছি…", "Recognising you…"), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,

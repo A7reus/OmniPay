@@ -70,6 +70,7 @@ import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PinPad
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
+import com.jumergeconflict.omnipay.ui.components.TopAndBottom
 import com.jumergeconflict.omnipay.ui.components.micAllowed
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.screens.settings.Choice
@@ -132,7 +133,13 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
 
     Box(Modifier.fillMaxSize().imePadding()) {
         OmniScaffold(if (s.step == AuthStep.WELCOME) "" else s.step.title(lang), if (canGoBack && s.step != AuthStep.FINGERPRINT) ({ vm.back(registered) }) else null) { padding ->
-            Column(
+            if (s.step == AuthStep.PIN) TopAndBottom(Modifier.padding(padding), top = {
+                StepProgress(s.step)
+                Text(prompt, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                ErrorText(s.error?.text(lang))
+                if (s.busy) CircularProgressIndicator()
+            }) { PinPad(s.pin, vm::onPin, vm::onPinFull, enabled = !s.busy) }
+            else Column(
                 Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 112.dp),
                 Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
             ) {
@@ -171,13 +178,6 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
                             PrimaryButton(tr("সব ঠিক আছে", "It's all correct"), vm::next)
                             SecondaryButton(tr("আবার স্ক্যান করুন", "Scan again"), { vm.go(AuthStep.NID) })
                         }
-                        AuthStep.PIN -> {
-                            Mascot(80.dp)
-                            Text(prompt, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                            ErrorText(s.error?.text(lang))
-                            if (s.busy) CircularProgressIndicator()
-                            PinPad(s.pin, vm::onPin, vm::onPinFull, enabled = !s.busy)
-                        }
                         AuthStep.FINGERPRINT -> {
                             Icon(Icons.Rounded.Fingerprint, null, Modifier.size(128.dp), MaterialTheme.colorScheme.primary)
                             Text(prompt, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
@@ -186,7 +186,7 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, registere
                             else PrimaryButton(tr("ফোনে আঙুলের ছাপ যোগ করুন", "Add a finger to the phone"), { context.openFingerprintSettings() })
                             SecondaryButton(tr("পরে করব", "Do it later"), vm::skipFingerprint, enabled = !s.busy)
                         }
-                        AuthStep.NID, AuthStep.FACE -> Unit // these have their own camera screens
+                        AuthStep.NID, AuthStep.FACE, AuthStep.PIN -> Unit // these have their own layouts
                     }
                 }
                 if (s.step == AuthStep.WELCOME || s.step == AuthStep.CONSENT) ErrorText(s.error?.text(lang))

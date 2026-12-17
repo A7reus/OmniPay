@@ -32,9 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -86,16 +88,19 @@ private fun Calendar(label: String, value: LocalDate?, latest: LocalDate, onClos
     }
     DatePickerDialog(
         onClose,
-        confirmButton = { TextButton({ state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }, enabled = state.selectedDateMillis != null) { Text(tr("ঠিক আছে", "OK")) } },
+        confirmButton = { TextButton({ state.selectedDateMillis?.let { onPick(it.day()) } }, enabled = state.selectedDateMillis != null) { Text(tr("ঠিক আছে", "OK")) } },
         dismissButton = { TextButton(onClose) { Text(tr("বাতিল", "Cancel")) } },
     ) {
         InAppLanguage { // inside, because a dialog starts again with the phone's language
-            DatePicker(state, title = { Text(label + tr(": আগে মাস-বছরে চেপে বছর বাছুন", ": tap the month to choose the year first"), Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) })
+            val picked = state.selectedDateMillis?.let { BanglaFormat.date(it.day(), lang) }
+            DatePicker(state, title = { Text(label + tr(": আগে মাস-বছরে চেপে বছর বাছুন", ": tap the month to choose the year first"), Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
+                headline = { Text(picked ?: label, Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) })
         }
     }
 }
 
 private val Lang.locale get() = if (this == Lang.BN) Locale.Builder().setLanguage("bn").setRegion("BD").build() else Locale.ENGLISH
+private fun Long.day() = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 private fun LocalDate.millis() = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 /** Material's calendar follows the phone's language. The app has its own setting, and that should win. */
