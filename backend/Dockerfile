@@ -6,8 +6,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY thresholds.yaml .
 COPY vigil vigil
-# The training data is synthetic and seeded, so the image builds its own model.
-RUN python -m vigil.train
+# The training data is synthetic and seeded, so the image builds its own model. One CPU: the build machine
+# reports none, and joblib's worker pool then hangs.
+RUN LOKY_MAX_CPU_COUNT=1 OMP_NUM_THREADS=1 python -m vigil.train
 RUN useradd --system vigil
 USER vigil
 EXPOSE 8000
