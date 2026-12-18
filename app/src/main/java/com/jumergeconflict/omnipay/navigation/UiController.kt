@@ -23,6 +23,8 @@ sealed interface UiEvent {
     data class Invite(val phone: String, val text: String) : UiEvent
     /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
     data class Speak(val asked: Boolean) : UiEvent
+    /** Make a PDF of this statement and offer to save or share it, once OmniPay has finished talking. */
+    data class ShareStatement(val statement: com.jumergeconflict.omnipay.data.Statement) : UiEvent
 }
 
 /** Screens outside OmniPay that some features need. [key] is the name the assistant uses. */

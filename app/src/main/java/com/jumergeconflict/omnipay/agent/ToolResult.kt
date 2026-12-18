@@ -4,6 +4,9 @@ import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Limit
+import com.jumergeconflict.omnipay.data.Offer
+import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
@@ -19,7 +22,7 @@ sealed interface AssistantCard {
     data class Transactions(val items: List<Txn>) : AssistantCard
     data class Contacts(val items: List<Contact>) : AssistantCard
     data class Confirm(val draft: Draft) : AssistantCard
-    data class Success(val txn: Txn, val newBalance: Long) : AssistantCard
+    data class Success(val txn: Txn, val newBalance: Long, val more: List<Txn> = emptyList(), val missed: List<String> = emptyList()) : AssistantCard
     /** Something a connected AI agent is waiting for. [text] is what the app says about it. */
     data class AgentAsk(val request: AgentRequest, val text: String) : AssistantCard
     data class Report(val action: PendingAction.Report) : AssistantCard
@@ -28,6 +31,9 @@ sealed interface AssistantCard {
     data class Agents(val items: List<AgentLink>) : AssistantCard
     data class Notices(val items: List<Notice>) : AssistantCard
     data class MoneyRequests(val items: List<MoneyRequest>) : AssistantCard
+    data class Schedules(val items: List<Schedule>) : AssistantCard
+    data class Limits(val items: List<Limit>) : AssistantCard
+    data class Offers(val items: List<Offer>) : AssistantCard
 }
 
 /**
@@ -69,6 +75,10 @@ sealed interface PendingAction {
     data class AskMoney(val phone: String, val nameBn: String, val nameEn: String, val amount: Long, val note: String?) : PendingAction
     /** "Pay it now?" about someone's request for money. Yes makes a payment draft, which is read back and confirmed like any other. */
     data class PayRequest(val id: String) : PendingAction
+    /** Setting up a repeating payment. Nothing moves until each one is due and confirmed, but it is read back first. */
+    data class CreateSchedule(val phone: String, val nameBn: String, val nameEn: String, val amount: Long, val note: String?, val monthly: Boolean, val day: Int) : PendingAction
+    /** "Pay it now?" about a repeating payment that is due. Yes makes a payment draft, read back and confirmed like any other. */
+    data class PaySchedule(val id: String) : PendingAction
     data object DeleteAccount : PendingAction
     data object ResetDemo : PendingAction
     /** Turning the voice off by voice is asked about first: misheard, it would silence the app for someone who can't see it. */

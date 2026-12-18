@@ -88,6 +88,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 - **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay electricity, gas, water and internet bills, and text someone that money is waiting for them.
+- **Everyday:** send to several people at once, set up, pay, skip or stop repeating payments, add favourites, hear the day's and month's limits, get a month's statement as a PDF, and hear the cashback offers.
 - **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
 - **Getting around:** open any screen, show or hide the balance on Home, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
 
@@ -127,7 +128,11 @@ Open the demo account (above) so the numbers match. To start again: Settings →
 | 8 | "বিদ্যুৎ বিল দাও, মিটার নম্বর ১২৩৪৫৬৭৮" → "হ্যাঁ" | Finds last month's bill with the sample company নদী বিদ্যুৎ, reads it back, pays it once. Next time "বিদ্যুৎ বিল দাও" is enough |
 | 9 | "করিমের কাছে ২০০ টাকা চাও" → "হ্যাঁ" | Sends করিম a request; no money moves |
 | 10 | "০১৭৮৮৮৮৮৮৮৮ নম্বরে ১০০ টাকা পাঠাও" → "হ্যাঁ", then "ওনাকে জানাও" | Says the number has no OmniPay and the money will wait 7 days, then opens Messages with an invitation. The demo's waiting money is never collected, so it comes back after 7 days |
-| 11 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
+| 11 | "করিম, ফাতেমা আর সুমিকে ১০০ টাকা করে পাঠাও" → "হ্যাঁ" | One read-back for all three, one yes, one identity check, then three payments. Balance down ৳৩০০ |
+| 12 | "নিয়মিত পেমেন্টগুলো বলো" → "হ্যাঁ" → "হ্যাঁ" | The demo's rent of ৳৩,০০০ to নাসরিন আক্তার is due today. The first yes makes the payment draft, the second pays it after checking it's you; the next one is due in a month |
+| 13 | "আমার লিমিট কত বাকি?" | What's left to send, pay and recharge today and this month |
+| 14 | "গত মাসের স্টেটমেন্ট দাও" | Says the month's totals, then opens a PDF of it to save or share |
+| 15 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
 After a question the mic reopens by itself, so there is no need to tap it again.
 
@@ -141,6 +146,17 @@ People come from **the phone's own contacts**. OmniPay asks for them on the Send
 
 - **Request money** (Home → টাকা চান, or "রহিমের কাছে ৫০০ টাকা চাও"): pick an OmniPay contact or number, the amount and, if you like, what it's for. Nothing moves; they see it on their Home screen and in a notification, and can pay or decline it. Requests last 7 days, and you can cancel yours. When someone asks you, Home shows it under the balance and reads it out; paying goes through the same read-back, fraud check, yes and identity check as any payment, for exactly the amount asked.
 - **Bill payment** (Home → বিল পেমেন্ট, or "গ্যাস বিল দাও"): electricity, gas, water and internet, with **four made-up sample companies**. Enter the meter or customer number once; OmniPay finds last month's bill, reads it back and pays it, and remembers the number for next time. Each month's bill can be paid once. The server decides the amount, not the app.
+
+## Everyday payments
+
+All of these are under Home → **আরও** (More) → **সব সেবা** (All services), and each can be asked for by voice.
+
+- **Group send** ("রহিম আর করিমকে ৫০০ টাকা করে পাঠাও"): 2 to 7 people, the same amount or one each. It's read back once and needs one yes and one identity check, which the server ties to every payment of the group; the face alone isn't enough when they add up to ৳5,000. Each person still gets their own fraud check, and if one payment is refused the others still go, and OmniPay says who was missed.
+- **Repeating payments** ("প্রতি মাসের ১ তারিখে আম্মুকে ২০০০ টাকা"): every month (on day 1–28) or every week. **They never pay by themselves.** On the day, OmniPay sends a notification, shows it on Home and offers to pay it; it then goes like any payment, with a read-back, a yes and an identity check, and the next date moves on. You can also skip one date, or stop it. The demo account starts with its rent due today.
+- **Favourites** (প্রিয়): added after a payment, or by voice. They come first when choosing whom to pay, with a star.
+- **Limits:** each day and each month has a limit for sending (৳50,000 a day, ৳3,00,000 a month, 50 payments a day), paying (shops, bills: ৳1,00,000 / ৳5,00,000) and recharging (৳10,000 / ৳50,000), on top of ৳25,000 per payment. Days and months are in Bangladesh time. The Limits screen and "লিমিট কত?" say what's left; the server refuses anything over before asking for a yes.
+- **Statements:** any of the last 12 months, from Activity → **স্টেটমেন্ট** or by voice. The server adds up the month (opening and closing balance, money in and out) and the app makes an A4 PDF in the app's language to save, print or send.
+- **Cashback offers:** 10% back on a bill of ৳200 or more (up to ৳50, once a month), ৳10 back on a recharge of ৳100 or more (once a day), and ৳25 back on a shop payment of ৳500 or more (once a month). It comes by itself right after the payment, as a "ক্যাশব্যাক" entry and a notification. The offers are samples, like the money.
 
 ## AI agents
 
@@ -190,7 +206,7 @@ Then rebuild the debug app; release builds only accept `https`. The API, analyst
 ## How money is protected
 
 In the app, `security/DraftManager.kt` is the only code path that can ask for a payment, for voice and manual flows alike. In order, it requires:
-1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance). For a bill, the amount comes from the server; for a money request, the receiver and amount are the request's and can't be changed;
+1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance; the server adds daily and monthly limits). For a bill, the amount comes from the server; for a money request or a repeating payment, the receiver and amount are the request's or the schedule's and can't be changed. A group send is one draft of up to 7 payments, each with its own fraud check;
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
@@ -207,6 +223,7 @@ Read-backs and success messages are built from the draft, not from model text.
 |---|---|
 | `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
 | `ui/screens/requests/`, `ui/screens/bills/` | Request money (ask, answer, pay) and bill payment |
+| `ui/screens/everyday/`, `agent/EverydayTools.kt` | All services, group send, repeating payments, limits, offers, statements (and their PDF), and their voice tools |
 | `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `Sim` (the account's SIM in this phone), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
 | `kyc/` | Reading the NID, the face scan, face matching |
@@ -248,7 +265,9 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
 - Account Health, Credit and Import Credit Data are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
 - The money isn't real. There is no way to add or withdraw it, and money sent to someone without OmniPay can only be collected by signing up. **Next:** a licensed payment partner.
-- The bill companies are samples with made-up bills. **Next:** real billers through a payment partner.
+- The bill companies are samples with made-up bills, and the cashback offers are samples too. **Next:** real billers and offers through a payment partner.
+- Repeating payments need the owner each time, on purpose: OmniPay never moves money without a yes and an identity check for that payment. The reminder is checked every 10 minutes, so it can come a little after midnight.
+- The demo accounts all share one number, so the fraud records of their payments are shared, but each one's limits, favourites and repeating payments are its own.
 - Money waiting for someone without OmniPay goes back only when the sender's account is next read (any app open does it), not exactly at 7 days.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
 - Every account starts with the same sample balance and history. The hotline number is fake.

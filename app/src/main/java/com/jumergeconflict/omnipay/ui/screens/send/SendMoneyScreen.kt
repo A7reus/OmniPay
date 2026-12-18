@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -106,7 +107,7 @@ internal fun RecipientStep(
         query.isBlank() -> contacts
         isNumber -> contacts.filter { BanglaFormat.toLatin(query).filter(Char::isDigit) in it.phone }
         else -> ContactMatcher.find(query, contacts)
-    }
+    }.sortedByDescending { it.favourite } // favourites first, the rest in their own order
     Column {
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true, leadingIcon = { Icon(Icons.Rounded.Search, null) },
@@ -131,9 +132,13 @@ internal fun RecipientStep(
                 // Everyone is listed. Those without OmniPay can be paid (the money waits for them) but not asked for money.
                 ListRow(
                     ListItemDefaults.segmentedShapes(i, shown.size), contact.name(lang),
-                    supporting = if (contact.onOmniPay == false) "$number · " + tr("OmniPay নেই", "Not on OmniPay") else number,
+                    supporting = listOfNotNull(tr("প্রিয়", "Favourite").takeIf { contact.favourite }, number, tr("OmniPay নেই", "Not on OmniPay").takeIf { contact.onOmniPay == false }).joinToString(" · "),
                     leading = { Avatar(contact.name(lang), container = if (contact.onOmniPay == false) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.tertiaryContainer) },
-                    trailing = if (contact.onOmniPay == true) ({ Icon(Icons.Rounded.Verified, tr("OmniPay আছে", "On OmniPay"), tint = MaterialTheme.colorScheme.primary) }) else null,
+                    trailing = when {
+                        contact.favourite -> ({ Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary) })
+                        contact.onOmniPay == true -> ({ Icon(Icons.Rounded.Verified, tr("OmniPay আছে", "On OmniPay"), tint = MaterialTheme.colorScheme.primary) })
+                        else -> null
+                    },
                 ) { vm.pick(contact) }
             }
         }

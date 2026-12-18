@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS agent_requests_link ON agent_requests (link_id);
 ALTER TABLE entries  -- 'held': waiting for a number without OmniPay to sign up; 'returned': it didn't, so the money came back
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('done', 'held', 'returned'));
 ALTER TABLE entries DROP CONSTRAINT IF EXISTS entries_type_check;
-ALTER TABLE entries ADD CONSTRAINT entries_type_check CHECK (type IN ('sent', 'received', 'recharge', 'payment', 'bill'));
+ALTER TABLE entries ADD CONSTRAINT entries_type_check CHECK (type IN ({types}));
 ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ref TEXT;  -- what the payment settles: "request:<id>" or "bill:<biller>:<account>:<month>"
 CREATE TABLE IF NOT EXISTS held (  -- money sent to a number without OmniPay, waiting for it to sign up: wallet.py
   id TEXT PRIMARY KEY,  -- the payment's id
@@ -142,9 +142,29 @@ CREATE TABLE IF NOT EXISTS bill_payments (  -- each sample bill is paid once: bi
   PRIMARY KEY (scope, biller, account, month)
 );
 CREATE INDEX IF NOT EXISTS bill_payments_owner ON bill_payments (owner, biller, created_at DESC);
+CREATE TABLE IF NOT EXISTS favourites (  -- people the owner pays often, first in the send screen
+  owner TEXT NOT NULL, phone TEXT NOT NULL, name_bn TEXT NOT NULL, name_en TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner, phone)
+);
+CREATE TABLE IF NOT EXISTS schedules (  -- a payment that comes round every month or week. It is asked for, never made by itself: schedules.py
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner TEXT NOT NULL, phone TEXT NOT NULL, name_bn TEXT NOT NULL, name_en TEXT NOT NULL, amount BIGINT NOT NULL CHECK (amount > 0), note TEXT,
+  every TEXT NOT NULL CHECK (every IN ('month', 'week')), day INT NOT NULL,  -- 1-28 for a month, 0-6 (Monday first) for a week
+  next_due DATE NOT NULL, told DATE, active BOOLEAN NOT NULL DEFAULT true, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS schedules_owner ON schedules (owner) WHERE active;
+CREATE TABLE IF NOT EXISTS rewards (  -- cashback given, once per offer and period: offers.py
+  owner TEXT NOT NULL, offer TEXT NOT NULL, period TEXT NOT NULL, transaction_id TEXT NOT NULL, amount BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner, offer, period)
+);
 """
+
+# What a history entry can be. Money comes in with the CREDITS, and goes out with the rest.
+CREDITS = ("received", "cashback", "add_money", "cash_in", "remittance", "loan", "savings_out")
+TYPES = ("sent", "recharge", "payment", "bill", "purchase", "donation", "bank", "cash_out", "loan_repay", "savings", *CREDITS)
+SCHEMA = SCHEMA.replace("{types}", ", ".join(f"'{t}'" for t in TYPES))
 TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices",
-          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments")
+          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments", "favourites", "schedules", "rewards")
 
 
 def open_pool(url: str) -> ConnectionPool:

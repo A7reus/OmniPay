@@ -21,6 +21,12 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     SUPPORT("support", "সাপোর্ট", "Support"),
     FACE_SETUP("face_setup", "ফেস স্ক্যান", "Face scan", forAssistant = false),
     BILL_PAYMENT("bill_payment", "বিল পেমেন্ট", "Bill payment"),
+    SERVICES("services", "সব সেবা", "All services"),
+    GROUP_SEND("group_send", "একসাথে কয়েকজনকে", "Group send"),
+    SCHEDULES("schedules", "নিয়মিত পেমেন্ট", "Repeating payments"),
+    LIMITS("limits", "লিমিট", "Limits"),
+    OFFERS("offers", "অফার", "Offers"),
+    STATEMENTS("statements", "স্টেটমেন্ট", "Statements"),
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data");
 
     /** Not built yet: the screen only says what it will do. */

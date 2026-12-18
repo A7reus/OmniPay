@@ -1,6 +1,7 @@
 """The API. /v1 is for the app (a token per install), /admin is for analysts (X-Admin-Key). Interactive docs at /docs."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import secrets
@@ -14,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, asks, bills, db, mcp_server, oauth, people, push, risk, wallet
+from vigil import agents, asks, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -38,13 +39,15 @@ async def lifespan(app: FastAPI):
         with app.state.pool.connection() as c:
             if seed_demo(c):
                 log.info("loaded the demo accounts")
+    reminders = asyncio.create_task(schedules.keep_telling(app.state.pool))
     yield
+    reminders.cancel()
     await app.state.gemini.http.aclose()
     app.state.pool.close()
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, asks, bills, agents, oauth, mcp_server, push):
+for module in (people, wallet, asks, bills, favourites, schedules, statements, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -77,6 +80,7 @@ class Transfer(BaseModel):
     device_id: str = Field(min_length=1, max_length=64)
     request_id: UUID | None = None  # a send that pays someone's request for money (asks.py)
     bill: bills.BillRef | None = None  # what a bill payment is for (bills.py)
+    schedule_id: UUID | None = None  # a repeating payment that is due (schedules.py)
 
 
 class Report(BaseModel):
@@ -151,6 +155,12 @@ def assess(t: Transfer, request: Request, c: Conn, my: Mine):
         if t.kind != "send":
             raise HTTPException(422, "Only a send can pay a request")
         ref = asks.check(c, my, t.receiver, t.amount_poisha, t.request_id)
+    elif t.schedule_id:
+        if t.kind != "send":
+            raise HTTPException(422, "Only a send can be scheduled")
+        ref = schedules.check(c, my.owner, t.receiver, t.amount_poisha, t.schedule_id)
+    if why := limits.refusal(c, my.owner, t.kind, t.amount_poisha):  # said before the yes, not after it
+        raise HTTPException(409, {"reason": why})
     return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, t.kind, t.device_id, ref)
 
 

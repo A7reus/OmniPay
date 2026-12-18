@@ -48,6 +48,10 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RequestQuote
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
@@ -98,13 +102,14 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
     val stale by c.account.stale.collectAsStateWithLifecycle()
     val unread = notices.count { !it.read }
     val asking by c.asks.waiting.collectAsStateWithLifecycle(emptyList())
+    val due by c.everyday.due.collectAsStateWithLifecycle(emptyList())
 
     ScreenSummary(
         c.ui,
         tr(
             "আপনি হোম স্ক্রিনে আছেন। ব্যালান্স ${BanglaFormat.money(account?.balance ?: 0, lang)}। এখান থেকে টাকা পাঠাতে, রিচার্জ করতে, AI এজেন্ট দেখতে বা QR স্ক্যান করতে পারেন।",
             "You're on the home screen. Your balance is ${BanglaFormat.money(account?.balance ?: 0, lang)}. You can send money, recharge, see AI agents or scan a QR code.",
-        ) + asking.joinToString("") { " " + c.tools.describeAsk(it) },
+        ) + asking.joinToString("") { " " + c.tools.describeAsk(it) } + due.joinToString("") { " " + c.tools.everyday.describe(it) },
     )
 
     Column(
@@ -156,6 +161,28 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
             }
         }
 
+        // A repeating payment is due: it never pays by itself, so the owner is asked here and by voice.
+        if (due.isNotEmpty()) {
+            val touch = rememberTouch()
+            val first = due.first()
+            Surface(
+                { open(Screen.SCHEDULES) }, Modifier.fillMaxWidth().bouncy(touch, 0.97f), shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.tertiaryContainer, interactionSource = touch,
+            ) {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    IconBadge(Icons.Rounded.EventRepeat, container = MaterialTheme.colorScheme.tertiary)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (due.size == 1) tr("${BanglaFormat.ke(BanglaFormat.digits(first.nameBn, lang))} ${BanglaFormat.money(first.amount, lang)} দেওয়ার দিন", "Time to pay ${first.nameEn} ${BanglaFormat.money(first.amount, lang)}")
+                            else tr("${BanglaFormat.toBangla("${due.size}")}টা নিয়মিত পেমেন্ট বাকি", "${due.size} repeating payments due"),
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                        Text(tr("দেখতে চাপুন", "Tap to see"), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
         // One group: the pieces sit close together and only the outer corners are fully round.
         val scheme = MaterialTheme.colorScheme
         val big = MaterialTheme.shapes.extraLarge
@@ -175,6 +202,14 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
                     TileRow(
                         { Tile(tr("মোবাইল রিচার্জ", "Mobile recharge"), Icons.Rounded.PhoneAndroid, it, small, MaterialShapes.Cookie4Sided, badge = scheme.primaryContainer) { open(Screen.MOBILE_RECHARGE) } },
                         { Tile(tr("আমার QR", "My QR"), Icons.Rounded.QrCode2, it, small, MaterialShapes.Slanted, badge = scheme.tertiaryContainer) { open(Screen.MY_QR) } },
+                    )
+                    TileRow(
+                        { Tile(tr("একসাথে কয়েকজনকে", "Group send"), Icons.Rounded.Groups, it, small, MaterialShapes.Flower, badge = scheme.primaryContainer) { open(Screen.GROUP_SEND) } },
+                        { Tile(tr("নিয়মিত পেমেন্ট", "Repeating payments"), Icons.Rounded.EventRepeat, it, small, MaterialShapes.Cookie7Sided, badge = scheme.tertiaryContainer) { open(Screen.SCHEDULES) } },
+                    )
+                    TileRow(
+                        { Tile(tr("অফার", "Offers"), Icons.Rounded.Redeem, it, small, MaterialShapes.Gem, badge = scheme.secondaryContainer) { open(Screen.OFFERS) } },
+                        { Tile(tr("সব সেবা", "All services"), Icons.Rounded.Apps, it, small, MaterialShapes.Square, badge = scheme.primaryContainer) { open(Screen.SERVICES) } },
                     )
                     TileRow(
                         { Tile(tr("অ্যাকাউন্ট হেলথ", "Account health"), Icons.Rounded.MonitorHeart, it, small, MaterialShapes.Pentagon, badge = scheme.secondaryContainer, soon = true) { open(Screen.ACCOUNT_HEALTH) } },

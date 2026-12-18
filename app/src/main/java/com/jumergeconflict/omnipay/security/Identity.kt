@@ -71,7 +71,8 @@ class ServerIdentity(private val backend: Backend) : Identity {
 
     override suspend fun verify(phone: String, proof: Proof, approves: String?, agentRequest: String?) = ask("v1/verify", buildJsonObject {
         put("phone", phone)
-        approves?.let { put("assessment_id", it) }
+        // A group send is approved as one: its payments' ids, joined by commas.
+        approves?.split(",")?.let { ids -> if (ids.size == 1) put("assessment_id", ids[0]) else put("assessment_ids", JsonArray(ids.map { JsonPrimitive(it) })) }
         agentRequest?.let { put("agent_request_id", it) }
         when (proof) {
             is Proof.Face -> { put("method", "face"); put("frames", JsonArray(proof.frames.map { it.json() })) }

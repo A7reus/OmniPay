@@ -221,7 +221,7 @@ class Nothing(BaseModel):
 
 class History(BaseModel):
     limit: int = Field(10, ge=1)
-    type: Literal["sent", "received", "recharge", "payment", "bill"] | None = None
+    type: Literal[db.TYPES] | None = None  # type: ignore[valid-type]
 
 
 class Number(BaseModel):
@@ -262,7 +262,7 @@ def get_balance(request: Request, agent: dict, _: Nothing) -> dict:
 
 @tool("list_transactions", "history", "Transactions", "The user's recent OmniPay transactions, newest first. Amounts in taka (৳).", History, {
     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10, "description": "How many, at most 50"},
-    "type": {"type": "string", "enum": ["sent", "received", "recharge", "payment", "bill"], "description": "Only this kind"}})
+    "type": {"type": "string", "enum": list(db.TYPES), "description": "Only this kind"}})
 def list_transactions(request: Request, agent: dict, a: History) -> dict:
     with _db(request) as c:
         wallet.ensure(c, agent["owner"], agent["owner"])

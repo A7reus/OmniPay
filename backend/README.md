@@ -64,7 +64,7 @@ Safeguards:
 - the check is less than 5 minutes old, belongs to this person and isn't "blocked" (for "danger", the app must also say that the person accepted the risk);
 - a payment of a request or a bill matches it exactly (below);
 - the person proved who they are **for this payment**. From `strong_taka` (৳5,000), a face isn't enough;
-- the amount is within the limits and the balance.
+- the amount is within the limits and the balance, including the day's and month's (below).
 
 The balance, both people's histories and notifications, and the fraud records change together or not at all. Repeating a request returns the first result.
 
@@ -83,6 +83,26 @@ Money can be sent to any number. If the number has no account, the money leaves 
 ### Bills
 
 `vigil/bills.py` has four sample companies (fictional: নদী বিদ্যুৎ, শাপলা গ্যাস, মেঘ পানি, তারা নেট), each an OmniPay account. `POST /v1/bills/lookup` with `{"biller", "account"}` (6–12 digits) answers last month's bill: the customer's name and the amount are made up from the account number, the same every time, and whether it is paid. To pay, the app sends `"kind": "bill"` and `"bill": {"biller", "account"}` to `POST /v1/assess`; the server works out the company and amount itself (`bill_changed` if the app's differ) and pays each month's bill of an account once (`bill_paid`). The demo account's bills are its own, apart from real accounts'. `bill_accounts` in `GET /v1/me` is the last account paid with each company, so the app can offer it next time.
+
+### Group sends
+
+The app judges each payment of a group with its own `POST /v1/assess`, then proves who the person is once for all of them: `POST /v1/verify` takes `assessment_ids` (up to 7) instead of `assessment_id`. The proof approves exactly those checks; a face isn't enough when they add up to `strong_taka` (`face_not_enough`), and an id that isn't this person's live check refuses the whole proof (`no_assessment`). Each payment is then made on its own, so one refused payment doesn't stop the others.
+
+### Repeating payments
+
+`vigil/schedules.py`. `POST /v1/schedules` with `{"phone", "name_bn", "name_en", "amount_poisha", "note", "every": "month"|"week", "day"}` (day 1–28 of the month, or 0–6 with Monday first) keeps one; at most 10 (`too_many_schedules`), never to yourself. **A schedule never pays by itself.** A background task (every `check_minutes`) gives each owner a "Payment due" notice, and a push for real accounts, once per date. `schedules` in `GET /v1/me` lists them with `next_due` and `due`. To pay, the app sends `schedule_id` with an ordinary `POST /v1/assess` (send only): the receiver and amount must be the schedule's (`schedule_changed`) and it must be due (`not_due`); the payment moves `next_due` on, in the same transaction as the money. `POST /v1/schedules/{id}/skip` skips a date, `DELETE /v1/schedules/{id}` stops it. The demo account starts with ৳3,000 rent to নাসরিন আক্তার due today, and her as a favourite.
+
+### Limits
+
+`vigil/limits.py`, numbers under `limits:` in `thresholds.yaml`. Each day and month (Bangladesh time) has a limit for sending, for paying (shops, bills, purchases, donations) and for recharging, and a number of payments a day. They count from the person's own history, apart from money that came back. `POST /v1/assess` refuses a payment over one before the app asks for a yes (409 `day_limit` or `month_limit`), and `POST /v1/payments` checks again. `limits` in `GET /v1/me` has what's used and what's allowed.
+
+### Cashback
+
+`vigil/offers.py`, the offers under `offers:` in `thresholds.yaml`. Right after a payment that qualifies, in the same transaction, the server credits the cashback as a `cashback` entry and sends a notice, once per offer and period (`rewards` table). `offers` in `GET /v1/me` lists them and whether this period's was had.
+
+### Favourites and statements
+
+`PUT /v1/me/favourites` with `{"phone", "name_bn", "name_en"}` keeps a favourite (at most 10, `too_many_favourites`; again renames it), `DELETE /v1/me/favourites/{phone}` removes one; `favourites` in `GET /v1/me` lists them with `on_omnipay`. `GET /v1/me/statement?month=YYYY-MM` adds up a month: opening and closing balance, money in and out, and its entries oldest first, each with its `change`; money that came back counts as no change. A month in the future is a 422. The app draws the PDF.
 
 ## Contacts
 
@@ -116,7 +136,7 @@ Safeguards:
 - Nothing moves without the owner's face or fingerprint in the app. A request expires after 5 minutes.
 - An agent can have 3 requests waiting at once. An account gets at most 5 connection requests an hour.
 - The agent names itself, so the app shows its name but the owner checks the 4-digit code.
-- `DELETE /v1/me/agents/{id}` disconnects an agent: its tokens stop working at once. Deleting the account removes its agents. Starting over (`/v1/me/reset`) keeps them.
+- `DELETE /v1/me/agents/{id}` disconnects an agent: its tokens stop working at once. Deleting the account removes its agents. Starting over (`/v1/me/reset`) keeps them, but resets favourites, repeating payments and cashback.
 - At most 10 calls wait for an answer at once; the rest answer "pending" straight away, so waiting agents can't hold up the app.
 
 The numbers are under `agents:` in `thresholds.yaml`.
@@ -149,7 +169,10 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/money-requests` | Ask an OmniPay account for money |
 | `POST /v1/money-requests/{id}/decline`, `DELETE /v1/money-requests/{id}` | Decline a request to you, or withdraw your own |
 | `POST /v1/bills/lookup` | Last month's bill of an account with a sample company |
-| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, connected agents and what they are asking for |
+| `POST /v1/schedules`, `POST /v1/schedules/{id}/skip`, `DELETE /v1/schedules/{id}` | Keep, skip a date of, or stop a repeating payment |
+| `PUT /v1/me/favourites`, `DELETE /v1/me/favourites/{phone}` | Add, rename or remove a favourite |
+| `GET /v1/me/statement?month=YYYY-MM` | A month's statement |
+| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, favourites, repeating payments, limits, offers, connected agents and what they are asking for |
 | `PUT /v1/me/name` | Change the name |
 | `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
 | `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |
@@ -163,7 +186,7 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `GET /v1/people/{phone}` | Whether the number has an account |
 | `POST /v1/people/lookup` | Which of these numbers have an account |
 | `POST /v1/people` | Sign up |
-| `POST /v1/verify` | Prove who you are by face, fingerprint or PIN. Also logs this phone in |
+| `POST /v1/verify` | Prove who you are by face, fingerprint or PIN, for one payment (`assessment_id`) or a group (`assessment_ids`). Also logs this phone in |
 | `POST /v1/challenge` | One-time text for the fingerprint key to sign |
 | `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a proof from the last 10 minutes |
 

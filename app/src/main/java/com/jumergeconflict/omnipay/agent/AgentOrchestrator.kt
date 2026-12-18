@@ -125,6 +125,8 @@ class AgentOrchestrator(
             PendingAction.VoiceOff -> if (yes) tools.setVoice(false) else tools.leaveAsIs(action)
             is PendingAction.AskMoney -> if (yes) tools.sendAsk(action) else tools.dropAsk(action)
             is PendingAction.PayRequest -> tools.answerPayRequest(action.id, yes)
+            is PendingAction.CreateSchedule -> tools.everyday.answerSchedule(action, yes)
+            is PendingAction.PaySchedule -> tools.everyday.answerDue(action.id, yes)
         }
         result.card?.let(onCard)
         val text = result.say.orEmpty()

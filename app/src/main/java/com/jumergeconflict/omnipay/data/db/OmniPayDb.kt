@@ -73,7 +73,7 @@ interface MoneyRequestDao {
 /** A copy of what the server last said, so there is something to show at once and without internet. The server's version always wins. */
 @Database(
     entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentLink::class, AgentRequest::class, MoneyRequest::class],
-    version = 3, // only a copy of the server's data, so a new version simply starts empty
+    version = 4, // only a copy of the server's data, so a new version simply starts empty
     exportSchema = false,
 )
 abstract class OmniPayDb : RoomDatabase() {

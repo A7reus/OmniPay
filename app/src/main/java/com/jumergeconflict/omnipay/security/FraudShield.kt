@@ -38,18 +38,19 @@ interface FraudShield {
      * Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe".
      * [requestId]: the payment answers someone's request for money. [bill]: it pays that bill.
      */
-    suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String? = null, bill: Bill? = null): Risk?
+    suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
     suspend fun lookUp(phone: String): Risk?
     suspend fun report(phone: String): ReportResult
 }
 
 class VigilClient(private val backend: Backend, private val deviceId: String) : FraudShield {
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?): Risk? = attempt {
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?): Risk? = attempt {
         val body = buildJsonObject {
             put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
-            put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge"; DraftKind.BILL -> "bill" })
+            put("kind", kind.server)
             requestId?.let { put("request_id", it) }
+            scheduleId?.let { put("schedule_id", it) }
             bill?.let { b -> put("bill", buildJsonObject { put("biller", b.biller.key); put("account", b.account) }) }
         }
         try {

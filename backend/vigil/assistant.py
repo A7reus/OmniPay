@@ -28,7 +28,7 @@ PARTS = {"text", "functionCall", "functionResponse", "thought", "thoughtSignatur
 class Turn(BaseModel):
     system: str = Field(min_length=1, max_length=40_000)
     contents: list[dict] = Field(min_length=1, max_length=200)
-    tools: list[dict] = Field(max_length=64)
+    tools: list[dict] = Field(max_length=96)
 
     @field_validator("contents")
     @classmethod

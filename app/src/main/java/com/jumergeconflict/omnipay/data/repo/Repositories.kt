@@ -10,6 +10,9 @@ import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Extras
+import com.jumergeconflict.omnipay.data.Schedule
+import com.jumergeconflict.omnipay.data.Statement
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.RequestStatus
@@ -19,6 +22,7 @@ import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.net.Snapshot
 import com.jumergeconflict.omnipay.net.Wallet
 import com.jumergeconflict.omnipay.security.Draft
+import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Ledger
 import com.jumergeconflict.omnipay.security.PayResult
@@ -41,6 +45,8 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
     private var asked = 0L
     /** The last attempt didn't reach the server, so what is on the screen may be old. */
     val stale = MutableStateFlow(false)
+    /** Repeating payments, limits and offers, from the last answer. */
+    val extras = MutableStateFlow(Extras())
 
     suspend fun ask(question: suspend Wallet.() -> Answer): Answer = lock.withLock { send(question) }
 
@@ -56,7 +62,12 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
         return answer
     }
 
-    private suspend fun save(now: Snapshot) = db.withTransaction {
+    private suspend fun save(now: Snapshot) {
+        extras.value = now.extras
+        saveCopy(now)
+    }
+
+    private suspend fun saveCopy(now: Snapshot) = db.withTransaction {
         db.account().upsert(now.account)
         db.contacts().run { clear(fromPhone = false); insert(now.contacts) }
         db.txns().run { clear(); insert(now.txns) }
@@ -65,7 +76,7 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
         db.moneyRequests().run { clear(); insert(now.asks) }
     }
 
-    suspend fun forget() = lock.withLock { asked = 0; withContext(Dispatchers.IO) { db.clearAllTables() } }
+    suspend fun forget() = lock.withLock { asked = 0; extras.value = Extras(); withContext(Dispatchers.IO) { db.clearAllTables() } }
 
     /** Questions whose answers aren't the whole account. */
     suspend fun <T> quick(question: suspend Wallet.() -> T): T = wallet.question()
@@ -101,6 +112,7 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
 
     /** Only DraftManager calls this, after its checks. The server checks everything again. */
     override suspend fun execute(draft: Draft): PayResult {
+        if (draft.kind == DraftKind.GROUP) return group(draft)
         repeat(TRIES) { n ->
             when (val a = books.ask { pay(draft) }) {
                 is Answer.Ok -> return PayResult.Success(checkNotNull(a.paid), a.now.account.balance)
@@ -109,6 +121,20 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
             }
         }
         return PayResult.Failed(Errors.OUTCOME_UNKNOWN)
+    }
+
+    /** Each person's send is its own payment, approved together. Those that went through stay paid if a later one fails. */
+    private suspend fun group(draft: Draft): PayResult {
+        val paid = mutableListOf<PayResult.Success>()
+        val missed = mutableListOf<Pair<Draft, AppError>>()
+        draft.parts.forEach { part ->
+            when (val r = execute(part)) {
+                is PayResult.Success -> paid += r
+                is PayResult.Failed -> missed += part to r.error
+            }
+        }
+        val first = paid.firstOrNull() ?: return PayResult.Failed(missed.first().second)
+        return PayResult.Success(first.txn, paid.last().newBalance, paid.drop(1).map { it.txn }, missed)
     }
 
     private companion object { const val TRIES = 3 }
@@ -200,6 +226,23 @@ class RequestRepo(private val db: OmniPayDb, private val books: Books, private v
     suspend fun withdraw(id: String): AppError? = books.ask { withdraw(id) }.error()
 
     private fun List<MoneyRequest>.waiting() = filter { it.incoming && it.status == RequestStatus.PENDING && it.expiresAt > clock() }.sortedBy { it.createdAt }
+}
+
+/** Favourites, repeating payments, limits, offers and statements. */
+class EverydayRepo(private val books: Books) {
+    val extras: StateFlow<Extras> = books.extras
+    val due: Flow<List<Schedule>> = books.extras.map { e -> e.schedules.filter { it.due } }
+
+    fun schedules() = extras.value.schedules
+    fun limits() = extras.value.limits
+    fun offers() = extras.value.offers
+
+    suspend fun favourite(c: Contact, on: Boolean): AppError? = books.ask { favourite(c.phone, c.nameBn, c.nameEn, on) }.error()
+    suspend fun schedule(c: Contact, amount: Long, note: String?, monthly: Boolean, day: Int): AppError? =
+        books.ask { schedule(c.phone, c.nameBn, c.nameEn, amount, note, monthly, day) }.error()
+    suspend fun stop(id: String): AppError? = books.ask { stopSchedule(id) }.error()
+    suspend fun skip(id: String): AppError? = books.ask { skipSchedule(id) }.error()
+    suspend fun statement(month: String): Statement? = books.quick { statement(month) }
 }
 
 /** Fuzzy matching on Bangla and English names, tolerant of the spelling variants STT produces. */

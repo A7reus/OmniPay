@@ -18,6 +18,7 @@ import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
 import com.jumergeconflict.omnipay.data.repo.RequestRepo
+import com.jumergeconflict.omnipay.data.repo.EverydayRepo
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
@@ -126,6 +127,7 @@ class AppContainer(
     val notices = NoticeRepo(db, books)
     val agents = AgentRepo(db, books, clock)
     val asks = RequestRepo(db, books, clock)
+    val everyday = EverydayRepo(books)
 
     val speechInput by speechInput
     val speechOutput by speechOutput
@@ -139,7 +141,7 @@ class AppContainer(
     val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val drafts = DraftManager(account, biometrics, shield, clock)
     val owner: OwnerActions = OwnerActions(identity, fingerprint, session, settings, biometrics, account, wallet, ui) { orchestrator.reset() }
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, everyday, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
     val orchestrator: AgentOrchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     init {

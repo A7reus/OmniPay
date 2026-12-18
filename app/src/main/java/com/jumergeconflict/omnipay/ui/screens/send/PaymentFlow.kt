@@ -11,6 +11,11 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jumergeconflict.omnipay.ui.components.PlainButton
+import com.jumergeconflict.omnipay.data.TxnType
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -29,6 +34,7 @@ import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
@@ -83,9 +89,9 @@ interface PickFlow {
  * [request]: pay what someone asked for, straight to the read-back.
  */
 class PaymentFlowViewModel(
-    private val c: AppContainer, private val kind: DraftKind, qr: QrPayload? = null, request: MoneyRequest? = null,
+    private val c: AppContainer, private val kind: DraftKind, qr: QrPayload? = null, request: MoneyRequest? = null, schedule: Schedule? = null,
 ) : ViewModel(), PickFlow {
-    private val _state = MutableStateFlow(PayFlowState(if (qr == null && request == null) PayStep.RECIPIENT else PayStep.AMOUNT))
+    private val _state = MutableStateFlow(PayFlowState(if (qr == null && request == null && schedule == null) PayStep.RECIPIENT else PayStep.AMOUNT))
     override val state = _state.asStateFlow()
     private val lang get() = c.settings.current.language
 
@@ -95,6 +101,10 @@ class PaymentFlowViewModel(
             c.drafts.completed.collect { (id, result) ->
                 if (id == state.value.draft?.id) _state.update { it.copy(step = PayStep.SUCCESS, success = result, busy = false, error = null) }
             }
+        }
+        if (schedule != null) viewModelScope.launch {
+            _state.update { it.copy(recipient = Contact(schedule.phone, schedule.nameBn, schedule.nameEn, schedule.phone)) }
+            prepare(schedule.amount, scheduleId = schedule.id, note = schedule.note)
         }
         if (request != null) viewModelScope.launch {
             _state.update { it.copy(recipient = Contact(request.phone, request.nameBn, request.nameEn, request.phone)) }
@@ -167,12 +177,12 @@ class PaymentFlowViewModel(
         }
     }
 
-    private suspend fun prepare(amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null) {
+    private suspend fun prepare(amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, note: String? = null) {
         val r = state.value.recipient ?: return
         if (state.value.busy) return
         val step = state.value.step
         _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
-        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account, operator = operator, requestId = requestId, bill = bill)) {
+        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId)) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
                 // The user went back while the check was running.
@@ -239,10 +249,19 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
     val success = state.success ?: return
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        SuccessCard(success.txn, success.newBalance)
+        SuccessCard(success.txn, success.newBalance, more = success.more, missed = success.missed.map { it.first.payee(LocalLang.current) })
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
         // They don't know yet that money is waiting for them. The owner tells them from their own phone.
         if (success.txn.status == TxnStatus.HELD) SecondaryButton(tr("মেসেজ দিয়ে ওনাকে জানান", "Tell them by SMS"), { c.ui.send(UiEvent.Invite(success.txn.phone, c.tools.inviteText(success.txn))) })
+        // Someone paid once may well be paid again: one tap puts them first next time.
+        val t = success.txn
+        val contacts by c.contacts.contacts.collectAsStateWithLifecycle(emptyList())
+        val scope = rememberCoroutineScope()
+        if (t.type == TxnType.SENT && success.more.isEmpty() && contacts.none { it.favourite && it.phone == t.phone }) {
+            PlainButton(tr("প্রিয় তালিকায় রাখুন", "Add to favourites"), {
+                scope.launch { c.say(c.tools.everyday.favourite(Contact(t.phone, t.nameBn, t.nameEn, t.phone), true).say.orEmpty()) }
+            }, Modifier.fillMaxWidth())
+        }
     }
 }
 

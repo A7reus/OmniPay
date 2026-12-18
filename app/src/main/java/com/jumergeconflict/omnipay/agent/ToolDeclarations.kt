@@ -23,7 +23,7 @@ object ToolDeclarations {
             // Navigation
             fn("navigate_to", "Open a screen of the app.", "screen!" to enum(Screen.entries.filter { it.forAssistant }.map { it.key })),
             fn("go_back", "Go back to the previous screen."),
-            fn("open_more_menu", "Open or close the home screen's More menu (recharge, my QR, account health, credit import).", "open" to prop("boolean", "Default true")),
+            fn("open_more_menu", "Open or close the home screen's More menu (recharge, my QR, group send, repeating payments, offers, all services, account health, credit import).", "open" to prop("boolean", "Default true")),
             fn("close_assistant", "Close the assistant and show the screen behind it. This is what \"turn off the assistant\" (অ্যাসিস্ট্যান্ট বন্ধ করো) means."),
             fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, its notification settings (to turn them off), the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
             // Voice
@@ -80,6 +80,23 @@ object ToolDeclarations {
                 "action!" to enum(listOf("pay", "decline", "cancel")), "request_id" to str("From list_money_requests; may be left out if only one fits"),
             ),
             fn("invite_to_omnipay", "Open the phone's messages app with an invitation to OmniPay for someone, mentioning money waiting for them. The user presses send.", "recipient!" to str("A contact's name or id, or an 11-digit number")),
+            // Everyday
+            fn(
+                "prepare_group_send", "Send money to 2-7 people in one go: one draft read back once, one yes, one check of who is paying. Does not move money.",
+                "recipients!" to strings("Each person as the user said the name, a contact id, or an 11-digit number"),
+                "amount" to num("Taka each, when everyone gets the same"), "amounts" to strings("Taka for each person, in the same order, when they differ"), "note" to str("Optional"),
+            ),
+            fn(
+                "scheduled_payments", "Repeating payments (rent, a parent's allowance). They never pay by themselves: when one is due the app asks the user, and it is paid only after their yes and a check of who is paying. list also offers to pay the first due one.",
+                "action!" to enum(listOf("list", "create", "pay", "skip", "stop")),
+                "recipient" to str("create: whom to pay; pay/skip/stop: whose one"), "amount" to num("create: taka each time"),
+                "every" to enum(listOf("month", "week")), "day" to int("create: day of the month 1-28, or of the week 0-6 with 0 = Monday. Leave out for today"),
+                "note" to str("create: optional"), "schedule_id" to str("pay/skip/stop: from list, if known"),
+            ),
+            fn("set_favourite", "Add someone to the user's favourites (প্রিয়), who come first when picking whom to pay, or take them off.", "recipient!" to str("A contact's name or id, or an 11-digit number"), "favourite" to prop("boolean", "Default true; false takes them off")),
+            fn("get_limits", "How much more the user can send, pay and recharge today and this month."),
+            fn("make_statement", "A month's statement: says the totals and opens a PDF to save or share.", "month" to str("\"last\" (default), \"this\", or YYYY-MM")),
+            fn("list_offers", "The cashback offers, and which ones the user has already had this time. Cashback comes by itself after a payment."),
             // Bills
             fn(
                 "prepare_bill_payment", "Look up last month's bill with a sample company and create a payment draft. Does not move money.",

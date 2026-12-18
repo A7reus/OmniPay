@@ -170,10 +170,10 @@ def test_a_bill_is_looked_up_then_paid_once(client, owner):
     paid = pay(client, check).json()
     t = paid["transaction"]
     assert (t["type"], t["name_en"], t["note"], t["phone"]) == ("bill", "Nodi Electric", "12345678", b["phone"])
-    assert balance(client) == START_POISHA - b["amount_poisha"]
+    assert balance(client) == START_POISHA - b["amount_poisha"] + min(b["amount_poisha"] // 10, 50_00)  # with the bill cashback (offers.py)
     assert paid["bill_accounts"] == {"electricity": "12345678"}
     assert (bill(client)["paid"], bill(client)["transaction_id"]) == (True, t["id"])
-    assert me(client)["notices"][0]["title_en"] == "Bill paid"
+    assert [n["title_en"] for n in me(client)["notices"][:2]] == ["Cashback", "Bill paid"]
     again = client.post("/v1/assess", headers=APP, json={"receiver": b["phone"], "amount_poisha": b["amount_poisha"], "kind": "bill", "device_id": "phone-1",
                                                          "bill": {"biller": "electricity", "account": "12345678"}})
     assert reason(again) == "bill_paid"

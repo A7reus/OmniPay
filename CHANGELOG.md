@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.11.0 (2026-12-18)
+
+### New
+- **Group send.** Send to 2–7 people at once, the same amount or one each ("করিম, ফাতেমা আর সুমিকে ১০০ টাকা করে পাঠাও"). It is read back once and needs one yes and one identity check; each person still gets their own fraud check. If one payment is refused, the others still go and OmniPay says who was missed.
+- **Repeating payments.** Every month or every week, for rent, a parent's allowance or an instalment. They never pay by themselves: on the day OmniPay sends a notification, shows it on Home and offers to pay it, with the usual read-back, yes and identity check. A date can be skipped, and a repeating payment stopped. The demo account starts with its rent due today.
+- **Favourites.** "Add to favourites" after a payment, or by voice. Favourites come first, with a star, when choosing whom to pay.
+- **Daily and monthly limits** for sending, paying and recharging, in Bangladesh time, with a Limits screen and "লিমিট কত বাকি?". The server refuses a payment over a limit before asking for the yes.
+- **Monthly statements** as a PDF, in the app's language, to save, print or send: Activity → স্টেটমেন্ট, or "গত মাসের স্টেটমেন্ট দাও".
+- **Cashback offers** on bills, recharges and shop payments, credited by themselves right after a qualifying payment, with an Offers screen. The offers are samples.
+- **All services:** one list of every feature, under Home → More.
+
+### Changed
+- Activity has a Cashback filter. Cashback and bills can't be reported as fraud, since there's no person to report.
+- Starting the demo over also resets favourites, repeating payments and cashback.
+- Earlier versions of the app can't read histories with cashback in them: update to this one.
+
 ## 0.10.0 (2026-12-18)
 
 ### New

@@ -47,6 +47,12 @@ import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
 import com.jumergeconflict.omnipay.ui.screens.agents.AiAgentScreen
 import com.jumergeconflict.omnipay.ui.screens.auth.FaceStep
 import com.jumergeconflict.omnipay.ui.screens.comingsoon.ComingSoonScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.GroupSendScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.LimitsScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.OffersScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.SchedulesScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.ServicesScreen
+import com.jumergeconflict.omnipay.ui.screens.everyday.StatementsScreen
 import com.jumergeconflict.omnipay.ui.screens.home.HomeScreen
 import com.jumergeconflict.omnipay.ui.screens.notifications.NotificationsScreen
 import com.jumergeconflict.omnipay.ui.screens.qr.MyQrScreen
@@ -74,7 +80,7 @@ private val Screen.tabIcon
 private val AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs
     get() = listOf(initialState, targetState).all { Screen.fromKey(it.destination.route)?.isTab == true }
 
-private val LIVE = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS, Screen.REQUEST_MONEY)
+private val LIVE = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS, Screen.REQUEST_MONEY, Screen.SCHEDULES)
 private const val REFRESH_MS = 30_000L
 
 private fun NavHostController.open(screen: Screen) = navigate(screen.key) {
@@ -142,7 +148,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             popExitTransition = { if (still || betweenTabs) fadeOut(quick) else fadeOut(quick) + slideOutHorizontally(move()) { it / 4 } },
         ) {
             composable(Screen.HOME.key) { HomeScreen(c, open) }
-            composable(Screen.ACTIVITIES.key) { ActivitiesScreen(c) }
+            composable(Screen.ACTIVITIES.key) { ActivitiesScreen(c, open) }
             composable(Screen.SCAN_QR.key) { ScanQrScreen(c) { open(Screen.QR_PAY) } }
             composable(Screen.SETTINGS.key) { SettingsScreen(c, open) }
             composable(Screen.ACCOUNT.key) { AccountScreen(c, back, open) }
@@ -150,6 +156,12 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.MOBILE_RECHARGE.key) { RechargeScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.REQUEST_MONEY.key) { RequestMoneyScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.BILL_PAYMENT.key) { BillScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.SERVICES.key) { ServicesScreen(c, open, back) }
+            composable(Screen.GROUP_SEND.key) { GroupSendScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.SCHEDULES.key) { SchedulesScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.LIMITS.key) { LimitsScreen(c, back) }
+            composable(Screen.OFFERS.key) { OffersScreen(c, back) }
+            composable(Screen.STATEMENTS.key) { StatementsScreen(c, back) }
             composable(Screen.QR_PAY.key) { QrPayScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MY_QR.key) { MyQrScreen(c, back) }
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }

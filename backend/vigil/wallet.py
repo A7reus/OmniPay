@@ -71,8 +71,9 @@ def ensure(c: db.Connection, owner: str, phone: str) -> None:
             "Nobody from OmniPay will ever call or message you for your PIN or OTP. Don't share them with anyone.", now - timedelta(days=2))
     notice(c, owner, "টাকা পেয়েছেন", "Money received", "আব্বু আপনাকে ৳৩,০০০ পাঠিয়েছেন", "Abbu sent you ৳3,000", now - timedelta(hours=3))
     if owner.startswith("demo:"):
-        from vigil import asks  # here, because asks uses this module too
+        from vigil import asks, schedules  # here, because they use this module too
         asks.sample(c, owner)
+        schedules.sample(c, owner)
 
 
 def _entry(c, owner, ident, kind, bn, en, phone, amount, note, at=None, status="done") -> None:
@@ -90,6 +91,8 @@ def delete(c: db.Connection, owner: str) -> None:
     c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries and notices go with it. Connected agents stay
     c.execute("UPDATE held SET status = 'returned', settled_at = now() WHERE owner = %s AND status = 'held'", (owner,))  # the balance starts again anyway
     asks.forget(c, owner)
+    for table in ("favourites", "schedules", "rewards"):  # a fresh start earns the cashback again
+        c.execute(f"DELETE FROM {table} WHERE owner = %s", (owner,))
 
 
 def _ms(column: str, name: str | None = None) -> str:
@@ -110,7 +113,7 @@ def agent_requests(c: db.Connection, owner: str) -> list[dict]:
 
 def snapshot(c: db.Connection, my: Me) -> dict:
     """Everything the app shows about the account, in one answer."""
-    from vigil import asks, bills
+    from vigil import asks, bills, favourites, limits, offers, schedules
     ensure(c, my.owner, my.phone)
     give_back(c, my.owner)
 
@@ -127,6 +130,10 @@ def snapshot(c: db.Connection, my: Me) -> dict:
         "agent_requests": agent_requests(c, my.owner),
         "money_requests": asks.listed(c, my.owner),
         "bill_accounts": bills.accounts(c, my.owner),
+        "favourites": favourites.listed(c, my),
+        "schedules": schedules.listed(c, my.owner),
+        "limits": limits.listed(c, my.owner),
+        "offers": offers.listed(c, my.owner),
     }
 
 
@@ -170,7 +177,8 @@ def refusal(c: db.Connection, my: Me, kind: str, other: str, amount: int, level:
         return "limit"
     if kind != "recharge" and other == my.phone:
         return "self"
-    return None
+    from vigil import limits
+    return limits.refusal(c, my.owner, kind, amount)
 
 
 def money(poisha: int) -> tuple[str, str]:
@@ -223,7 +231,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
              accepted_risk: bool = False, agent: str | None = None) -> dict:
     """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason.
     Money sent to a number without OmniPay waits for it (see give_back and claim). AI agents may only pay OmniPay accounts."""
-    from vigil import asks, bills, push  # here, because they use this module too
+    from vigil import asks, bills, offers, push, schedules  # here, because they use this module too
     a = c.execute(
         "SELECT *, created_at > now() - interval '5 minutes' AS fresh, coalesce(approved_at > now() - interval '2 minutes', false) AS approved "
         "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
@@ -250,6 +258,8 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         raise _no("bill_changed")
     if (ref or "").startswith("request:"):
         asks.settle(c, my, ref)
+    if (ref or "").startswith("schedule:"):
+        schedules.settle(c, my.owner, ref)
     bill = bills.settle(c, my.owner, ref) if kind == "bill" else None
     if bill:  # the company's own name, and the account it was for
         name_bn, name_en, note = bill[0].name_bn, bill[0].name_en, bill[1]
@@ -300,6 +310,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         push.money_received(other, f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
     if (ref or "").startswith("request:"):
         asks.paid(c, ref, ident)
+    offers.reward(c, my.owner, kind, other, amount, ident)
     return _paid(c, my, ident)
 
 

@@ -13,7 +13,8 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-enum class DraftKind { SEND, RECHARGE, QR_PAYMENT, BILL }
+/** [server] is the kind the server's fraud check and payment know it by. A [GROUP] is several sends, each its own payment. */
+enum class DraftKind(val server: String) { SEND("send"), RECHARGE("recharge"), QR_PAYMENT("payment"), BILL("bill"), GROUP("send") }
 
 data class Draft(
     val id: String,
@@ -31,6 +32,10 @@ data class Draft(
     val requestId: String? = null,
     /** The bill this pays, for [DraftKind.BILL]. */
     val bill: Bill? = null,
+    /** The repeating payment this is, when it is due. */
+    val scheduleId: String? = null,
+    /** For [DraftKind.GROUP]: one send per person, each checked for fraud on its own. [amount] is their total. */
+    val parts: List<Draft> = emptyList(),
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
@@ -48,6 +53,10 @@ data class Draft(
             DraftKind.RECHARGE -> lang.pick(
                 "$number নম্বরে, ${operator?.bn.orEmpty()}, $money রিচার্জ করবেন?",
                 "Recharge $number, ${operator?.en.orEmpty()}, with $money?",
+            )
+            DraftKind.GROUP -> lang.pick(
+                "${BanglaFormat.toBangla("${parts.size}")} জনকে মোট $money: " + parts.joinToString(", ") { "${it.payee(lang)} ${BanglaFormat.money(it.amount, lang)}" } + "। পাঠাবেন?",
+                "Send $money in all to ${parts.size} people: " + parts.joinToString(", ") { "${it.payee(lang)} ${BanglaFormat.money(it.amount, lang)}" } + "?",
             )
             DraftKind.BILL -> bill?.let { b ->
                 val account = BanglaFormat.digits(b.account, lang)
@@ -87,7 +96,8 @@ sealed interface DraftResult {
 }
 
 sealed interface PayResult {
-    data class Success(val txn: Txn, val newBalance: Long) : PayResult
+    /** For a group: [txn] is the first payment, [more] the others, and [missed] the people whose payment didn't go through. */
+    data class Success(val txn: Txn, val newBalance: Long, val more: List<Txn> = emptyList(), val missed: List<Pair<Draft, AppError>> = emptyList()) : PayResult
     data class Failed(val error: AppError) : PayResult
 }
 
@@ -122,12 +132,43 @@ class DraftManager(
         operator: PhoneOperator? = null,
         requestId: String? = null,
         bill: Bill? = null,
+        scheduleId: String? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount, requestId, bill) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
         risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
-        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill)
+        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId)
+        drafts[draft.id] = draft
+        return DraftResult.Ok(draft)
+    }
+
+    /**
+     * Money to 2 to [MAX_GROUP] people at once, each [Recipient] with its own amount. Every send gets its own fraud check; one that
+     * would be refused or blocked stops the whole group, naming the person. One yes and one identity check then pay them all.
+     */
+    suspend fun createGroup(people: List<Recipient>): DraftResult {
+        if (people.size !in 2..MAX_GROUP) return DraftResult.Rejected(Errors.GROUP_SIZE)
+        if (people.map { it.phone }.toSet().size != people.size) return DraftResult.Rejected(Errors.GROUP_TWICE)
+        people.forEach { p -> check(DraftKind.SEND, p.amount, all = false)?.let { return DraftResult.Rejected(it) } }
+        val total = people.sumOf { it.amount }
+        if (total > ledger.balance()) return DraftResult.Rejected(Errors.INSUFFICIENT_BALANCE)
+        val parts = people.map { p ->
+            val risk = shield.assess(DraftKind.SEND, p.phone, p.amount) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+            val error = risk.refusal ?: AppError(Errors.RISK_BLOCKED, risk.bn, risk.en).takeIf { risk.level == RiskLevel.BLOCKED }
+            if (error != null) return DraftResult.Rejected(error.copy(bn = "${p.nameBn}: ${error.bn}", en = "${p.nameEn}: ${error.en}"))
+            Draft("D${ids.incrementAndGet()}", DraftKind.SEND, p.nameBn, p.nameEn, p.phone, p.amount, p.note, createdAt = clock(), risk = risk)
+        }
+        val worst = parts.maxOf { it.risk.level }
+        val warnings = parts.filter { it.risk.text(Lang.BN).isNotEmpty() }
+        val risk = Risk(
+            worst,
+            bn = warnings.joinToString(" ") { "${it.nameBn}: ${it.risk.bn}" }, en = warnings.joinToString(" ") { "${it.nameEn}: ${it.risk.en}" },
+            assessmentId = parts.joinToString(",") { it.risk.assessmentId.orEmpty() }, strong = total >= STRONG,
+            heldDays = parts.maxOf { it.risk.heldDays },
+        )
+        val names = parts.joinToString(", ") { it.nameBn } to parts.joinToString(", ") { it.nameEn }
+        val draft = Draft("D${ids.incrementAndGet()}", DraftKind.GROUP, names.first, names.second, "", total, createdAt = clock(), risk = risk, parts = parts)
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
     }
@@ -142,7 +183,7 @@ class DraftManager(
         val draft = drafts[id] ?: return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
         if (!userSaidYes) return PayResult.Failed(Errors.CONFIRMATION_REQUIRED)
-        check(draft.kind, draft.amount)?.let { return PayResult.Failed(it) }
+        check(draft.kind, draft.amount, all = draft.kind != DraftKind.GROUP)?.let { return PayResult.Failed(it) }
         if (draft.risk.level == RiskLevel.DANGER && warned.add(id)) return PayResult.Failed(Errors.RISK_SECOND_YES)
 
         val money = BanglaFormat.money(draft.amount, lang)
@@ -170,10 +211,11 @@ class DraftManager(
 
     private fun isExpired(d: Draft) = clock() - d.createdAt > TTL_MS
 
-    private suspend fun check(kind: DraftKind, amount: Long): AppError? = when {
+    /** [all]: also one payment's limit. A group's total may be over it; each of its sends may not. */
+    private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true): AppError? = when {
         amount <= 0 -> Errors.INVALID_AMOUNT
         kind == DraftKind.RECHARGE && amount !in RECHARGE_MIN..RECHARGE_MAX -> Errors.RECHARGE_LIMIT
-        amount > MAX_TXN -> Errors.LIMIT_EXCEEDED
+        all && amount > MAX_TXN -> Errors.LIMIT_EXCEEDED
         amount > ledger.balance() -> Errors.INSUFFICIENT_BALANCE
         else -> null
     }
@@ -183,8 +225,14 @@ class DraftManager(
         const val MAX_TXN = 25_000_00L
         const val RECHARGE_MIN = 20_00L
         const val RECHARGE_MAX = 1_000_00L
+        const val MAX_GROUP = 7
+        /** From here a face isn't enough (thresholds.yaml, strong_taka). The server says so for one payment; a group adds up. */
+        const val STRONG = 5_000_00L
     }
 }
+
+/** One person of a group send. */
+data class Recipient(val nameBn: String, val nameEn: String, val phone: String, val amount: Long, val note: String? = null)
 
 object Errors {
     val NO_SERVER = AppError("NO_SERVER", "সার্ভারে কানেক্ট করা যাচ্ছে না। ইন্টারনেট দেখে আবার চেষ্টা করুন।", "Can't reach the server. Check your internet and try again.")
@@ -215,6 +263,12 @@ object Errors {
         "bill_changed" -> BILL_CHANGED
         "too_many_held" -> TOO_MANY_WAITING
         "too_many" -> TOO_MANY_ASKS
+        "day_limit" -> DAY_LIMIT
+        "month_limit" -> MONTH_LIMIT
+        "not_due" -> NOT_DUE
+        "schedule_changed" -> SCHEDULE_CHANGED
+        "too_many_favourites" -> TOO_MANY_FAVOURITES
+        "too_many_schedules" -> TOO_MANY_SCHEDULES
         else -> REFUSED
     }
 
@@ -250,5 +304,13 @@ object Errors {
         "Too much of your money is already waiting for people to join OmniPay. Try again once some of it has arrived or come back.",
     )
     val TOO_MANY_ASKS = AppError("TOO_MANY_ASKS", "আজ অনেকবার টাকা চেয়েছেন। কাল আবার চেষ্টা করুন।", "You've asked for money too many times today. Please try again tomorrow.")
+    val GROUP_SIZE = AppError("GROUP_SIZE", "একসাথে ২ থেকে ৭ জনকে পাঠানো যায়।", "A group send goes to 2 to 7 people.")
+    val GROUP_TWICE = AppError("GROUP_TWICE", "একই জনকে দুবার রাখা হয়েছে।", "Someone is in the group twice.")
+    val DAY_LIMIT = AppError("DAY_LIMIT", "আজকের লিমিট শেষ, তাই এটা হবে না। কাল আবার চেষ্টা করুন। কত বাকি জানতে বলুন \"আমার লিমিট কত\"।", "That's over today's limit, so it can't go through. Try again tomorrow. To hear what's left, ask \"what are my limits\".")
+    val MONTH_LIMIT = AppError("MONTH_LIMIT", "এই মাসের লিমিট শেষ, তাই এটা হবে না। কত বাকি জানতে বলুন \"আমার লিমিট কত\"।", "That's over this month's limit, so it can't go through. To hear what's left, ask \"what are my limits\".")
+    val NOT_DUE = AppError("NOT_DUE", "এই পেমেন্টের দিন এখনো আসেনি, বা এটা আগেই দেওয়া হয়েছে।", "That payment isn't due yet, or it has already been paid.")
+    val SCHEDULE_CHANGED = AppError("SCHEDULE_CHANGED", "নিয়মিত পেমেন্টটা বদলে গেছে। আবার দেখে নিন।", "That repeating payment has changed. Please look at it again.")
+    val TOO_MANY_FAVOURITES = AppError("TOO_MANY_FAVOURITES", "সর্বোচ্চ ১০ জন প্রিয় রাখা যায়। আগে একজনকে সরান।", "You can have at most 10 favourites. Remove one first.")
+    val TOO_MANY_SCHEDULES = AppError("TOO_MANY_SCHEDULES", "সর্বোচ্চ ১০টা নিয়মিত পেমেন্ট রাখা যায়। আগে একটা বন্ধ করুন।", "You can have at most 10 repeating payments. Stop one first.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

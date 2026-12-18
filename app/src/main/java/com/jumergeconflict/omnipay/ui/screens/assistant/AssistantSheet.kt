@@ -6,6 +6,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
+import com.jumergeconflict.omnipay.ui.screens.everyday.LimitList
+import com.jumergeconflict.omnipay.ui.screens.everyday.OfferList
+import com.jumergeconflict.omnipay.ui.screens.everyday.ScheduleList
 import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import com.jumergeconflict.omnipay.ui.components.rememberTouch
 import com.jumergeconflict.omnipay.ui.components.Loading
@@ -235,7 +238,7 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
             val active = pending == action
             ConfirmCard(card.draft, enabled = active, loading = active && busy, onConfirm = { onResolve(action, true) }, onCancel = { onResolve(action, false) })
         }
-        is AssistantCard.Success -> SuccessCard(card.txn, card.newBalance)
+        is AssistantCard.Success -> SuccessCard(card.txn, card.newBalance, more = card.more, missed = card.missed)
         is AssistantCard.AgentAsk -> {
             val action = PendingAction.ApproveAgent(card.request.id)
             val active = pending == action
@@ -286,5 +289,13 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
         is AssistantCard.Notices -> ListGroup(card.items.map { n ->
             { shapes -> ListRow(shapes, lang.pick(n.titleBn, n.titleEn), supporting = lang.pick(n.bodyBn, n.bodyEn), leading = { IconBadge(Icons.Rounded.Notifications) }) }
         })
+        is AssistantCard.Schedules -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The first one that is due can be paid from here; "yes" says the same.
+            val action = (pending as? PendingAction.PaySchedule)?.takeIf { p -> card.items.any { it.id == p.id } }
+            ScheduleList(card.items)
+            if (action != null) YesNo(tr("দিন", "Pay"), { onResolve(action, true) }, tr("এখন না", "Not now"), { onResolve(action, false) }, enabled = true, loading = busy)
+        }
+        is AssistantCard.Limits -> LimitList(card.items)
+        is AssistantCard.Offers -> OfferList(card.items)
     }
 }

@@ -78,6 +78,7 @@ class Proof(BaseModel):
     frames: list[Face] = Field([], max_length=10)
     signature: str = Field("", max_length=200)
     assessment_id: UUID | None = None  # the payment this approves, if it is for one
+    assessment_ids: list[UUID] = Field([], max_length=7)  # or the payments of a group send, approved together
     agent_request_id: UUID | None = None  # or what an AI agent asked for (agents.py)
 
 
@@ -230,12 +231,12 @@ def verify(proof: Proof, request: Request, c: Conn):
     person = c.execute("SELECT *, greatest(0, extract(epoch FROM pin_locked_until - now()))::float8 AS wait FROM people WHERE phone = %s FOR UPDATE", (proof.phone,)).fetchone()
     if not person:
         return _refuse("no_account", 404)
-    payment = None
-    if proof.assessment_id:
-        payment = c.execute("SELECT id, amount_poisha FROM assessments WHERE id = %s AND owner = %s", (proof.assessment_id, proof.phone)).fetchone()
-        if not payment:
+    payments = [*proof.assessment_ids, *([proof.assessment_id] if proof.assessment_id else [])]
+    if payments:
+        found = c.execute("SELECT id, amount_poisha FROM assessments WHERE id = ANY(%s) AND owner = %s", (payments, proof.phone)).fetchall()
+        if len(found) != len(set(payments)):
             return _refuse("no_assessment", 404)
-        if proof.method == "face" and wallet.needs_strong(payment["amount_poisha"]):
+        if proof.method == "face" and wallet.needs_strong(sum(p["amount_poisha"] for p in found)):  # a group counts as one payment of its total
             return _refuse("face_not_enough")
     ask = None
     if proof.agent_request_id:
@@ -275,8 +276,8 @@ def verify(proof: Proof, request: Request, c: Conn):
     # Too many wrong faces turn face login off until the owner proves themselves another way.
     c.execute("UPDATE people SET face_fails = 0, pin_fails = CASE WHEN %s THEN pin_fails ELSE 0 END WHERE phone = %s", (proof.method == "face", proof.phone))
     _log_in(c, request, proof.phone)
-    if payment:
-        c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = %s", (proof.method, payment["id"]))
+    if payments:
+        c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = ANY(%s)", (proof.method, payments))
     if ask:
         c.execute("UPDATE agent_requests SET verified_at = now(), verified_by = %s WHERE id = %s", (proof.method, ask["id"]))
         if ask["assessment_id"]:

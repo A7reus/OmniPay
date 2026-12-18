@@ -47,6 +47,10 @@ import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.ui.components.EmptyState
 import com.jumergeconflict.omnipay.ui.components.IconBadge
 import com.jumergeconflict.omnipay.ui.components.LabelValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.Icons
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
@@ -59,7 +63,7 @@ import com.jumergeconflict.omnipay.util.BanglaFormat
 import kotlinx.coroutines.launch
 
 @Composable
-fun ActivitiesScreen(c: AppContainer) {
+fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
     val lang = LocalLang.current
     val txns by c.txns.transactions.collectAsStateWithLifecycle(null)
     var filter by rememberSaveable { mutableStateOf<TxnType?>(null) }
@@ -72,12 +76,15 @@ fun ActivitiesScreen(c: AppContainer) {
             shown?.firstOrNull()?.let { tr("সবশেষ: ${it.nameBn}, ${it.type.bn}, ${BanglaFormat.money(it.amount, lang)}।", "Latest: ${it.type.en}, ${it.nameEn}, ${BanglaFormat.money(it.amount, lang)}.") }.orEmpty(),
     )
 
-    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true) { padding ->
+    OmniScaffold(Screen.ACTIVITIES.title(lang), tall = true, actions = {
+        TextButton({ open(Screen.STATEMENTS) }) { Icon(Icons.Rounded.Description, null); Text(tr("স্টেটমেন্ট", "Statement"), Modifier.padding(start = 8.dp)) }
+    }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 val options = listOf(
                     null to tr("সব", "All"), TxnType.SENT to tr("পাঠানো", "Sent"), TxnType.RECEIVED to tr("পাওয়া", "Received"),
                     TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"), TxnType.BILL to tr("বিল", "Bill"),
+                    TxnType.CASHBACK to tr("ক্যাশব্যাক", "Cashback"),
                 )
                 options.forEach { (type, label) -> PickChip(label, filter == type, { filter = type }) }
             }
@@ -98,15 +105,16 @@ fun ActivitiesScreen(c: AppContainer) {
                 Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmallEmphasized)
                 Text(lang.pick(txn.type.bn, txn.type.en), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LabelValue(if (txn.type.isCredit) tr("প্রেরক", "From") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
-                LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
+                if (txn.phone.isNotBlank()) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
                 LabelValue(tr("সময়", "Time"), BanglaFormat.dateTime(txn.timestamp, lang))
                 LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
                 LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
-                txn.note?.let {
+                txn.note?.takeIf { txn.type != TxnType.CASHBACK }?.let {
                     if (txn.type == TxnType.BILL) LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang)) else LabelValue(tr("নোট", "Note"), it)
                 }
                 waitingText(txn)?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
-                if (txn.type != TxnType.RECHARGE && txn.type != TxnType.BILL) ReportButton(c, txn)
+                // Only a person or a shop can be reported, not a biller or OmniPay's own rewards.
+                if (txn.type in setOf(TxnType.SENT, TxnType.RECEIVED, TxnType.PAYMENT) && txn.phone.isNotBlank()) ReportButton(c, txn)
             }
         }
     }

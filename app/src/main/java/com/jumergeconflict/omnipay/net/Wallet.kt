@@ -8,6 +8,11 @@ import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Extras
+import com.jumergeconflict.omnipay.data.Limit
+import com.jumergeconflict.omnipay.data.Offer
+import com.jumergeconflict.omnipay.data.Schedule
+import com.jumergeconflict.omnipay.data.Statement
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.RequestStatus
@@ -35,6 +40,7 @@ import java.io.IOException
 data class Snapshot(
     val account: Account, val txns: List<Txn>, val notices: List<Notice>, val contacts: List<Contact>,
     val agents: List<AgentLink> = emptyList(), val requests: List<AgentRequest> = emptyList(), val asks: List<MoneyRequest> = emptyList(),
+    val extras: Extras = Extras(),
 )
 
 sealed interface Answer {
@@ -67,6 +73,15 @@ interface Wallet {
     suspend fun withdraw(request: String): Answer
     /** Last month's bill of one account with a sample company. Null when the server can't be reached. */
     suspend fun bill(biller: Biller, account: String): Bill?
+    /** Adds or removes a favourite. Its name is what the owner calls them. */
+    suspend fun favourite(phone: String, nameBn: String, nameEn: String, on: Boolean): Answer
+    /** A payment that comes round [monthly] or weekly on [day] (1-28, or 0-6 from Monday). It is asked for when due, never made by itself. */
+    suspend fun schedule(phone: String, nameBn: String, nameEn: String, amount: Long, note: String?, monthly: Boolean, day: Int): Answer
+    suspend fun stopSchedule(id: String): Answer
+    /** Leaves out the date that is due, without paying. */
+    suspend fun skipSchedule(id: String): Answer
+    /** One month, "2026-11". Null when the server can't be reached. */
+    suspend fun statement(month: String): Statement?
     suspend fun rename(name: String): Answer
     /** Back to the sample balance and history. */
     suspend fun reset(): Answer
@@ -104,6 +119,22 @@ class ServerWallet(private val backend: Backend) : Wallet {
         val j = backend.call("v1/bills/lookup", buildJsonObject { put("biller", biller.key); put("account", account) }, WAIT)
         Bill(biller, j.text("phone"), j.text("account"), j.text("customer_bn"), j.text("customer_en"), j.text("month_bn"), j.text("month_en"),
             j.number("amount_poisha"), j.getValue("paid").jsonPrimitive.boolean)
+    }
+    override suspend fun favourite(phone: String, nameBn: String, nameEn: String, on: Boolean) =
+        if (on) ask("v1/me/favourites", buildJsonObject { put("phone", phone); put("name_bn", nameBn); put("name_en", nameEn) }, "PUT")
+        else ask("v1/me/favourites/$phone", null, "DELETE")
+    override suspend fun schedule(phone: String, nameBn: String, nameEn: String, amount: Long, note: String?, monthly: Boolean, day: Int) = ask("v1/schedules", buildJsonObject {
+        put("phone", phone); put("name_bn", nameBn); put("name_en", nameEn); put("amount_poisha", amount); note?.let { put("note", it) }
+        put("every", if (monthly) "month" else "week"); put("day", day)
+    })
+    override suspend fun stopSchedule(id: String) = ask("v1/schedules/$id", null, "DELETE")
+    override suspend fun skipSchedule(id: String) = ask("v1/schedules/$id/skip", NOTHING)
+    override suspend fun statement(month: String): Statement? = quietly {
+        val j = backend.call("v1/me/statement?month=$month", null, WAIT)
+        Statement(
+            j.text("month"), j.text("month_bn"), j.text("month_en"), j.text("name_bn"), j.text("name_en"), j.text("phone"),
+            j.number("opening"), j.number("closing"), j.number("money_in"), j.number("money_out"), j.getValue("transactions").jsonArray.mapNotNull { txn(it.jsonObject) },
+        )
     }
     override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
     override suspend fun reset() = ask("v1/me/reset", NOTHING)
@@ -143,10 +174,21 @@ class ServerWallet(private val backend: Backend) : Wallet {
         private fun JsonObject.keys(key: String) = this[key]?.let { v -> (v as? JsonArray)?.joinToString(",") { it.jsonPrimitive.content } }.orEmpty()
         private fun <T> JsonObject.each(key: String, read: (JsonObject) -> T) = getValue(key).jsonArray.map { read(it.jsonObject) }
 
-        private fun txn(j: JsonObject) = Txn(
-            j.text("id"), requireNotNull(TxnType.fromKey(j.text("type"))), j.text("name_bn"), j.text("name_en"), j.text("phone"),
+        /** Null for a kind of entry this version doesn't know, which is left out rather than breaking the whole answer. */
+        private fun txn(j: JsonObject) = TxnType.fromKey(j.text("type"))?.let { type -> Txn(
+            j.text("id"), type, j.text("name_bn"), j.text("name_en"), j.text("phone"),
             j.number("amount"), j.number("timestamp"), note = j["note"]?.jsonPrimitive?.contentOrNull,
             status = TxnStatus.fromKey(j.maybe("status")), heldUntil = j.maybe("held_until")?.toLongOrNull(),
+        ) }
+
+        private fun schedule(j: JsonObject) = Schedule(
+            j.text("id"), j.text("phone"), j.text("name_bn"), j.text("name_en"), j.number("amount"), j.maybe("note"),
+            j.text("every") == "month", j.number("day").toInt(), java.time.LocalDate.parse(j.text("next_due")), j.getValue("due").jsonPrimitive.boolean,
+        )
+
+        private fun limit(j: JsonObject) = Limit(
+            j.text("kind"), j.text("name_bn"), j.text("name_en"), j.number("per_payment"), j.number("day"), j.number("day_used"),
+            j.number("day_count").toInt(), j.number("day_count_used").toInt(), j.number("month"), j.number("month_used"),
         )
 
         private fun moneyRequest(j: JsonObject) = MoneyRequest(
@@ -161,12 +203,23 @@ class ServerWallet(private val backend: Backend) : Wallet {
                     billAccounts = (j["bill_accounts"] as? JsonObject)?.entries?.joinToString(";") { (k, v) -> "$k=${v.jsonPrimitive.content}" }.orEmpty(),
                 )
             },
-            txns = j.each("transactions", ::txn),
+            txns = j.each("transactions", ::txn).filterNotNull(),
             notices = j.each("notices") { Notice(it.number("id"), it.text("title_bn"), it.text("title_en"), it.text("body_bn"), it.text("body_en"), it.number("timestamp"), it.getValue("read").jsonPrimitive.boolean) },
-            contacts = j.each("contacts") { Contact(it.text("id"), it.text("name_bn"), it.text("name_en"), it.text("phone"), onOmniPay = true) },
+            contacts = j.each("contacts") { Contact(it.text("id"), it.text("name_bn"), it.text("name_en"), it.text("phone"), onOmniPay = true) }.let { people ->
+                // A favourite is listed under the name the owner gave it, in place of a sample person with the same number.
+                val favourites = j["favourites"]?.let { j.each("favourites") { f ->
+                    Contact("fav:${f.text("phone")}", f.text("name_bn"), f.text("name_en"), f.text("phone"), onOmniPay = f.maybe("on_omnipay")?.toBooleanStrictOrNull(), favourite = true)
+                } }.orEmpty()
+                favourites + people.filter { p -> favourites.none { it.phone == p.phone } }
+            },
             agents = j["agents"]?.let { j.each("agents") { a -> AgentLink(a.text("id"), a.text("name"), a.keys("scopes"), a.number("created_at"), a.maybe("last_used_at")?.toLongOrNull()) } }.orEmpty(),
             requests = j["agent_requests"]?.let { j.each("agent_requests", ::request).filterNotNull() }.orEmpty(),
             asks = j["money_requests"]?.let { j.each("money_requests", ::moneyRequest) }.orEmpty(),
+            extras = Extras(
+                schedules = j["schedules"]?.let { j.each("schedules", ::schedule) }.orEmpty(),
+                limits = j["limits"]?.let { j.each("limits", ::limit) }.orEmpty(),
+                offers = j["offers"]?.let { j.each("offers") { o -> Offer(o.text("id"), o.text("bn"), o.text("en"), o.getValue("used").jsonPrimitive.boolean) } }.orEmpty(),
+            ),
         )
 
         /** One request an agent is waiting on. Kinds this app doesn't know yet are left out. */

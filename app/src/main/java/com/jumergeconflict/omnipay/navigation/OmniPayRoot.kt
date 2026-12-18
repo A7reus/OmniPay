@@ -58,6 +58,7 @@ import com.jumergeconflict.omnipay.ui.screens.auth.VerifyScreen
 import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import com.jumergeconflict.omnipay.ui.theme.pageColor
 import com.jumergeconflict.omnipay.voice.SpeechState
+import com.jumergeconflict.omnipay.ui.screens.everyday.StatementPdf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -76,10 +77,15 @@ fun OmniPayRoot(c: AppContainer) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it is UiEvent.OpenPhone || it is UiEvent.Invite) launch {
+            if (it is UiEvent.OpenPhone || it is UiEvent.Invite || it is UiEvent.ShareStatement) launch {
                 delay(500) // the answer is on its way to the voice
                 withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
-                if (it is UiEvent.OpenPhone) context.open(it.page) else if (it is UiEvent.Invite) context.text(it.phone, it.text)
+                when (it) {
+                    is UiEvent.OpenPhone -> context.open(it.page)
+                    is UiEvent.Invite -> context.text(it.phone, it.text)
+                    is UiEvent.ShareStatement -> StatementPdf.share(context, it.statement, c.settings.current.language)
+                    else -> Unit
+                }
             }
         }
     }

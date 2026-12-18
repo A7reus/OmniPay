@@ -118,7 +118,7 @@ class ToolExecutorTest {
         assertEquals(2, ok("search_transactions", """{"min_amount":3000}""").data.getValue("count").jsonPrimitive.int)
         assertEquals(0, ok("search_transactions", """{"date_to":"2001-01-01"}""").data.getValue("count").jsonPrimitive.int)
         assertEquals("INVALID_ARGUMENT", error("search_transactions", """{"date_from":"yesterday"}"""))
-        assertEquals("INVALID_ARGUMENT", error("search_transactions", """{"type":"loan"}"""))
+        assertEquals("INVALID_ARGUMENT", error("search_transactions", """{"type":"lottery"}"""))
         ok("get_transaction_details", """{"transaction_id":"txn7k2m15"}""")
         assertEquals("TRANSACTION_NOT_FOUND", error("get_transaction_details", """{"transaction_id":"TXN0"}"""))
         assertEquals(2, ok("read_transactions_aloud", """{"transaction_ids":["TXN7K2M15","TXN7K2M01"]}""").data.getValue("count").jsonPrimitive.int)
@@ -473,5 +473,5 @@ class ToolExecutorTest {
         assertEquals(null, c.pending.current.value)
     }
 
-    @Test fun `the server takes this many tools`() = assertTrue("${ToolDeclarations.all.size}", ToolDeclarations.all.size <= 64) // MAX in backend/vigil/assistant.py
+    @Test fun `the server takes this many tools`() = assertTrue("${ToolDeclarations.all.size}", ToolDeclarations.all.size <= 96) // MAX in backend/vigil/assistant.py
 }

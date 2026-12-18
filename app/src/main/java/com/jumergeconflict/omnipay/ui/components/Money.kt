@@ -30,6 +30,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.CreditScore
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -210,6 +218,14 @@ val TxnType.icon
         TxnType.RECHARGE -> Icons.Rounded.PhoneAndroid
         TxnType.PAYMENT -> Icons.Rounded.Storefront
         TxnType.BILL -> Icons.AutoMirrored.Rounded.ReceiptLong
+        TxnType.PURCHASE -> Icons.Rounded.ShoppingBag
+        TxnType.DONATION -> Icons.Rounded.VolunteerActivism
+        TxnType.BANK, TxnType.ADD_MONEY -> Icons.Rounded.AccountBalance
+        TxnType.CASH_OUT, TxnType.CASH_IN -> Icons.Rounded.Payments
+        TxnType.LOAN, TxnType.LOAN_REPAY -> Icons.Rounded.CreditScore
+        TxnType.SAVINGS, TxnType.SAVINGS_OUT -> Icons.Rounded.Savings
+        TxnType.CASHBACK -> Icons.Rounded.Redeem
+        TxnType.REMITTANCE -> Icons.Rounded.Public
     }
 
 /** Money that went to a number without OmniPay: still waiting for them, or back with the sender. */
@@ -252,6 +268,7 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.RECHARGE -> tr("মোবাইল রিচার্জ", "Mobile recharge")
     DraftKind.QR_PAYMENT -> tr("QR পেমেন্ট", "QR payment")
     DraftKind.BILL -> tr("বিল পেমেন্ট", "Bill payment")
+    DraftKind.GROUP -> tr("একসাথে কয়েকজনকে", "Group send")
 }
 
 /** Something to know before saying yes that isn't a warning, such as money that will wait for its receiver. */
@@ -293,7 +310,9 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         }
         Spacer(Modifier.height(8.dp))
         val bill = draft.bill
-        if (bill != null) {
+        if (draft.kind == DraftKind.GROUP) {
+            draft.parts.forEach { p -> LabelValue(BanglaFormat.digits(p.payee(lang), lang), BanglaFormat.money(p.amount, lang)) }
+        } else if (bill != null) {
             LabelValue(tr("কোম্পানি", "Company"), bill.biller.name(lang))
             LabelValue(bill.biller.number(lang), BanglaFormat.digits(bill.account, lang))
             LabelValue(tr("গ্রাহক", "Customer"), bill.customer(lang))
@@ -338,20 +357,25 @@ fun SuccessCheck(size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier) {
+fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more: List<Txn> = emptyList(), missed: List<String> = emptyList()) {
     val lang = LocalLang.current
     OmniCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             SuccessCheck(112.dp, Modifier.padding(vertical = 8.dp))
             Text(tr("সফল হয়েছে!", "Success!"), style = MaterialTheme.typography.titleLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-            Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmallEmphasized)
+            Text(BanglaFormat.money(txn.amount + more.sumOf { it.amount }, lang), style = MaterialTheme.typography.displaySmallEmphasized)
         }
         Spacer(Modifier.height(8.dp))
-        LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
-        if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
-        else if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
-        LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
+        if (more.isNotEmpty()) {  // a group send: who got what
+            (listOf(txn) + more).forEach { t -> LabelValue(BanglaFormat.digits(t.name(lang), lang), BanglaFormat.money(t.amount, lang)) }
+            if (missed.isNotEmpty()) { Spacer(Modifier.height(12.dp)); InfoNotice(tr("যায়নি: ", "Not sent: ") + missed.joinToString(", ")) }
+        } else {
+            LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
+            if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
+            else if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
+            LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
+        }
         LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
-        waitingText(txn)?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
+        (listOf(txn) + more).firstNotNullOfOrNull { waitingText(it) }?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
     }
 }

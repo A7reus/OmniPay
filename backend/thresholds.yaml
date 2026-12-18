@@ -46,3 +46,38 @@ held:
 requests:
   days: 7             # a request for money stays open this long
   per_day: 20         # requests one account may make a day, so nobody can flood someone with them
+limits:
+  # Daily and monthly totals per kind of payment, on top of max_taka for each one (limits.py). Days and months are Bangladesh time.
+  send:     {day_taka: 50000,  month_taka: 300000, day_count: 50}
+  payment:  {day_taka: 100000, month_taka: 500000, day_count: 100}   # QR, bills, shops, tickets, donations
+  recharge: {day_taka: 10000,  month_taka: 50000,  day_count: 30}
+favourites:
+  most: 10
+schedules:
+  most: 10            # repeating payments one account may have
+  check_minutes: 10   # how often the server looks for ones that came due, to tell their owners
+offers:
+  # Cashback in demo money, given right after a payment that qualifies, once per period (offers.py).
+  - id: bill_cashback
+    kinds: [bill]
+    min_taka: 200
+    percent: 10
+    max_taka: 50
+    per: month
+    bn: "বিল দিলে ১০% ক্যাশব্যাক, সর্বোচ্চ ৳৫০, মাসে একবার। ৳২০০ বা তার বেশি বিলে।"
+    en: "10% cashback on a bill, up to ৳50, once a month. For bills of ৳200 or more."
+  - id: recharge_cashback
+    kinds: [recharge]
+    min_taka: 100
+    flat_taka: 10
+    per: day
+    bn: "৳১০০ বা তার বেশি রিচার্জে ৳১০ ক্যাশব্যাক, দিনে একবার।"
+    en: "৳10 cashback on a recharge of ৳100 or more, once a day."
+  - id: shop_cashback
+    kinds: [payment]
+    merchant: true      # only to a shop's account
+    min_taka: 500
+    flat_taka: 25
+    per: month
+    bn: "দোকানে QR দিয়ে ৳৫০০ বা তার বেশি পেমেন্টে ৳২৫ ক্যাশব্যাক, মাসে একবার।"
+    en: "৳25 cashback on a QR payment of ৳500 or more at a shop, once a month."

@@ -20,6 +20,7 @@ import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
 import com.jumergeconflict.omnipay.data.repo.RequestRepo
+import com.jumergeconflict.omnipay.data.repo.EverydayRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
@@ -72,6 +73,7 @@ class ToolExecutor(
     private val notices: NoticeRepo,
     private val agents: AgentRepo,
     private val asks: RequestRepo,
+    private val everydayRepo: EverydayRepo,
     private val settings: SettingsRepo,
     private val session: SessionRepo,
     private val drafts: DraftManager,
@@ -85,8 +87,8 @@ class ToolExecutor(
     /** Out loud, now, without waiting for the answer to be read. */
     private val speak: (String) -> Unit = {},
 ) {
-    private val lang get() = settings.current.language
-    private fun money(amount: Long) = BanglaFormat.money(amount, lang)
+    internal val lang get() = settings.current.language
+    internal fun money(amount: Long) = BanglaFormat.money(amount, lang)
 
     private val navigation = handlers(
         "navigate_to" to { a, _ ->
@@ -334,10 +336,12 @@ class ToolExecutor(
         "call_support" to { _, _ -> leaveFor(PhonePage.CALL_SUPPORT, lang.pick("হটলাইনের নম্বর বসিয়ে ফোনের ডায়ালার খুলছি। কল করার বোতাম চাপুন।", "Opening the phone's dialer with the hotline number. Press the call button.")) },
     )
 
-    // Future groups go here: creditTools, healthTools.
+    /** Group sends, favourites, repeating payments, limits, statements and offers. */
+    val everyday = EverydayTools(this, everydayRepo, account, contacts, drafts, pending, ui)
+
     private val all: Map<String, Handler> =
         navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + requestTools + billTools + qrTools +
-            biometricTools + agentTools + notificationTools + settingsTools + helpTools
+            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers
 
     val toolNames: Set<String> get() = all.keys
 
@@ -360,7 +364,12 @@ class ToolExecutor(
                 pending.clear(PendingAction.Pay(draftId))
                 val t = r.txn
                 val number = BanglaFormat.digits(t.phone, lang)
+                val group = listOf(t) + r.more
                 val what = when {
+                    r.more.isNotEmpty() -> lang.pick(
+                        "${BanglaFormat.toBangla("${group.size}")} জনকে মোট ${money(group.sumOf { it.amount })} পাঠানো হয়েছে।",
+                        "Sent ${money(group.sumOf { it.amount })} in all to ${group.size} people.",
+                    )
                     t.type == TxnType.RECHARGE -> lang.pick("$number নম্বরে ${money(t.amount)} রিচার্জ হয়েছে।", "${money(t.amount)} recharged to $number.")
                     t.type == TxnType.PAYMENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পেমেন্ট হয়েছে।", "Paid ${money(t.amount)} to ${t.name(lang)}.")
                     t.type == TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল ${money(t.amount)} দেওয়া হয়েছে।", "Paid the ${money(t.amount)} bill to ${t.name(lang)}.")
@@ -369,9 +378,12 @@ class ToolExecutor(
                         "Sent ${money(t.amount)} to ${t.name(lang)}. It waits until they join OmniPay. To text them about it, say \"tell them\".",
                     )
                     else -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে।", "Sent ${money(t.amount)} to ${t.name(lang)}.")
-                }
+                } + if (r.missed.isEmpty()) "" else lang.pick( // part of a group that didn't go: said, so nobody thinks it did
+                    " ${r.missed.joinToString(", ") { it.first.nameBn }}-এর টাকা যায়নি: ${r.missed.first().second.bn}",
+                    " Not sent to ${r.missed.joinToString(", ") { it.first.nameEn }}: ${r.missed.first().second.en}",
+                )
                 ok(
-                    AssistantCard.Success(t, r.newBalance),
+                    AssistantCard.Success(t, r.newBalance, r.more, r.missed.map { it.first.payee(lang) }),
                     what + if (sayBalance) lang.pick(" এখন ব্যালান্স ${money(r.newBalance)}।", " Your balance is now ${money(r.newBalance)}.") else "",
                     final = true,
                 ) { put("status", "success"); put("transaction", t.toJson()); amount("new_balance", r.newBalance) }
@@ -531,7 +543,7 @@ class ToolExecutor(
 
     // ---- The account itself. Words and checks are the same whether it is tapped or spoken. ----
 
-    private fun askFirst(action: PendingAction, title: Pair<String, String>, text: Pair<String, String>, yes: Pair<String, String>): ToolResult {
+    internal fun askFirst(action: PendingAction, title: Pair<String, String>, text: Pair<String, String>, yes: Pair<String, String>): ToolResult {
         pending.current.value = action
         val t = lang.pick(title.first, title.second)
         val body = lang.pick(text.first, text.second)
@@ -604,7 +616,7 @@ class ToolExecutor(
     }
 
     /** Finds the one person or number meant, or asks which. */
-    private suspend fun withPerson(recipient: String, block: suspend (Contact) -> ToolResult): ToolResult {
+    internal suspend fun withPerson(recipient: String, block: suspend (Contact) -> ToolResult): ToolResult {
         val matches = contacts.find(recipient)
         if (matches.size > 1) {
             return fail(AppError("AMBIGUOUS_RECIPIENT", whichOne(matches), whichOne(matches)))
@@ -616,7 +628,7 @@ class ToolExecutor(
         return if (person.phone == account.get().phone) fail(AppError("OWN_NUMBER", "এটা আপনার নিজের নম্বর।", "That's your own number.")) else block(person)
     }
 
-    private fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.") + if (screen.isComingSoon) lang.pick(" এটা শীঘ্রই আসছে।", " It's coming soon.") else ""): ToolResult {
+    internal fun open(screen: Screen, say: String = lang.pick("${screen.bn} খুলেছি।", "Opened ${screen.en}.") + if (screen.isComingSoon) lang.pick(" এটা শীঘ্রই আসছে।", " It's coming soon.") else ""): ToolResult {
         ui.navigate(screen)
         return ok(say = say) { put("opened", screen.key) }.copy(quick = true)
     }
@@ -649,9 +661,11 @@ class ToolExecutor(
                 TxnType.RECHARGE -> lang.pick("রিচার্জ করেছেন $m।", "Recharged $m.")
                 TxnType.PAYMENT -> lang.pick("${t.nameBn}-এ পেমেন্ট করেছেন $m।", "Paid $m to ${t.nameEn}.")
                 TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল দিয়েছেন $m।", "Paid a $m bill to ${t.nameEn}.")
+                TxnType.CASHBACK -> lang.pick("ক্যাশব্যাক পেয়েছেন $m।", "Got $m cashback.")
+                else -> lang.pick("${t.type.bn}, ${t.nameBn}, $m।", "${t.type.en}, ${t.nameEn}, $m.")
             } + when (t.status) {
                 TxnStatus.HELD -> lang.pick(" টাকাটা ওনার OmniPay খোলার অপেক্ষায়।", " It's waiting for them to join OmniPay.")
-                TxnStatus.RETURNED -> lang.pick(" ওনি OmniPay না খোলায় টাকাটা ফেরত এসেছে।", " They didn't join OmniPay, so it came back.")
+                TxnStatus.RETURNED -> lang.pick(" উনি OmniPay না খোলায় টাকাটা ফেরত এসেছে।", " They didn't join OmniPay, so it came back.")
                 else -> ""
             } + if (detailed) " ${BanglaFormat.dateTime(t.timestamp, lang)}।" else ""
         }
@@ -802,7 +816,7 @@ class ToolExecutor(
         return drafted(drafts.create(DraftKind.QR_PAYMENT, known?.nameBn ?: qr.name, known?.nameEn ?: qr.name, qr.to, amount), turn)
     }
 
-    private fun drafted(result: DraftResult, turn: TurnContext): ToolResult = when (result) {
+    internal fun drafted(result: DraftResult, turn: TurnContext): ToolResult = when (result) {
         is DraftResult.Rejected -> fail(result.error).copy(final = result.error.code == Errors.RISK_BLOCKED)
         is DraftResult.Ok -> {
             val d = result.draft
@@ -890,19 +904,19 @@ class ToolExecutor(
 
     // ---- Helpers ----
 
-    private fun handlers(vararg h: Pair<String, Handler>): Map<String, Handler> = mapOf(*h)
-    private fun fail(error: AppError) = ToolResult(error = error, say = error.text(lang))
-    private fun done(say: String, final: Boolean = false) = ok(say = say, final = final) { put("message", say) }
-    private fun ok(card: AssistantCard? = null, say: String? = null, final: Boolean = false, data: JsonObjectBuilder.() -> Unit) =
+    internal fun handlers(vararg h: Pair<String, Handler>): Map<String, Handler> = mapOf(*h)
+    internal fun fail(error: AppError) = ToolResult(error = error, say = error.text(lang))
+    internal fun done(say: String, final: Boolean = false) = ok(say = say, final = final) { put("message", say) }
+    internal fun ok(card: AssistantCard? = null, say: String? = null, final: Boolean = false, data: JsonObjectBuilder.() -> Unit) =
         ToolResult(buildJsonObject(data), card = card, say = say, final = final)
 
     /** Adds both a number the model can compare and a ready-formatted string it can speak. */
-    private fun JsonObjectBuilder.amount(key: String, poisha: Long) {
+    internal fun JsonObjectBuilder.amount(key: String, poisha: Long) {
         put(key, poisha / 100.0)
         put("${key}_text", money(poisha))
     }
 
-    private fun Txn.toJson() = buildJsonObject {
+    internal fun Txn.toJson() = buildJsonObject {
         put("id", id); put("type", type.key); put("name", name(lang)); put("phone", phone); amount("amount", amount)
         put("time", BanglaFormat.dateTime(timestamp, lang)); put("status", status.name.lowercase()); note?.let { put("note", it) }
     }
@@ -934,7 +948,7 @@ class ToolExecutor(
 
         private val DEMO_ACCOUNT = AppError("DEMO_ACCOUNT", "ডেমো অ্যাকাউন্টে মুখ, ফিঙ্গারপ্রিন্ট বা PIN নেই, আর এটা মোছাও যায় না।", "The demo account has no face, fingerprint or PIN, and can't be deleted.")
         private val NO_SENSOR = AppError("NO_SENSOR", "এই ফোনে ফিঙ্গারপ্রিন্ট সেন্সর নেই।", "This phone has no fingerprint sensor.")
-        private val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
+        internal val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
         private val AGENT_REQUEST_GONE = Errors.AGENT_REQUEST_GONE
         private val TXN_NOT_FOUND = AppError("TRANSACTION_NOT_FOUND", "লেনদেনটা পাওয়া যায়নি।", "I couldn't find that transaction.")

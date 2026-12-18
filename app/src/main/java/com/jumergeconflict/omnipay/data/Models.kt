@@ -34,6 +34,8 @@ data class Contact(
     val phone: String,
     val onOmniPay: Boolean? = null,
     val fromPhone: Boolean = false,
+    /** One of the owner's favourites (kept on the server), listed first when choosing whom to pay. */
+    val favourite: Boolean = false,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 }
@@ -43,12 +45,26 @@ enum class TxnType(val key: String, val bn: String, val en: String) {
     RECEIVED("received", "টাকা পেয়েছেন", "Received"),
     RECHARGE("recharge", "মোবাইল রিচার্জ", "Recharge"),
     PAYMENT("payment", "পেমেন্ট", "Payment"),
-    BILL("bill", "বিল পেমেন্ট", "Bill payment");
+    BILL("bill", "বিল পেমেন্ট", "Bill payment"),
+    PURCHASE("purchase", "কেনাকাটা", "Purchase"),
+    DONATION("donation", "দান", "Donation"),
+    BANK("bank", "ব্যাংকে পাঠানো", "To bank"),
+    CASH_OUT("cash_out", "ক্যাশ আউট", "Cash out"),
+    LOAN_REPAY("loan_repay", "লোনের কিস্তি", "Loan repayment"),
+    SAVINGS("savings", "সঞ্চয়ে জমা", "Savings deposit"),
+    CASHBACK("cashback", "ক্যাশব্যাক", "Cashback"),
+    ADD_MONEY("add_money", "অ্যাড মানি", "Add money"),
+    CASH_IN("cash_in", "ক্যাশ ইন", "Cash in"),
+    REMITTANCE("remittance", "রেমিট্যান্স", "Remittance"),
+    LOAN("loan", "লোন", "Loan"),
+    SAVINGS_OUT("savings_out", "সঞ্চয় থেকে তোলা", "From savings");
 
-    val isCredit get() = this == RECEIVED
+    /** Money in. Every other kind is money out. */
+    val isCredit get() = this in CREDITS
 
     companion object {
         fun fromKey(key: String?) = entries.firstOrNull { it.key == key?.lowercase() }
+        private val CREDITS = setOf(RECEIVED, CASHBACK, ADD_MONEY, CASH_IN, REMITTANCE, LOAN, SAVINGS_OUT)
     }
 }
 
@@ -215,3 +231,44 @@ data class AgentRequest(
 data class AppError(val code: String, val bn: String, val en: String) {
     fun text(lang: Lang) = lang.pick(bn, en)
 }
+
+/** A payment that comes round every [every] month or week. It is never made by itself: when [due], the owner is asked. */
+data class Schedule(
+    val id: String, val phone: String, val nameBn: String, val nameEn: String, val amount: Long, val note: String?,
+    val monthly: Boolean, val day: Int, val nextDue: java.time.LocalDate, val due: Boolean,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+
+    /** "every month on the 5th", "every Monday". */
+    fun every(lang: Lang): String = if (monthly) lang.pick("প্রতি মাসের ${com.jumergeconflict.omnipay.util.BanglaFormat.toBangla("$day")} তারিখে", "every month on day $day")
+    else lang.pick("প্রতি ${WEEKDAYS[day].first}", "every ${WEEKDAYS[day].second}")
+
+    companion object {
+        /** Monday first, as the server counts them. */
+        val WEEKDAYS = listOf("সোমবার" to "Monday", "মঙ্গলবার" to "Tuesday", "বুধবার" to "Wednesday", "বৃহস্পতিবার" to "Thursday", "শুক্রবার" to "Friday", "শনিবার" to "Saturday", "রবিবার" to "Sunday")
+    }
+}
+
+/** How much is left of one daily and monthly limit. Amounts in poisha. */
+data class Limit(
+    val kind: String, val nameBn: String, val nameEn: String, val perPayment: Long,
+    val day: Long, val dayUsed: Long, val dayCount: Int, val dayCountUsed: Int, val month: Long, val monthUsed: Long,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    val dayLeft get() = (day - dayUsed).coerceAtLeast(0)
+    val monthLeft get() = (month - monthUsed).coerceAtLeast(0)
+}
+
+/** A cashback offer. [used]: this period's cashback was had already. */
+data class Offer(val id: String, val bn: String, val en: String, val used: Boolean) {
+    fun text(lang: Lang) = lang.pick(bn, en)
+}
+
+/** What the server keeps besides the history: repeating payments, limits and offers. Only in memory; a refresh brings them back. */
+data class Extras(val schedules: List<Schedule> = emptyList(), val limits: List<Limit> = emptyList(), val offers: List<Offer> = emptyList())
+
+/** A month's statement, from the server, for the PDF. */
+data class Statement(
+    val month: String, val monthBn: String, val monthEn: String, val nameBn: String, val nameEn: String, val phone: String,
+    val opening: Long, val closing: Long, val moneyIn: Long, val moneyOut: Long, val txns: List<Txn>,
+)

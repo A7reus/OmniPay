@@ -35,7 +35,7 @@ Code: `security/Sim.kt` (`SimProof`, `AndroidSimCards`), `ui/screens/auth/SimScr
 
 **From ৳5,000, a payment needs the PIN or fingerprint.** The server refuses a face for it, whatever the app sends. The amount is `strong_taka` in `backend/thresholds.yaml`.
 
-Each proof for a payment counts for that payment only. A login lasts 24 hours on the server, and the app locks after two minutes in the background.
+Each proof for a payment counts for that payment only. A group send (up to 7 people) is proved once for all of its payments, named one by one, and a face alone isn't enough when they add up to ৳5,000. A login lasts 24 hours on the server, and the app locks after two minutes in the background.
 
 Limits: 5 wrong PINs lock the PIN for 15 minutes. After 10 refused faces in a row, the face stays off until the PIN or fingerprint is used. The numbers are in `backend/thresholds.yaml`.
 

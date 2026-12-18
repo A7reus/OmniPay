@@ -36,6 +36,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +71,7 @@ class ScreensTest {
     }
 
     @Test fun `Activity always shows its amounts`() {
-        rule.setContent { OmniPayTheme { ActivitiesScreen(c) } }
+        rule.setContent { OmniPayTheme { ActivitiesScreen(c) {} } }
         wait("৳")
         rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").assertDoesNotExist()
     }
@@ -114,5 +116,29 @@ class ScreensTest {
         val long = PressInteraction.Press(Offset.Zero)
         touch.tryEmit(long); now += 500; touch.tryEmit(PressInteraction.Release(long)); runCurrent()
         assertEquals("a long press ends at once", 4, seen.size)
+    }
+
+    @Test fun `all services lists every feature and opens it`() {
+        val opened = mutableListOf<Screen>()
+        rule.setContent { OmniPayTheme { com.jumergeconflict.omnipay.ui.screens.everyday.ServicesScreen(c, { opened += it }) {} } }
+        wait("একসাথে কয়েকজনকে")
+        rule.onNode(hasText("লিমিট")).performScrollTo().performClick()
+        assertEquals(listOf(Screen.LIMITS), opened)
+    }
+
+    @Test fun `a group send starts with choosing at least two people`() {
+        rule.setContent { OmniPayTheme { com.jumergeconflict.omnipay.ui.screens.everyday.GroupSendScreen(c, {}) {} } }
+        wait("করিম")
+        rule.onNode(hasText("করিম")).performClick()
+        rule.onNode(hasText("জনকে পাঠান", substring = true)).assertIsNotEnabled()
+        rule.onNode(hasText("ফাতেমা")).performClick()
+        rule.onNode(hasText("জনকে পাঠান", substring = true)).assertIsEnabled().performClick()
+        wait("প্রত্যেককে কত")
+    }
+
+    @Test fun `repeating payments say they never pay by themselves`() {
+        rule.setContent { OmniPayTheme { com.jumergeconflict.omnipay.ui.screens.everyday.SchedulesScreen(c, {}) {} } }
+        wait("নিজে থেকে যাবে না")
+        rule.onNode(hasText("নতুন নিয়মিত পেমেন্ট")).assertExists()
     }
 }
