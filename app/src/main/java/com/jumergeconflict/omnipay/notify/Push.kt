@@ -113,6 +113,9 @@ class PushService : FirebaseMessagingService() {
         if (c.inFront) c.scope.launch { c.account.refresh(0) }
         // In the open app an AI app's request comes up within seconds by itself (OmniPayRoot.AgentRequestWatch).
         if (data["kind"] == Alerts.AGENT && inUse) return
+        // Only the phone with the account's SIM hears about the account. The demo account of debug builds has none.
+        val session = runBlocking { c.session.load() }
+        if (!session.isDemo && !c.sims.view().holds(session.sim)) return
         Alerts.show(this, data, runBlocking { c.settings.load() }.language)
     }
 }

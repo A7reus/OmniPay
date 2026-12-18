@@ -10,6 +10,23 @@ The server decides who gets in, not the phone's own lock. The same check opens t
 
 `IDENTITY_KEY` is an environment variable, not in the database, so a copy of the database alone isn't enough to read faces or guess PINs. **If it is lost or changed, everyone has to sign up again.**
 
+## The SIM
+
+**OmniPay only works on a phone with the SIM of the account's number in it.** Before anything else happens with a number, at sign-up or login, the phone shows that it has that SIM:
+
+1. **Android says so.** If one of the phone's SIMs reports that number, that is enough. It needs the phone permission, which Android calls "make and manage phone calls"; OmniPay makes no calls. Many SIMs don't report their number.
+2. **Otherwise, a message comes back.** The phone sends a data message from the SIM of that number's operator to the number itself. It only arrives back if that SIM is in the phone. It carries 16 random bytes that are made for this check alone and never shown or stored, and it only counts if it comes from that number. A data message goes to OmniPay, not the Messages app, so there is nothing in anyone's inbox to read or forward, and Android doesn't hold it back the way it holds back ordinary texts that carry codes. It needs the SMS permission, and the operator may charge for one SMS.
+
+Android gives every SIM an id that stays the same while it is in the phone. The app keeps the id of the SIM it proved. While OmniPay is open it looks every two seconds:
+
+- **No working SIM at all:** nothing opens, not even sign-up.
+- **The account's SIM is gone,** or another one is in its place: the app locks and says so. Putting the SIM back opens it again, after the usual face, fingerprint or PIN. *Log in to another account* is the only other way out.
+- Push notifications aren't shown either.
+
+Accounts from before 0.9.0 prove their SIM once, the first time they open the new version. Debug builds have *DEBUG: trust this SIM* for emulators, whose SIM can't have a Bangladeshi number. The demo account has no number, so it isn't checked.
+
+Code: `security/Sim.kt` (`SimProof`, `AndroidSimCards`), `ui/screens/auth/SimScreens.kt`.
+
 ## The order
 
 1. **Face, by itself.** Five looks at one face, plus a blink or an 18° head turn. At least three looks must match. If the camera isn't allowed, Android's question comes up.
@@ -32,7 +49,8 @@ Limits: 5 wrong PINs lock the PIN for 15 minutes. After 10 refused faces in a ro
 
 - **A good video of the owner can fool the face check.** It stops photos, not screens. That is why larger payments need the PIN or fingerprint.
 - The check for a live person runs on the phone. Someone who takes the app apart could send saved numbers instead, so those numbers must stay secret.
-- There is no SMS code at sign-up, so nobody proves that the mobile number is theirs.
+- **The SIM check runs on the phone.** The server takes the app's word for it, so someone who takes the app apart could skip it. It still means a stolen PIN or a video of a face isn't enough on another phone. **Next:** have the operator confirm the number, which costs money per check.
+- A phone without SMS (a data-only SIM, or no credit) can't send the check message, so it only works if Android reports the SIM's number.
 - Nobody can get in without internet.
 
 ## How well it works

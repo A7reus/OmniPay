@@ -66,12 +66,13 @@ class AuthViewModelTest {
     private val wallet = FakeWallet(server)
     private val sensor = FakeSensor()
     private val speech = FakeSpeechOutput()
+    private val sims = FakeSims()
     private lateinit var c: AppContainer
     private lateinit var vm: AuthViewModel
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        c = testContainer(null, identity = server, sensor = sensor, speech = speech, wallet = wallet)
+        c = testContainer(null, identity = server, sensor = sensor, speech = speech, wallet = wallet, sims = sims)
         vm = AuthViewModel(c) { LocalDate.of(2026, 12, 17) }
         vm.begin(false)
     }
@@ -110,7 +111,7 @@ class AuthViewModelTest {
         vm.onPinFull(PIN); vm.onPinFull(PIN)
         until { !c.ui.locked.value && c.session.current.loggedIn }
         assertEquals("ডেমো রহমান", account().nameBn); assertEquals("01711111111", account().phone)
-        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "7890", nidScanned = false, face = true), c.session.current)
+        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "7890", nidScanned = false, face = true, sim = 1), c.session.current)
         assertEquals(PIN, server.people["01711111111"]!!.pin)
         assertEquals("the NID number is forgotten", "", vm.state.value.nid); assertEquals(null, vm.state.value.chosenPin)
     }
@@ -166,7 +167,30 @@ class AuthViewModelTest {
         server.here = server.people["01711111111"]
         vm.onVerified(Profile("Rahim", "1111", face = true, fingerprint = false)); until { !c.ui.locked.value }
         assertEquals("Rahim", account().nameEn); assertEquals("01711111111", account().phone)
-        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "1111", face = true), c.session.current)
+        assertEquals(Session(registered = true, loggedIn = true, nidLast4 = "1111", face = true, sim = 1), c.session.current)
+    }
+
+    @Test fun `nothing is checked for a number whose SIM isn't shown to be here`() {
+        server.people["01711111111"] = FakeIdentity.Person("Rahim", "1111", PIN, FACE)
+        sims.number = null // the SIM doesn't say its number
+        vm.go(AuthStep.LOGIN); vm.set(AuthField.PHONE, "01711111111"); vm.next(); until { vm.state.value.checkingSim }
+        assertFalse("no face check yet", vm.state.value.verifying)
+        vm.onSpoken("হ্যাঁ"); assertFalse("the SIM screen listens for itself", vm.state.value.verifying)
+        assertTrue(vm.back(true)); assertFalse(vm.state.value.checkingSim); assertEquals(AuthStep.LOGIN, step)
+        vm.next(); until { vm.state.value.checkingSim }
+        vm.onSim(1); assertTrue(vm.state.value.verifying)
+        server.here = server.people["01711111111"]
+        vm.onVerified(Profile("Rahim", "1111", face = true, fingerprint = false)); until { !c.ui.locked.value }
+        assertEquals(1, c.session.current.sim)
+    }
+
+    @Test fun `sign-up waits for the SIM of the number`() {
+        sims.number = "01799999999" // the SIM says it has another number
+        vm.go(AuthStep.PHONE); vm.set(AuthField.PHONE, "01711111111"); vm.next(); until { vm.state.value.checkingSim }
+        assertEquals(AuthStep.PHONE, step)
+        vm.stopSim(); assertEquals(AuthStep.PHONE, step)
+        sims.number = "01711111111"; vm.next(); until { step == AuthStep.NID }
+        assertEquals(1, vm.state.value.sim)
     }
 
     @Test fun `after logging out the face isn't looked for until the app is opened again`() {

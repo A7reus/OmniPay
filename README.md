@@ -44,13 +44,15 @@ Before you start:
 - **Bangla speech-to-text:** install or update the Google app and *Speech Recognition & Synthesis*. For offline use, open the phone's settings → *Google voice typing* → *Offline speech recognition* → add **বাংলা (বাংলাদেশ)**. Menu names vary by phone.
 - **Bangla text-to-speech:** settings → *Text-to-speech output* → Google engine → install voice data → Bangla.
 
-On an **emulator**, use the keyboard button in the assistant, open the demo account (debug builds only; it skips the identity check), and use *গ্যালারি থেকে নিন* on the QR screen.
+On an **emulator**, tap *DEBUG: trust this SIM* when OmniPay checks the SIM (its SIM has a US number), use the keyboard button in the assistant, open the demo account (debug builds only; it skips the identity check), and use *গ্যালারি থেকে নিন* on the QR screen.
 
 ## Sign up and log in
 
 Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud.
 
-**Sign up:** consent → voice assistant, yes or no → contrast, motion and colours → mobile number → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
+**OmniPay only works with the SIM of your account's number in the phone.** Without any SIM, nothing opens. At sign-up and login the phone shows that it has the SIM for the number you gave: if Android doesn't say the SIM's number, OmniPay sends one silent message from the phone to that number and waits for it to come back. Take the SIM out, or put another one in, and the app locks until it is back. More in [`docs/identity.md`](docs/identity.md#the-sim).
+
+**Sign up:** consent → voice assistant, yes or no → contrast, motion and colours → mobile number → that number's SIM → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
 **Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number. From ৳5,000, a face alone isn't enough: the payment needs the PIN or fingerprint.
 
 The app locks again after two minutes in the background.
@@ -76,7 +78,7 @@ Nobody has to find a button, or read a message, before the voice works.
 - **In accessibility mode** the mic also opens after each greeting and each answer. Open the app, be recognised, and talk: no touch at all.
 - Hands-free from outside the app: "Hey Google, open OmniPay".
 
-Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap.
+Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap. The same goes for the SIM check: its screen is read aloud, "yes" moves it on, and OmniPay says where to tap for Android's permission questions.
 
 **Not everyone wants a talking app.** Sign-up asks "Do you want the voice assistant?", by voice and on screen. With it off, OmniPay stays silent, the mic button becomes an **Ask** button for typing, and nothing opens the mic by itself. Asked by voice, the assistant checks with a yes or no before going quiet. Turn it back on in Settings → *Voice assistant*, by asking the assistant, or by **holding volume-up**, which works even with the voice off, so a blind user is never locked out. Accessibility mode always keeps the voice on.
 
@@ -192,7 +194,7 @@ Read-backs and success messages are built from the draft, not from model text.
 | Path | What |
 |---|---|
 | `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
-| `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
+| `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `Sim` (the account's SIM in this phone), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
 | `kyc/` | Reading the NID, the face scan, face matching |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |
@@ -221,7 +223,8 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 ## Known limitations and next steps
 
 - The server knows which account a phone is logged in to, but not whether the caller is really our app, so its limits are what prevents misuse. **Next:** Play Integrity.
-- A good video of the owner can fool the face check, and nobody proves that a mobile number is theirs. See [`docs/identity.md`](docs/identity.md#weak-points). Larger payments therefore need the PIN or fingerprint. **Next:** an SMS code at sign-up.
+- A good video of the owner can fool the face check. See [`docs/identity.md`](docs/identity.md#weak-points). Larger payments therefore need the PIN or fingerprint.
+- The SIM check runs on the phone, so someone who takes the app apart could skip it. A phone that can't send SMS and doesn't report its own number can't pass it. It has only been tried on an emulator, not yet with Bangladeshi operators. **Next:** test it on Grameenphone, Robi, Airtel, Banglalink and Teletalk SIMs; later, have the operator confirm the number.
 - Speech and the face check still need proper testing on real phones, with real users. So do the colour vision schemes, which have only been checked with a simulation.
 - The team's Gemini and Groq keys are on free plans: Gemini allows 15 requests a minute for all users together, and one command takes one to three. Over that, the larger Gemini models are tried, then Groq, then the app falls back to simple commands. Google and Groq may use free-plan requests to improve their products. **Next:** turn on billing before more than a few people use it at once.
 - The server is on a free plan that sleeps after 15 minutes without traffic. An uptime monitor keeps the team's copy awake. If it does sleep, it takes about half a minute to start, and until then nobody can log in.

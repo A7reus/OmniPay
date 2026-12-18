@@ -1,11 +1,12 @@
 package com.jumergeconflict.omnipay.util
 
-enum class PhoneOperator(val key: String, val bn: String, val en: String, private val prefixes: Set<String>) {
-    GRAMEENPHONE("grameenphone", "গ্রামীণফোন", "Grameenphone", setOf("013", "017")),
-    ROBI("robi", "রবি", "Robi", setOf("018")),
-    AIRTEL("airtel", "এয়ারটেল", "Airtel", setOf("016")),
-    BANGLALINK("banglalink", "বাংলালিংক", "Banglalink", setOf("014", "019")),
-    TELETALK("teletalk", "টেলিটক", "Teletalk", setOf("015"));
+/** [network] is the operator's mobile network code, the one a SIM reports: country 470, then the operator. */
+enum class PhoneOperator(val key: String, val bn: String, val en: String, private val prefixes: Set<String>, val network: String) {
+    GRAMEENPHONE("grameenphone", "গ্রামীণফোন", "Grameenphone", setOf("013", "017"), "47001"),
+    ROBI("robi", "রবি", "Robi", setOf("018"), "47002"),
+    AIRTEL("airtel", "এয়ারটেল", "Airtel", setOf("016"), "47007"),
+    BANGLALINK("banglalink", "বাংলালিংক", "Banglalink", setOf("014", "019"), "47003"),
+    TELETALK("teletalk", "টেলিটক", "Teletalk", setOf("015"), "47004");
 
     companion object {
         fun detect(phone: String): PhoneOperator? =

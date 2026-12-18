@@ -49,6 +49,10 @@ import com.jumergeconflict.omnipay.ui.components.talkBackOn
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantSheet
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantViewModel
 import com.jumergeconflict.omnipay.ui.screens.auth.AuthFlow
+import com.jumergeconflict.omnipay.ui.screens.auth.NoSim
+import com.jumergeconflict.omnipay.ui.screens.auth.SimCheck
+import com.jumergeconflict.omnipay.ui.screens.auth.rememberSims
+import com.jumergeconflict.omnipay.ui.theme.tr
 import com.jumergeconflict.omnipay.ui.screens.auth.VerifyScreen
 import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import com.jumergeconflict.omnipay.ui.theme.pageColor
@@ -62,6 +66,11 @@ fun OmniPayRoot(c: AppContainer) {
     val session by c.session.session.collectAsStateWithLifecycle()
     val locked by c.ui.locked.collectAsStateWithLifecycle()
     val request by c.verifier.request.collectAsStateWithLifecycle()
+    val sims = rememberSims(c)
+    // The demo account of debug builds has no number of its own.
+    val simOk = session.let { it == null || !it.loggedIn || c.pretending || sims.holds(it.sim) }
+    // Without the account's SIM the app closes, and opening it again takes the owner's face as well.
+    LaunchedEffect(sims.present, simOk) { if (!sims.present || !simOk) c.ui.locked.value = true }
     LaunchedEffect(locked) { if (locked) { c.verifier.answer(BiometricResult.Cancelled); c.ui.moneyShown.value = false; c.ui.changingPin.value = false } }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -80,7 +89,9 @@ fun OmniPayRoot(c: AppContainer) {
             val s = session
             when {
                 s == null -> Unit // still reading from disk
+                !sims.present -> NoSim(c)
                 !s.registered || !s.loggedIn -> AuthFlow(c, s.registered)
+                !simOk -> AccountSim(c, s)
                 locked -> Locked(c)
                 // While OmniPay checks who is paying, hide what's behind it from TalkBack and let go of the camera.
                 else -> CompositionLocalProvider(LocalCameraPaused provides (request != null)) {
@@ -90,6 +101,21 @@ fun OmniPayRoot(c: AppContainer) {
             request?.let { r ->
                 key(r) { OwnerCheck(c, r.title, r.subtitle, r.approves, r.strong, { c.verifier.answer(BiometricResult.Cancelled) }, r.agentRequest) { c.verifier.answer(BiometricResult.Success) } }
             }
+        }
+    }
+}
+
+/** The SIM proved for the account isn't in the phone, or never was (an account from before 0.9.0). Only that SIM opens the app again. */
+@Composable
+private fun AccountSim(c: AppContainer, s: Session) {
+    val account by c.account.account.collectAsStateWithLifecycle(null)
+    val scope = rememberCoroutineScope()
+    account?.let { a ->
+        key(a.phone) {
+            SimCheck(
+                c, a.phone, onDone = { sim -> scope.launch { c.session.save(c.session.current.copy(sim = sim)) } }, onCancel = null, missing = s.sim != null,
+                other = tr("অন্য অ্যাকাউন্টে লগ ইন করুন", "Log in to another account") to { scope.launch { c.owner.logOut() } },
+            )
         }
     }
 }

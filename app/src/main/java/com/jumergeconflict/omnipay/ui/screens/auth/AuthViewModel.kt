@@ -69,6 +69,10 @@ data class AuthState(
     val chosenPin: String? = null,
     /** Checking that this number's owner is here, instead of showing the login form. */
     val verifying: Boolean = false,
+    /** Checking that this number's SIM is in the phone, before anything else happens with it. */
+    val checkingSim: Boolean = false,
+    /** The SIM shown to have [phone]'s number. */
+    val sim: Int? = null,
     val busy: Boolean = false,
     val error: AppError? = null,
     /** Added to the spoken prompt, to read back what was just heard. */
@@ -126,6 +130,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     fun back(registered: Boolean): Boolean {
         val s = state.value
         if (s.busy) return true
+        if (s.checkingSim) { stopSim(); return true }
         val previous = when (s.step) {
             AuthStep.WELCOME -> return false
             AuthStep.LOGIN -> if (registered) return false else AuthStep.WELCOME
@@ -240,7 +245,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         when (c.identity.exists(phone)) {
             null -> fail(checkNotNull(Verdict.Unreachable.error()))
             true -> again(AuthStep.LOGIN, checkNotNull(Verdict.Exists.error()))
-            false -> go(AuthStep.NID)
+            false -> withSim(phone) { go(AuthStep.NID) }
         }
     }
 
@@ -249,12 +254,37 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         when (c.identity.exists(phone)) {
             null -> fail(checkNotNull(Verdict.Unreachable.error()))
             false -> fail(checkNotNull(Verdict.NoAccount.error()))
-            true -> {
+            true -> withSim(phone) {
                 c.ui.tryFace.value = true // they asked to come in
                 _state.update { it.copy(phone = phone, verifying = true, error = null) }
             }
         }
     }
+
+    private var afterSim: (() -> Unit)? = null
+
+    /**
+     * Nothing happens with a number whose SIM isn't in this phone. The SIM already shown for this account is enough again, and so is
+     * Android saying a SIM has the number. Otherwise the SIM screen proves it, then [then] carries on.
+     */
+    private suspend fun withSim(phone: String, then: () -> Unit) {
+        val known = c.session.current.sim.takeIf { onThisPhone(phone) && c.sims.view().holds(it) }
+        val sim = known ?: c.simProof.quick(phone)
+        if (sim != null) { _state.update { it.copy(phone = phone, sim = sim) }; return then() }
+        afterSim = then
+        _state.update { it.copy(phone = phone, checkingSim = true, error = null) }
+    }
+
+    /** The SIM screen has shown that [sim] has the number. */
+    fun onSim(sim: Int) {
+        if (!state.value.checkingSim) return
+        val then = afterSim ?: return
+        afterSim = null
+        _state.update { it.copy(checkingSim = false, sim = sim) }
+        then()
+    }
+
+    fun stopSim() { afterSim = null; _state.update { it.copy(checkingSim = false) } }
 
     suspend fun onThisPhone(phone: String) = c.session.current.registered && c.account.get().phone == phone
 
@@ -273,13 +303,14 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             // There is nothing to show yet for an account this phone hasn't seen. A known one opens with what was last loaded.
             if (error != null && !known) return@launch stopVerifying(error)
             if (!known) c.orchestrator.reset()
-            enter(Session(registered = true, loggedIn = true, nidLast4 = profile.nidLast4, nidScanned = c.session.current.nidScanned, face = profile.face, fingerprint = profile.fingerprint))
+            enter(Session(registered = true, loggedIn = true, nidLast4 = profile.nidLast4, nidScanned = c.session.current.nidScanned, face = profile.face, fingerprint = profile.fingerprint, sim = s.sim))
         }
     }
 
     private fun signUp(pin: String) = whileBusy {
         val owner = face ?: return@whileBusy go(AuthStep.FACE)
         val s = state.value
+        if (s.sim == null) return@whileBusy go(AuthStep.PHONE) // never without the SIM
         val last4 = checkNotNull(NidParser.normalizeNumber(s.nid)).takeLast(4)
         when (val v = c.identity.signUp(s.phone, s.name.trim(), last4, pin, owner)) {
             is Verdict.Ok -> {
@@ -287,7 +318,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
                 c.account.open()?.let { face = null; return@whileBusy again(AuthStep.LOGIN, it) }
                 c.orchestrator.reset()
                 // Not logged in yet: if the app closes during the next step, the account is there to log in to.
-                c.session.save(Session(registered = true, loggedIn = false, nidLast4 = last4, nidScanned = s.nidScanned, face = true))
+                c.session.save(Session(registered = true, loggedIn = false, nidLast4 = last4, nidScanned = s.nidScanned, face = true, sim = s.sim))
                 face = null
                 if (c.fingerprint.state() == SensorState.NONE) finish()
                 else { go(AuthStep.FINGERPRINT); _state.update { it.copy(nid = "", birth = "") } }
@@ -346,7 +377,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         fun said(vararg options: String) = options.any { it in words }
         val step = state.value.step
         when {
-            step == AuthStep.PIN || state.value.verifying -> Unit // a PIN is never taken from speech
+            step == AuthStep.PIN || state.value.verifying || state.value.checkingSim -> Unit // a PIN is never taken from speech; the other two screens listen for themselves
             field != null -> fill(field, text)
             said("ভয়েস গাইড", "ভয়েজ গাইড", "অ্যাক্সেসিবিলিটি", "দেখতে পাই না", "দেখতে পারি না", "অন্ধ", "voice guid", "accessibility", "can't see", "cannot see", "blind") -> guideByVoice()
             said("লিখব", "মুখে বলব", "type", "say it") && step == AuthStep.NID -> typeNid()

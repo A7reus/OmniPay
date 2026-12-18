@@ -237,6 +237,27 @@ class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : 
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
 }
 
+/**
+ * One SIM, id 1, on Grameenphone. By default Android says it has every number; set [number] to make it say only one, or null for a
+ * SIM that doesn't say. A check message comes back when [comesBack] says so for the number it went to.
+ */
+class FakeSims(
+    var present: Boolean = true, var allowed: Boolean = true, var canText: Boolean = true,
+    var sims: Map<Int, String?> = mapOf(1 to "47001"), var number: String? = ANY, var comesBack: (String) -> Boolean = { true }, var from: (String) -> String = { it },
+) : com.jumergeconflict.omnipay.security.SimCards {
+    val sent = mutableListOf<Pair<List<Int>, String>>()
+    override fun present() = present
+    override fun networks() = sims.takeIf { allowed }
+    override fun withNumber(phone: String) = sims.keys.firstOrNull()?.takeIf { allowed && (number == ANY || number == phone) }
+    override fun canText() = canText
+    override suspend fun loop(from: List<Int>, to: String, data: ByteArray, waitMs: Long, accept: (com.jumergeconflict.omnipay.security.Arrival) -> Boolean): Pair<com.jumergeconflict.omnipay.security.Sent, com.jumergeconflict.omnipay.security.Arrival?> {
+        sent += from to to
+        val arrival = com.jumergeconflict.omnipay.security.Arrival(this.from(to), data.copyOf(), from.last())
+        return if (comesBack(to) && accept(arrival)) com.jumergeconflict.omnipay.security.Sent.ARRIVED to arrival else com.jumergeconflict.omnipay.security.Sent.NOT_ARRIVED to null
+    }
+    companion object { const val ANY = "*" }
+}
+
 /** The Android keystore doesn't exist in unit tests. Flips the bits, so a test can tell sealed from plain. */
 object FakeSealer : com.jumergeconflict.omnipay.security.Sealer {
     override fun seal(plain: ByteArray) = ByteArray(plain.size) { plain[it].toInt().inv().toByte() }
@@ -251,7 +272,7 @@ fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, test
 fun testContainer(
     bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FakeShield(),
     identity: FakeIdentity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(), wallet: FakeWallet = FakeWallet(identity), loggedOut: Flow<Unit> = emptyFlow(),
-    phoneBook: PhoneBook = PhoneBook.NONE,
+    phoneBook: PhoneBook = PhoneBook.NONE, sims: FakeSims = FakeSims(),
 ): AppContainer {
     bio?.identity = identity
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -267,6 +288,7 @@ fun testContainer(
         shield = shield,
         loggedOut = loggedOut,
         phoneBook = phoneBook,
+        sims = sims,
         testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     ).also { runBlocking { it.account.refresh() } }

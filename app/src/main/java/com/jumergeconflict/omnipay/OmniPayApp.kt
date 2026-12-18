@@ -41,6 +41,9 @@ import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 import com.jumergeconflict.omnipay.security.KeystoreSealer
 import com.jumergeconflict.omnipay.security.OwnerActions
 import com.jumergeconflict.omnipay.security.ServerIdentity
+import com.jumergeconflict.omnipay.security.AndroidSimCards
+import com.jumergeconflict.omnipay.security.SimCards
+import com.jumergeconflict.omnipay.security.SimProof
 import com.jumergeconflict.omnipay.security.SwitchableBiometrics
 import com.jumergeconflict.omnipay.security.Verifier
 import com.jumergeconflict.omnipay.security.VigilClient
@@ -59,6 +62,7 @@ class OmniPayApp : Application() {
     val fingerprint by lazy { KeystoreFingerprint(this) }
 
     private val backend by lazy { Backend(BuildConfig.BACKEND_URL, settingsStore, KeystoreSealer) }
+    val sims by lazy { AndroidSimCards(this) }
     val push by lazy { Push(this, backend, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
 
     override fun onCreate() {
@@ -80,6 +84,7 @@ class OmniPayApp : Application() {
             loggedOut = backend.loggedOut,
             phoneBook = AndroidPhoneBook(this),
             notificationsAllowed = { Alerts.allowed(this) },
+            sims = sims,
         )
     }
 
@@ -105,6 +110,8 @@ class AppContainer(
     phoneBook: PhoneBook = PhoneBook.NONE,
     /** Whether the phone lets OmniPay show notifications. */
     val notificationsAllowed: () -> Boolean = { false },
+    /** The SIM cards in the phone. Tests get one that has every number. */
+    val sims: SimCards,
     testBiometrics: BiometricAuthenticator? = null,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     clock: () -> Long = System::currentTimeMillis,
@@ -123,6 +130,7 @@ class AppContainer(
     val ui = UiController()
     val pending = PendingActions()
 
+    val simProof = SimProof(sims)
     val verifier = Verifier()
     /** The demo account of debug builds has no face or PIN. The server lets it pay without one, and nobody else. */
     val pretending get() = BuildConfig.DEBUG && session.current.isDemo

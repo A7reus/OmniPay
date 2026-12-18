@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.9.0 (2026-12-18)
+
+### New
+- **OmniPay needs the SIM of your account's number.** Without any SIM in the phone, nothing opens, not even sign-up. At sign-up and login the phone shows that it has the SIM for the number given: from what Android says the SIM's number is, or, when it doesn't say, by one silent data message from the phone to that number that has to come back. It doesn't show up in the Messages app; the operator may charge for one SMS. Taking the SIM out, or swapping it, locks the app until it is back, and stops notifications for the account. Accounts from before this version prove their SIM once when they first open it.
+
+### Changed
+- The consent text at sign-up says the number's SIM has to be in the phone, and that the check may cost one SMS.
+- The assistant knows about the SIM rule and won't suggest a way around it.
+
 ## 0.8.0 (2026-12-18)
 
 ### New
