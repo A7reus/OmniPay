@@ -7,14 +7,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ("local.properties", "keystore.properties", "backend/.env", "backend/.env.production")
-SHAPES = re.compile(rb"AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{30,}|gh[pousr]_[0-9A-Za-z]{36}|rnd_[0-9A-Za-z]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY")
+SHAPES = re.compile(rb"AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{30,}|gh[pousr]_[0-9A-Za-z]{36}|rnd_[0-9A-Za-z]{20,}|gsk_[0-9A-Za-z]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
 secrets = {}
 for name in FILES:
     path = ROOT / name
     for line in path.read_text().splitlines() if path.exists() else ():
         key, _, value = line.partition("=")
-        if re.search(r"KEY$|password|DATABASE_URL", key) and len(value.strip()) >= 8:
+        if re.search(r"KEY$|password|DATABASE_URL|SERVICE_ACCOUNT", key) and len(value.strip()) >= 8:
             secrets[f"{key} ({name})"] = value.strip()
             if key == "DATABASE_URL" and (m := re.search(r"://[^:]+:([^@]{8,})@", value)):
                 secrets[f"database password ({name})"] = m[1]
