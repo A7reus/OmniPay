@@ -4,19 +4,18 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import db, people, risk, wallet
+from vigil import agents, db, mcp_server, oauth, people, risk, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
-from vigil.features import compute
 from vigil.seed import seed_demo
 from vigil.wallet import Mine
 
@@ -40,8 +39,26 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-app.include_router(people.router)
-app.include_router(wallet.router)
+for module in (people, wallet, agents, oauth, mcp_server):
+    app.include_router(module.router)
+
+# What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
+OPEN = ("/.well-known/", "/oauth/register", "/oauth/token", "/oauth/revoke", "/mcp")
+
+
+@app.middleware("http")
+async def open_to_web_apps(request: Request, call_next):
+    if not request.url.path.startswith(OPEN):
+        return await call_next(request)
+    if request.method == "OPTIONS":
+        response = Response(status_code=204, headers={
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Max-Age": "600",
+            "Access-Control-Allow-Headers": request.headers.get("access-control-request-headers", "*")})
+    else:
+        response = await call_next(request)
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Expose-Headers"] = "WWW-Authenticate, Mcp-Protocol-Version, Mcp-Session-Id"
+    return response
 
 
 Kind = Literal["send", "payment", "recharge"]
@@ -117,14 +134,9 @@ async def assistant(request: Request):
 @app.post("/v1/assess", dependencies=FOR_APP)
 def assess(t: Transfer, request: Request, c: Conn, my: Mine):
     """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns."""
-    features = compute(db.history(c, my.phone, t.receiver), now=time.time(), amount=t.amount_poisha / 100, receiver=t.receiver, kind=t.kind, device=t.device_id)
-    # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
-    if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment') LIMIT 1", (my.owner, t.receiver)).fetchone():
-        features["new_receiver"] = 0.0
-    result = risk.assess(db.record(c, my.phone), db.record(c, t.receiver), features, request.app.state.model)
-    codes = [r["code"] for r in result["reasons"]]
-    ident = db.save_assessment(c, {**t.model_dump(), "owner": my.owner, "sender": my.phone, "level": result["level"], "score": result["score"], "reasons": codes, "features": features})
-    return {"assessment_id": ident, "strong": wallet.needs_strong(t.amount_poisha), **{k: result[k] for k in ("level", "reasons", "message")}}
+    if t.kind == "send" and not wallet.on_omnipay(c, my, t.receiver):
+        return JSONResponse({"reason": "not_omnipay"}, 409)  # said before the user confirms, not after
+    return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, t.kind, t.device_id)
 
 
 @app.post("/v1/reports", dependencies=FOR_APP, status_code=201)
@@ -145,10 +157,7 @@ def report(r: Report, c: Conn, my: Mine):
 @app.get("/v1/accounts/{phone}", dependencies=FOR_APP)
 def look_up(phone: Phone, c: Conn):
     """"Is this number safe?" Shows the verdict and reasons, never who reported it or whom it deals with."""
-    found = risk.from_record(db.record(c, phone))
-    level = max((x[0] for x in found), key=risk.LEVELS.index, default="safe")
-    reasons = [{"code": code, "bn": risk.TEXT[code][0].format(**v).translate(risk._BN), "en": risk.TEXT[code][1].format(**v)} for _, code, v in found]
-    return {"level": level, "reasons": reasons}
+    return risk.about(db.record(c, phone))
 
 
 @app.get("/admin/accounts", dependencies=FOR_ADMIN)

@@ -40,8 +40,14 @@ def sql(client, query, *args):
         return r.fetchall() if r.description else None
 
 
+def on_omnipay(client, *phones, name="Test Person"):
+    """Gives these numbers OmniPay accounts, without going through sign-up. Money can only be sent to those."""
+    for phone in phones:
+        sql(client, "INSERT INTO people (phone, name, nid_last4, pin_hash) VALUES (%s, %s, '7890', '') ON CONFLICT DO NOTHING", phone, name)
+
+
 def logged_in(client, phone, name="Test Person"):
     """Headers of a phone logged in to [phone]'s account, without going through sign-up."""
-    sql(client, "INSERT INTO people (phone, name, nid_last4, pin_hash) VALUES (%s, %s, '7890', '') ON CONFLICT DO NOTHING", phone, name)
+    on_omnipay(client, phone, name=name)
     sql(client, "INSERT INTO installs (token_hash, phone, verified_at) VALUES (%s, %s, now()) ON CONFLICT DO NOTHING", access.hashed(phone), phone)
     return {"Authorization": f"Bearer {phone}"}

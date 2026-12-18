@@ -2,7 +2,7 @@ import base64
 
 import numpy as np
 import pytest
-from conftest import ADMIN, APP, sql
+from conftest import ADMIN, APP, on_omnipay, sql
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -156,6 +156,7 @@ def test_deleting_an_account(client, finger):
 def test_only_a_logged_in_phone_acts_for_an_account(client):
     check = {"receiver": "01799999999", "amount_poisha": 100, "kind": "send", "device_id": "d"}
     sign_up(client)
+    on_omnipay(client, "01799999999")
     other = new_phone(client)
 
     def allowed(headers):

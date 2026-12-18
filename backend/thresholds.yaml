@@ -32,3 +32,11 @@ payments:
   max_taka: 25000
   recharge_min_taka: 20
   recharge_max_taka: 1000
+agents:
+  # AI agents connected over MCP (vigil/mcp_server.py). Nothing they ask for happens until the owner approves it in the app.
+  request_minutes: 5          # a request waits this long for the owner's face or fingerprint. At most 5: a fraud check is good for 5 minutes
+  wait_seconds: 45            # how long an agent's call waits for that answer before it says "still waiting"
+  pending_per_link: 3         # requests one agent may have waiting at once
+  link_requests_per_hour: 5   # requests to connect a new agent, per account, so nobody can flood an owner's phone
+  access_minutes: 60          # an agent's access token. It gets a new one with its refresh token
+  refresh_days: 30            # an agent unused this long must be connected again

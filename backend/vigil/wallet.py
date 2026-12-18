@@ -1,4 +1,4 @@
-"""Each account's money, history, notifications and linked AI agents, and the rules a payment has to pass.
+"""Each account's money, history, notifications and connected AI agents, and the rules a payment has to pass.
 
 The app only shows what this returns. It can't change a balance itself: it asks for a payment that was checked for fraud and
 approved by its owner, both here, and the money moves in one database transaction or not at all.
@@ -7,18 +7,20 @@ The money isn't real. Every new account starts with the same sample balance and 
 from __future__ import annotations
 
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 
-from vigil import db
+from vigil import db, risk
 from vigil.access import FOR_APP, Conn, bearer, limit
 from vigil.config import RULES
-from vigil.seed import CONTACTS, ME, NAMES, STARTER, START_POISHA
+from vigil.features import compute
+from vigil.seed import CONTACTS, ME, NAMES, STARTER, START_POISHA, WORLD
 
 router = APIRouter()
 RULE = RULES["payments"]
@@ -78,10 +80,22 @@ def _notice(c, owner, title_bn, title_en, body_bn, body_en, at=None, read=False)
 
 
 def delete(c: db.Connection, owner: str) -> None:
-    c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries, notices and agents go with it
+    c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries and notices go with it. Connected agents stay
 
 
-_ENTRY = "id, type, name_bn, name_en, phone, amount, note, (extract(epoch FROM created_at) * 1000)::bigint AS timestamp"
+def _ms(column: str, name: str | None = None) -> str:
+    return f"(extract(epoch FROM {column}) * 1000)::bigint AS {name or column}"
+
+
+_ENTRY = f"id, type, name_bn, name_en, phone, amount, note, {_ms('created_at', 'timestamp')}"
+
+
+def agent_requests(c: db.Connection, owner: str) -> list[dict]:
+    """What AI agents are waiting for the owner to approve (agents.py). The app polls this, so it stays one cheap query."""
+    rows = c.execute(
+        f"SELECT id::text, kind, agent, {_ms('created_at')}, {_ms('expires_at')}, code, scopes, amount_poisha, receiver, note, receiver_name, risk "
+        "FROM agent_requests WHERE owner = %s AND status = 'pending' AND expires_at > now() ORDER BY created_at", (owner,)).fetchall()
+    return [{**r, "strong": r["amount_poisha"] is not None and needs_strong(r["amount_poisha"])} for r in rows]
 
 
 def snapshot(c: db.Connection, my: Me) -> dict:
@@ -94,8 +108,11 @@ def snapshot(c: db.Connection, my: Me) -> dict:
         "account": {"name_bn": my.name_bn, "name_en": my.name_en, "phone": my.phone, "balance": rows("SELECT balance FROM wallets WHERE owner = %s")[0]["balance"]},
         "transactions": rows(f"SELECT {_ENTRY} FROM entries WHERE owner = %s ORDER BY created_at DESC, id LIMIT 300"),
         "notices": rows("SELECT id, title_bn, title_en, body_bn, body_en, read, (extract(epoch FROM created_at) * 1000)::bigint AS timestamp FROM notices WHERE owner = %s ORDER BY created_at DESC, id DESC LIMIT 100"),
-        "contacts": [{"id": f"c{n}", "name_bn": NAMES[p][0], "name_en": NAMES[p][1], "phone": p} for n, p in enumerate(CONTACTS, 1)],
-        "agents": rows("SELECT agent, permissions FROM agents WHERE owner = %s ORDER BY agent"),
+        # A real account's contacts are the phone's own. POST /v1/people/lookup says which of them have OmniPay.
+        "contacts": [{"id": f"c{n}", "name_bn": NAMES[p][0], "name_en": NAMES[p][1], "phone": p} for n, p in enumerate(CONTACTS, 1)] if my.demo else [],
+        "agents": rows(f"SELECT id::text, name, scopes, {_ms('created_at')}, {_ms('last_used_at')} FROM agent_links "
+                       "WHERE owner = %s AND revoked_at IS NULL ORDER BY created_at"),
+        "agent_requests": agent_requests(c, my.owner),
     }
 
 
@@ -104,6 +121,40 @@ def snapshot(c: db.Connection, my: Me) -> dict:
 def needs_strong(amount_poisha: int) -> bool:
     """A face can be fooled more easily than a PIN or a finger, so it isn't enough for a large payment."""
     return amount_poisha >= RULE["strong_taka"] * 100
+
+
+def on_omnipay(c: db.Connection, my: Me, phone: str) -> bool:
+    """Money can only be sent to an OmniPay account. The demo account lives among the sample people instead."""
+    if my.demo:
+        return phone in WORLD
+    return bool(c.execute("SELECT 1 FROM people WHERE phone = %s", (phone,)).fetchone())
+
+
+def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_poisha: int, kind: str, device_id: str) -> dict:
+    """Judges a payment before it happens and keeps the check. Nothing here changes anyone's record. A payment needs the id this returns."""
+    features = compute(db.history(c, my.phone, receiver), now=time.time(), amount=amount_poisha / 100, receiver=receiver, kind=kind, device=device_id)
+    # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
+    if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment') LIMIT 1", (my.owner, receiver)).fetchone():
+        features["new_receiver"] = 0.0
+    result = risk.assess(db.record(c, my.phone), db.record(c, receiver), features, model)
+    ident = db.save_assessment(c, {"owner": my.owner, "sender": my.phone, "receiver": receiver, "amount_poisha": amount_poisha, "kind": kind, "device_id": device_id,
+                                   "level": result["level"], "score": result["score"], "reasons": [r["code"] for r in result["reasons"]], "features": features})
+    return {"assessment_id": ident, "strong": needs_strong(amount_poisha), **{k: result[k] for k in ("level", "reasons", "message")}}
+
+
+def refusal(c: db.Connection, my: Me, kind: str, other: str, amount: int, level: str) -> str | None:
+    """The rules every payment must pass, whoever asks for it. None if it may go ahead."""
+    if level == "blocked" or "frozen" in (db.record(c, my.phone)["status"], db.record(c, other)["status"]):
+        return "blocked"
+    if kind == "send" and not on_omnipay(c, my, other):
+        return "not_omnipay"
+    if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
+        return "recharge_limit"
+    if amount > RULE["max_taka"] * 100:
+        return "limit"
+    if kind != "recharge" and other == my.phone:
+        return "self"
+    return None
 
 
 def money(poisha: int) -> tuple[str, str]:
@@ -149,9 +200,15 @@ def _paid(c: db.Connection, my: Me, ident: str) -> dict:
 def pay(p: Payment, request: Request, c: Conn, my: Mine):
     """Moves the money of one assessment, once. Repeating the call returns the same payment, so a lost answer is safe to retry."""
     limit(request, "pay", most=30)
+    return transfer(c, my, p.assessment_id, p.name_bn, p.name_en, p.note, p.accepted_risk)
+
+
+def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, name_en: str, note: str | None = None,
+             accepted_risk: bool = False, agent: str | None = None) -> dict:
+    """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason."""
     a = c.execute(
         "SELECT *, created_at > now() - interval '5 minutes' AS fresh, coalesce(approved_at > now() - interval '2 minutes', false) AS approved "
-        "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (p.assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
+        "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
     if not a:
         raise HTTPException(404, {"reason": "no_assessment"})
     if done := c.execute("SELECT id FROM transactions WHERE assessment_id = %s", (a["id"],)).fetchone():
@@ -160,16 +217,10 @@ def pay(p: Payment, request: Request, c: Conn, my: Mine):
     amount, kind, other = a["amount_poisha"], a["kind"], a["receiver"]
     if not a["fresh"]:
         raise _no("expired")
-    if a["level"] == "blocked" or "frozen" in (db.record(c, my.phone)["status"], db.record(c, other)["status"]):
-        raise _no("blocked")
-    if a["level"] == "danger" and not p.accepted_risk:
+    if why := refusal(c, my, kind, other, amount, a["level"]):
+        raise _no(why)
+    if a["level"] == "danger" and not accepted_risk:
         raise _no("risk")
-    if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
-        raise _no("recharge_limit")
-    if amount > RULE["max_taka"] * 100:
-        raise _no("limit")
-    if kind != "recharge" and other == my.phone:
-        raise _no("self")
     if not my.demo and not a["approved"]:
         raise _no("not_approved")
 
@@ -191,16 +242,17 @@ def pay(p: Payment, request: Request, c: Conn, my: Mine):
         pass
 
     bn, en = money(amount)
-    _entry(c, my.owner, ident, {"send": "sent"}.get(kind, kind), p.name_bn, p.name_en, other, amount, p.note)
+    by_bn, by_en = (f"{agent}-এর অনুরোধে ", f", asked by {agent}") if agent else ("", "")
+    _entry(c, my.owner, ident, {"send": "sent"}.get(kind, kind), name_bn, name_en, other, amount, note)
     if kind == "recharge":
-        _notice(c, my.owner, "রিচার্জ সফল", "Recharge successful", f"{other.translate(_BN)} নম্বরে {bn} রিচার্জ হয়েছে", f"{en} recharged to {other}")
+        _notice(c, my.owner, "রিচার্জ সফল", "Recharge successful", f"{by_bn}{other.translate(_BN)} নম্বরে {bn} রিচার্জ হয়েছে", f"{en} recharged to {other}{by_en}")
     elif kind == "payment":
-        _notice(c, my.owner, "পেমেন্ট সফল", "Payment successful", f"{_ke(p.name_bn)} {bn} পেমেন্ট করা হয়েছে", f"{en} paid to {p.name_en}")
+        _notice(c, my.owner, "পেমেন্ট সফল", "Payment successful", f"{_ke(name_bn)} {bn} পেমেন্ট করা হয়েছে", f"{en} paid to {name_en}")
     else:
-        _notice(c, my.owner, "টাকা পাঠানো হয়েছে", "Money sent", f"{_ke(p.name_bn)} {bn} পাঠানো হয়েছে", f"{en} sent to {p.name_en}")
+        _notice(c, my.owner, "টাকা পাঠানো হয়েছে", "Money sent", f"{by_bn}{_ke(name_bn)} {bn} পাঠানো হয়েছে", f"{en} sent to {name_en}{by_en}")
     if payee:
         c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (amount, other))
-        _entry(c, other, ident, "received", my.name_bn, my.name_en, my.phone, amount, p.note)
+        _entry(c, other, ident, "received", my.name_bn, my.name_en, my.phone, amount, note)
         _notice(c, other, "টাকা পেয়েছেন", "Money received", f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
     return _paid(c, my, ident)
 
@@ -211,15 +263,8 @@ class Read(BaseModel):
     ids: list[int] | None = Field(None, max_length=200)  # none means all
 
 
-class Permissions(BaseModel):
-    permissions: list[Literal["view_balance", "view_transactions", "prepare_payments"]] = Field(max_length=3)
-
-
 class NewName(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=48)]
-
-
-Agent = Literal["grokbot", "openai_dots"]
 
 
 @router.get("/v1/me", dependencies=FOR_APP)
@@ -230,21 +275,6 @@ def overview(c: Conn, my: Mine):
 @router.post("/v1/me/notices/read", dependencies=FOR_APP)
 def mark_read(r: Read, c: Conn, my: Mine):
     c.execute("UPDATE notices SET read = true WHERE owner = %s AND NOT read AND (%s::bigint[] IS NULL OR id = ANY(%s::bigint[]))", (my.owner, r.ids, r.ids))
-    return snapshot(c, my)
-
-
-@router.put("/v1/me/agents/{agent}", dependencies=FOR_APP)
-def connect(agent: Agent, p: Permissions, c: Conn, my: Mine):
-    """Only remembers the user's choice: nothing is shared with any outside agent yet."""
-    ensure(c, my.owner, my.phone)
-    c.execute("INSERT INTO agents (owner, agent, permissions) VALUES (%s, %s, %s) ON CONFLICT (owner, agent) DO UPDATE SET permissions = excluded.permissions",
-              (my.owner, agent, sorted(set(p.permissions))))
-    return snapshot(c, my)
-
-
-@router.delete("/v1/me/agents/{agent}", dependencies=FOR_APP)
-def disconnect(agent: Agent, c: Conn, my: Mine):
-    c.execute("DELETE FROM agents WHERE owner = %s AND agent = %s", (my.owner, agent))
     return snapshot(c, my)
 
 

@@ -12,8 +12,9 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import numpy as np
@@ -28,7 +29,8 @@ from pydantic import AfterValidator, BaseModel, Field
 from vigil import db, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, limit
 from vigil.config import RULES, require
-from vigil.seed import ME
+from vigil.seed import ME, WORLD
+from vigil.wallet import Mine
 
 router = APIRouter()
 LENGTH = 192
@@ -76,6 +78,11 @@ class Proof(BaseModel):
     frames: list[Face] = Field([], max_length=10)
     signature: str = Field("", max_length=200)
     assessment_id: UUID | None = None  # the payment this approves, if it is for one
+    agent_request_id: UUID | None = None  # or what an AI agent asked for (agents.py)
+
+
+class Phones(BaseModel):
+    phones: list[Any] = Field(max_length=1000)
 
 
 class FingerKey(BaseModel):
@@ -183,6 +190,17 @@ def exists(phone: Phone, request: Request, c: Conn):
     return {"exists": phone == ME or bool(c.execute("SELECT 1 FROM people WHERE phone = %s", (phone,)).fetchone())}
 
 
+@router.post("/v1/people/lookup", dependencies=FOR_APP)
+def lookup(p: Phones, request: Request, c: Conn, my: Mine):
+    """Which of the phone's contacts have OmniPay, so the app offers to send only to them. The numbers are not kept."""
+    limit(request, "lookup", most=20, seconds=600)
+    asked = list(dict.fromkeys(x for x in p.phones if isinstance(x, str) and re.fullmatch(r"01[3-9]\d{8}", x)))
+    found = {r["phone"] for r in c.execute("SELECT phone FROM people WHERE phone = ANY(%s)", (asked,))}
+    if my.demo:
+        found |= WORLD
+    return {"on_omnipay": [x for x in asked if x in found]}
+
+
 @router.post("/v1/people", dependencies=FOR_APP, status_code=201)
 def sign_up(s: SignUp, request: Request, c: Conn):
     """Also logs this phone in. It never replaces an existing account."""
@@ -218,6 +236,16 @@ def verify(proof: Proof, request: Request, c: Conn):
             return _refuse("no_assessment", 404)
         if proof.method == "face" and wallet.needs_strong(payment["amount_poisha"]):
             return _refuse("face_not_enough")
+    ask = None
+    if proof.agent_request_id:
+        ask = c.execute("SELECT id, amount_poisha, assessment_id FROM agent_requests WHERE id = %s AND owner = %s AND status = 'pending' AND expires_at > now()",
+                        (proof.agent_request_id, proof.phone)).fetchone()
+        if not ask:
+            return _refuse("no_request", 404)
+        if proof.method == "pin":  # a PIN can be watched over a shoulder or talked out of someone; what an agent asks for needs the person
+            return _refuse("biometric_only")
+        if proof.method == "face" and ask["amount_poisha"] and wallet.needs_strong(ask["amount_poisha"]):
+            return _refuse("face_not_enough")
 
     if proof.method == "pin":
         if person["wait"]:
@@ -248,6 +276,10 @@ def verify(proof: Proof, request: Request, c: Conn):
     _log_in(c, request, proof.phone)
     if payment:
         c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = %s", (proof.method, payment["id"]))
+    if ask:
+        c.execute("UPDATE agent_requests SET verified_at = now(), verified_by = %s WHERE id = %s", (proof.method, ask["id"]))
+        if ask["assessment_id"]:
+            c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = %s", (proof.method, ask["assessment_id"]))
     return _profile(c, request, proof.phone)
 
 
@@ -290,7 +322,7 @@ def change_pin(n: ChangePin, request: Request, c: Conn):
 def _delete(c: db.Connection, phone: str) -> bool:
     c.execute("UPDATE installs SET phone = NULL, finger_key = NULL, verified_at = NULL WHERE phone = %s", (phone,))
     wallet.delete(c, phone)
-    return bool(c.execute("DELETE FROM people WHERE phone = %s", (phone,)).rowcount)
+    return bool(c.execute("DELETE FROM people WHERE phone = %s", (phone,)).rowcount)  # its agents, their tokens and requests go with it
 
 
 @router.delete("/v1/me", dependencies=FOR_APP)

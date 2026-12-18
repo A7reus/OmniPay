@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request
-from pydantic import AfterValidator
+from pydantic import AfterValidator, BeforeValidator
 
 from vigil import db
 
@@ -26,6 +26,18 @@ def _valid_phone(v: str) -> str:
 
 
 Phone = Annotated[str, AfterValidator(_valid_phone)]
+_ASCII = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def plain_phone(text: object) -> object:
+    """For numbers people and AI agents type: Bangla digits, spaces, dashes and +88 are fine. The app sends them plain."""
+    if not isinstance(text, str):
+        return text
+    digits = re.sub(r"\D", "", text.translate(_ASCII))
+    return digits[2:] if digits.startswith("880") else digits
+
+
+TypedPhone = Annotated[str, BeforeValidator(plain_phone), AfterValidator(_valid_phone)]
 
 hits: dict[tuple[str, str], deque] = defaultdict(deque)
 _hits_lock = threading.Lock()
