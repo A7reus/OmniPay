@@ -87,13 +87,19 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         }
     }
 
-    fun pick(contact: Contact) = _state.update { it.copy(step = PayStep.AMOUNT, recipient = contact, error = null) }
+    /** Money only goes to OmniPay accounts. Saying so now is kinder than after the amount is typed. */
+    fun pick(contact: Contact) {
+        if (kind == DraftKind.SEND && contact.onOmniPay == false) return fail(Errors.NOT_ON_OMNIPAY)
+        _state.update { it.copy(step = PayStep.AMOUNT, recipient = contact, error = null) }
+    }
 
     fun pickNumber(raw: String) {
         viewModelScope.launch {
             val phone = PhoneNumber.normalize(raw) ?: return@launch fail(Errors.INVALID_NUMBER)
             if (phone == c.account.get().phone) return@launch fail(Errors.SELF_TRANSFER)
-            pick(c.contacts.find(phone).firstOrNull() ?: Contact(phone, phone, phone, phone))
+            val known = c.contacts.find(phone).firstOrNull()
+            val onOmniPay = known?.onOmniPay ?: if (kind == DraftKind.SEND) c.contacts.hasOmniPay(phone) else null
+            pick((known ?: Contact(phone, phone, phone, phone)).copy(onOmniPay = onOmniPay))
         }
     }
 

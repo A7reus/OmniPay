@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -83,6 +84,7 @@ private fun NavHostController.open(screen: Screen) = navigate(screen.key) {
 fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
     val entry by nav.currentBackStackEntryAsState()
     val current = Screen.fromKey(entry?.destination?.route) ?: Screen.HOME
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
     val open: (Screen) -> Unit = { nav.open(it) }
     val back: () -> Unit = { if (!nav.popBackStack()) nav.open(Screen.HOME) }
 
@@ -127,7 +129,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             }
         },
         // The same button in the same corner everywhere. On Home it also says what it does.
-        floatingActionButton = { if (current != Screen.FACE_SETUP) MicFab(onMic, if (current.isTab) Modifier else Modifier.navigationBarsPadding(), expanded = current == Screen.HOME) },
+        floatingActionButton = { if (current != Screen.FACE_SETUP) MicFab(onMic, if (current.isTab) Modifier else Modifier.navigationBarsPadding(), expanded = current == Screen.HOME, typing = !settings.speaks) },
     ) { padding ->
         NavHost(
             nav, startDestination = Screen.HOME.key, modifier = Modifier.padding(padding).consumeWindowInsets(padding),

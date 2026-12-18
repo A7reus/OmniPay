@@ -38,6 +38,7 @@ enum class AuthStep(val bn: String, val en: String) {
     WELCOME("OmniPay", "OmniPay"),
     LOGIN("লগ ইন", "Log in"),
     CONSENT("যা যা লাগবে", "What you need"),
+    VOICE("ভয়েস অ্যাসিস্ট্যান্ট", "Voice assistant"),
     COMFORT("আপনার সুবিধা মতো", "Make it comfortable"),
     PHONE("মোবাইল নম্বর", "Mobile number"),
     NID("NID স্ক্যান", "Scan your NID"),
@@ -129,6 +130,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             AuthStep.WELCOME -> return false
             AuthStep.LOGIN -> if (registered) return false else AuthStep.WELCOME
             AuthStep.FINGERPRINT -> return true // the account is open now, so there is nothing to go back to
+            AuthStep.COMFORT -> if (c.settings.current.accessibilityMode) AuthStep.CONSENT else AuthStep.VOICE
             AuthStep.CONSENT -> if (registered) AuthStep.LOGIN else AuthStep.WELCOME
             else -> AuthStep.entries[s.step.ordinal - 1]
         }
@@ -163,7 +165,11 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         val s = state.value
         if (s.busy) return
         when (s.step) {
-            AuthStep.WELCOME, AuthStep.CONSENT, AuthStep.COMFORT -> go(if (s.step == AuthStep.WELCOME) AuthStep.CONSENT else AuthStep.entries[s.step.ordinal + 1])
+            AuthStep.WELCOME -> go(AuthStep.CONSENT)
+            // Someone who asked for the voice guide has already answered this.
+            AuthStep.CONSENT -> go(if (c.settings.current.accessibilityMode) AuthStep.COMFORT else AuthStep.VOICE)
+            AuthStep.VOICE -> useVoice(true)
+            AuthStep.COMFORT -> go(AuthStep.PHONE)
             AuthStep.PHONE -> checkNumber()
             AuthStep.DETAILS -> {
                 if (s.name.count(Char::isLetter) < 2) return fail(NO_NAME)
@@ -173,6 +179,16 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             AuthStep.LOGIN -> logIn()
             AuthStep.FINGERPRINT -> addFingerprint()
             AuthStep.NID, AuthStep.FACE, AuthStep.PIN -> Unit // only the camera and the PIN pad move these on
+        }
+    }
+
+    /** The answer to "do you want the voice assistant?". No keeps the app quiet; holding volume-up brings the voice back. */
+    fun useVoice(on: Boolean) {
+        if (state.value.step != AuthStep.VOICE) return
+        viewModelScope.launch {
+            if (!on) c.say(lang.pick("ঠিক আছে, আমি চুপ থাকব। আবার দরকার হলে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Okay, I'll stay quiet. If you need me again, hold the volume-up button."))
+            c.settings.update { it.copy(voiceAssistant = on) }
+            go(AuthStep.COMFORT)
         }
     }
 
@@ -343,6 +359,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> next()
             said("পরে", "later", "skip") && step == AuthStep.FINGERPRINT -> skipFingerprint()
             step == AuthStep.COMFORT -> comfort(words)
+            step == AuthStep.VOICE && Affirmation.isYes(text) -> useVoice(true)
+            step == AuthStep.VOICE && Affirmation.isNo(text) -> useVoice(false)
             step == AuthStep.DETAILS && said("স্ক্যান", "scan") -> go(AuthStep.NID)
             // Everything is filled in, so naming one means that it is wrong. Emptying it makes the prompt ask for it again.
             step == AuthStep.DETAILS && firstMissing() == null && wrongField(words) != null -> { set(checkNotNull(wrongField(words)), ""); _state.update { it.copy(turn = it.turn + 1) } }

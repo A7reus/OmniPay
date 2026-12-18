@@ -2,9 +2,10 @@ package com.jumergeconflict.omnipay.data.repo
 
 import androidx.room.withTransaction
 import com.jumergeconflict.omnipay.data.Account
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
+import com.jumergeconflict.omnipay.data.AgentScope
+import com.jumergeconflict.omnipay.data.PhoneBook
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
@@ -53,17 +54,20 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
 
     private suspend fun save(now: Snapshot) = db.withTransaction {
         db.account().upsert(now.account)
-        db.contacts().run { clear(); insert(now.contacts) }
+        db.contacts().run { clear(fromPhone = false); insert(now.contacts) }
         db.txns().run { clear(); insert(now.txns) }
         db.notices().run { clear(); insert(now.notices) }
-        db.agents().run { clear(); insert(now.agents) }
+        db.agents().run { clear(); insert(now.agents); clearRequests(); insertRequests(now.requests) }
     }
 
     suspend fun forget() = lock.withLock { asked = 0; withContext(Dispatchers.IO) { db.clearAllTables() } }
+
+    /** Questions whose answers aren't the whole account. */
+    suspend fun <T> quick(question: suspend Wallet.() -> T): T = wallet.question()
 }
 
 /** Null when it worked. */
-private fun Answer.error(): AppError? = when (this) {
+internal fun Answer.error(): AppError? = when (this) {
     is Answer.Ok -> null
     is Answer.Refused -> Errors.refused(reason)
     Answer.Unreachable -> Errors.NO_SERVER
@@ -102,10 +106,41 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
     private companion object { const val TRIES = 3 }
 }
 
-class ContactRepo(private val db: OmniPayDb) {
+/**
+ * The phone's own contacts, each marked with whether it has an OmniPay account, plus the demo account's made-up people.
+ * Money can only be sent to an OmniPay account; any number can be recharged.
+ */
+class ContactRepo(private val db: OmniPayDb, private val phoneBook: PhoneBook, private val books: Books, private val clock: () -> Long) {
     val contacts: Flow<List<Contact>> = db.contacts().observe()
+    private val lock = Mutex()
+    private var synced = 0L
+
+    fun allowed() = phoneBook.allowed()
     suspend fun all(): List<Contact> = db.contacts().all()
-    suspend fun find(query: String): List<Contact> = ContactMatcher.find(query, all())
+    suspend fun find(query: String): List<Contact> { sync(); return ContactMatcher.find(query, all()) }
+
+    /** Reads the phone's contacts again, and asks the server which have OmniPay. Not more often than [maxAgeMs]. */
+    suspend fun sync(maxAgeMs: Long = 5 * 60_000) = lock.withLock {
+        if (synced != 0L && clock() - synced in 0 until maxAgeMs) return@withLock
+        val saved = db.contacts().all()
+        // The demo account's sample contacts come from the server; a number there already is listed once.
+        val theirs = saved.filter { !it.fromPhone }.map { it.phone }.toSet()
+        val entries = phoneBook.read().filter { it.phone !in theirs }
+        val before = saved.filter { it.fromPhone }.associate { it.phone to it.onOmniPay }
+        val known = if (entries.isEmpty()) emptySet() else books.quick { lookup(entries.map { it.phone }) }
+        db.withTransaction {
+            db.contacts().clear(fromPhone = true)
+            db.contacts().insert(entries.map { e ->
+                // Without the server, keep what it said last time.
+                Contact("p${e.phone}", e.name, e.name, e.phone, onOmniPay = known?.let { e.phone in it } ?: before[e.phone], fromPhone = true)
+            })
+        }
+        if (known != null || entries.isEmpty()) synced = clock()
+    }
+
+    /** True or false when known. A number that isn't in the contacts is asked about. */
+    suspend fun hasOmniPay(phone: String): Boolean? =
+        all().firstOrNull { it.phone == phone && it.onOmniPay != null }?.onOmniPay ?: books.quick { lookup(listOf(phone)) }?.let { phone in it }
 }
 
 class TxnRepo(private val db: OmniPayDb) {
@@ -120,13 +155,26 @@ class NoticeRepo(private val db: OmniPayDb, private val books: Books) {
     suspend fun markRead(ids: List<Long>? = null): AppError? = books.ask { markRead(ids) }.error()
 }
 
-class AgentRepo(private val db: OmniPayDb, private val books: Books) {
-    val agents: Flow<List<AgentConnection>> =
-        db.agents().observe().map { rows -> AgentKind.entries.map { k -> rows.firstOrNull { it.agent == k } ?: AgentConnection(k) } }
+/** AI agents connected through OmniPay's MCP server, and what they are waiting for. */
+class AgentRepo(private val db: OmniPayDb, private val books: Books, private val clock: () -> Long) {
+    val agents: Flow<List<AgentLink>> = db.agents().observe()
+    /** Only the ones that can still be answered. */
+    val requests: Flow<List<AgentRequest>> = db.agents().observeRequests().map { all -> all.filter { it.expiresAt > clock() } }
 
-    suspend fun get(agent: AgentKind): AgentConnection = db.agents().get(agent) ?: AgentConnection(agent)
-    suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>): AppError? = books.ask { connect(agent, permissions) }.error()
-    suspend fun disconnect(agent: AgentKind): AppError? = books.ask { disconnect(agent) }.error()
+    suspend fun all(): List<AgentLink> = db.agents().all()
+    suspend fun requests(): List<AgentRequest> = db.agents().requests().filter { it.expiresAt > clock() }
+    suspend fun get(id: String): AgentRequest? = requests().firstOrNull { it.id == id }
+
+    /** Asks the server for new requests. Cheap, so the app does it every few seconds while it is open. */
+    suspend fun poll(): Boolean {
+        val now = books.quick { agentRequests() } ?: return false
+        db.withTransaction { db.agents().run { clearRequests(); insertRequests(now) } }
+        return true
+    }
+
+    /** Approving needs a face or fingerprint proof for this request first. */
+    suspend fun answer(request: String, approve: Boolean, name: String? = null, scopes: Set<AgentScope>? = null): Answer = books.ask { answer(request, approve, name, scopes) }
+    suspend fun disconnect(agent: String): AppError? = books.ask { disconnect(agent) }.error()
 }
 
 /** Fuzzy matching on Bangla and English names, tolerant of the spelling variants STT produces. */

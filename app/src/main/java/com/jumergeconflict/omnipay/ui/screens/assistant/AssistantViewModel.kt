@@ -68,7 +68,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                     UiEvent.TextInput -> _state.update { it.copy(open = true, textMode = true) }
                     UiEvent.CloseAssistant -> { stayQuiet = true; _state.update { it.copy(open = false) } }
                     is UiEvent.OpenPhone -> stayQuiet = true // OmniPayRoot leaves the app once the answer has been spoken
-                    is UiEvent.Speak -> Unit // OmniPayRoot calls onMic, once the mic may be used
+                    is UiEvent.Speak, UiEvent.AskContacts -> Unit // OmniPayRoot handles these, once the mic may be used
                 }
             }
         }
@@ -117,6 +117,15 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         c.speechInput.stop()
         c.speechOutput.stop()
         run { c.orchestrator.resolve(action, yes, ::addCard) }
+    }
+
+    /** A connected AI app is waiting: put its request to the user here, so the buttons, "yes" or "okay" answer it. */
+    fun agentWaiting(id: String, canListen: Boolean): Boolean {
+        if (state.value.thinking || c.verifier.request.value != null || c.pending.current.value != null) return false
+        c.speechInput.stop()
+        _state.update { it.copy(open = true, textMode = !canListen || !c.settings.current.speaks, voiceError = null) }
+        run { c.orchestrator.present(::addCard) { c.tools.nextAgentRequest(id) } }
+        return true
     }
 
     fun speakEnglish() {

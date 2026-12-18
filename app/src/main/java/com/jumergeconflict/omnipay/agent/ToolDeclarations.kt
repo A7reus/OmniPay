@@ -1,8 +1,6 @@
 package com.jumergeconflict.omnipay.agent
 
 import com.jumergeconflict.omnipay.data.repo.ColorVision
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.navigation.Screen
@@ -17,7 +15,6 @@ import kotlinx.serialization.json.putJsonObject
 /** Function declarations sent to Gemini. Every name here must have a handler in ToolExecutor (a unit test checks this). */
 object ToolDeclarations {
     private val LANGS = listOf("bn", "en")
-    private val AGENTS = AgentKind.entries.map { it.key }
     private val METHODS = BiometricMethod.entries.map { it.key }
 
     val all: JsonArray = JsonArray(
@@ -52,8 +49,9 @@ object ToolDeclarations {
             fn("get_transaction_details", "Get one transaction.", "transaction_id!" to str("Like TXN7K2M15")),
             fn("read_transactions_aloud", "Read specific transactions to the user in full.", "transaction_ids!" to strings("Transaction IDs")),
             // Send money
-            fn("find_contact", "Find saved contacts by name (Bangla or English) or number. Returns every match.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
-            fn("get_saved_contacts", "List all saved contacts."),
+            fn("find_contact", "Find people in the phone's contacts by name (Bangla or English) or number. Returns every match, with on_omnipay: money can only be sent to numbers that have an OmniPay account.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
+            fn("get_saved_contacts", "List the phone's contacts, OmniPay accounts first."),
+            fn("allow_contacts", "Ask the phone to let OmniPay read the contacts, when the user wants names found or listed."),
             fn(
                 "prepare_send_money", "Create a send-money draft. Does not move money.",
                 "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional note"),
@@ -81,19 +79,23 @@ object ToolDeclarations {
             fn("set_fingerprint", "Turn the fingerprint on or off for this phone. The app checks who it is first.", "enabled!" to prop("boolean")),
             fn("change_pin", "Open the keypad for choosing a new OmniPay PIN. The app checks who it is first. Never ask for the PIN itself."),
             // AI agents
-            fn("list_connected_agents", "List the AI finance agents and whether each is connected."),
-            fn("connect_agent", "Start connecting an AI agent. The app then asks for consent and biometrics.", "agent!" to enum(AGENTS)),
-            fn("disconnect_agent", "Disconnect an AI agent.", "agent!" to enum(AGENTS)),
-            fn("set_agent_permissions", "Replace a connected agent's permissions.", "agent!" to enum(AGENTS), "permissions!" to strings("The full new list", AgentPermission.entries.map { it.key })),
+            fn("list_connected_agents", "List the AI apps (Claude and others) connected to the account over MCP, and how many requests are waiting."),
+            fn("list_agent_requests", "Read out what a connected AI app is asking for (to connect, send money, recharge). The user then says yes or no."),
+            fn(
+                "answer_agent_request", "Answer an AI app's request. A yes is put to the user again and then needs their face or fingerprint; never approve without the user's own yes.",
+                "request_id" to str("From list_agent_requests; may be left out if only one is waiting"), "approve!" to prop("boolean"),
+            ),
+            fn("disconnect_agent", "Disconnect a connected AI app, so it can't use the account any more.", "agent!" to str("Its name or id")),
+            fn("how_to_connect_agent", "Explain how to connect Claude or another AI app to OmniPay, and open the AI agents page."),
             // Notifications
             fn("get_notifications", "Get notifications."),
             fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
             // Settings
             fn("get_settings", "Get the app settings and version."),
-            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches, 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches (voice_assistant off makes the app silent and turns off spoken help), 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
-            fn("reset_demo_data", "Put the sample balance, history and AI agents back to how they started. The app asks the user to confirm."),
+            fn("reset_demo_data", "Put the demo account's sample balance and history back to how they started. The app asks the user to confirm."),
             fn("lock_app", "Lock the app."),
             fn("log_out", "Log out. Logging in again needs the mobile number, then the face, fingerprint or OmniPay PIN."),
             fn("delete_account", "Delete the user's OmniPay account for good. The app explains what is deleted, asks for a yes and checks who it is."),

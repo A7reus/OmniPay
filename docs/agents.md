@@ -6,6 +6,8 @@ OmniPay has an MCP server. MCP is how AI apps such as Claude connect to other se
 
 ## The address
 
+OmniPay's **AI agent** page shows it, with buttons to copy and share it. The assistant reads it out if you ask "how do I connect Claude?".
+
 | Server | Address |
 |---|---|
 | The team's server | `https://omnipay-vigil.onrender.com/mcp` |
@@ -22,8 +24,8 @@ You need an OmniPay account with a face or fingerprint set up. The demo account 
 1. Open **Settings → Connectors → Add custom connector**.
 2. Name it `OmniPay` and paste the address.
 3. Press **Connect**. A page opens. Type your OmniPay mobile number.
-4. The page shows a 4-digit code. Open OmniPay on your phone. It shows a request from Claude with a code.
-5. **Check that the codes are the same.** Then approve with your face or fingerprint. You can turn off things you don't want to allow.
+4. The page shows a 4-digit code. Open OmniPay on your phone. The request from Claude pops up in the assistant and is read aloud, with its code.
+5. **Check that the codes are the same.** Then say "yes" or tap **Approve**, and show your face or fingerprint.
 6. The page goes back to Claude by itself.
 
 ### Claude Code
@@ -46,7 +48,7 @@ Choose **Streamable HTTP**, paste the address and press **Connect**. It goes thr
 
 ## What it can do
 
-When you connect, you choose what the AI app may do:
+An AI app asks for these when it connects, and OmniPay reads them out before you approve. For now, approving allows all it asked for; to take them away, disconnect it.
 
 | Permission | What it allows | Tools |
 |---|---|---|
@@ -59,8 +61,8 @@ When you connect, you choose what the AI app may do:
 
 1. You tell the AI app, for example: "Send 500 taka to 01712345678 for rent."
 2. It asks OmniPay. OmniPay checks the payment for fraud and against your limits and balance. If it can't be made, the AI app is told why straight away.
-3. Your phone shows the request: who asked, the amount, the number and any warning.
-4. Approve it with your face or fingerprint, or decline it. From ৳5,000 only your fingerprint works. Your PIN never works for AI requests.
+3. While OmniPay is open, the request pops up in the assistant and is read aloud: any warning first, then who asked, the amount and the number, with the name from your contacts if you have one. It is also on the AI agent page. If OmniPay is closed, open it: there are no notifications yet.
+4. Say "yes", "okay" or "no", or tap. A yes then needs your face or fingerprint. From ৳5,000 only your fingerprint works. Your PIN never works for AI requests.
 5. The AI app waits up to 45 seconds. If you take longer, it checks again when you tell it you are done.
 
 ## Safety

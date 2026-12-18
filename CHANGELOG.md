@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.7.0 (2026-12-18)
+
+### New
+- **AI agents over MCP.** Claude and other AI apps can connect to OmniPay, check your balance and history, and ask to send money or recharge. Each connection and each payment needs your yes in the app and then your face or fingerprint, never the PIN; from ৳5,000 only the fingerprint. Requests pop up in the assistant and are read aloud, and "okay" or "no" answers them. The AI agent page shows the address, what is waiting and what is connected, and disconnects. See `docs/agents.md`.
+- **Your phone's contacts.** The sample contacts are gone for real accounts. Allow the contacts and OmniPay shows who has an OmniPay account; only the numbers are checked on the server, and they aren't kept.
+- **The voice assistant can be turned off.** Sign-up asks whether you want it. With it off the app stays quiet and the mic button becomes "Ask", for typing. Turn it on again in Settings, by asking, or by holding volume-up.
+
+### Changed
+- **Money can only be sent to OmniPay accounts.** Other numbers are refused before the draft, with an offer to recharge them instead.
+- The old simulated GrokBot and OpenAI Dots connections are gone.
+
 ## 0.6.1 (2026-12-18)
 
 ### Changed

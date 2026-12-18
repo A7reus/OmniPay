@@ -3,12 +3,13 @@ package com.jumergeconflict.omnipay.data.db
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import com.jumergeconflict.omnipay.data.Account
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
@@ -23,10 +24,11 @@ interface AccountDao {
 
 @Dao
 interface ContactDao {
-    @Query("SELECT * FROM contacts ORDER BY nameEn") fun observe(): Flow<List<Contact>>
-    @Query("SELECT * FROM contacts ORDER BY nameEn") suspend fun all(): List<Contact>
-    @Query("DELETE FROM contacts") suspend fun clear()
-    @Insert suspend fun insert(items: List<Contact>)
+    // People who can be paid come first.
+    @Query("SELECT * FROM contacts ORDER BY coalesce(onOmniPay, 1) DESC, nameEn COLLATE NOCASE") fun observe(): Flow<List<Contact>>
+    @Query("SELECT * FROM contacts ORDER BY coalesce(onOmniPay, 1) DESC, nameEn COLLATE NOCASE") suspend fun all(): List<Contact>
+    @Query("DELETE FROM contacts WHERE fromPhone = :fromPhone") suspend fun clear(fromPhone: Boolean)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(items: List<Contact>)
 }
 
 @Dao
@@ -48,16 +50,21 @@ interface NoticeDao {
 
 @Dao
 interface AgentDao {
-    @Query("SELECT * FROM agents") fun observe(): Flow<List<AgentConnection>>
-    @Query("SELECT * FROM agents WHERE agent = :agent") suspend fun get(agent: AgentKind): AgentConnection?
+    @Query("SELECT * FROM agents ORDER BY createdAt DESC") fun observe(): Flow<List<AgentLink>>
+    @Query("SELECT * FROM agents ORDER BY createdAt DESC") suspend fun all(): List<AgentLink>
     @Query("DELETE FROM agents") suspend fun clear()
-    @Insert suspend fun insert(items: List<AgentConnection>)
+    @Insert suspend fun insert(items: List<AgentLink>)
+
+    @Query("SELECT * FROM agent_requests ORDER BY createdAt") fun observeRequests(): Flow<List<AgentRequest>>
+    @Query("SELECT * FROM agent_requests ORDER BY createdAt") suspend fun requests(): List<AgentRequest>
+    @Query("DELETE FROM agent_requests") suspend fun clearRequests()
+    @Insert suspend fun insertRequests(items: List<AgentRequest>)
 }
 
 /** A copy of what the server last said, so there is something to show at once and without internet. The server's version always wins. */
 @Database(
-    entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentConnection::class],
-    version = 1,
+    entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentLink::class, AgentRequest::class],
+    version = 2, // only a copy of the server's data, so a new version simply starts empty
     exportSchema = false,
 )
 abstract class OmniPayDb : RoomDatabase() {

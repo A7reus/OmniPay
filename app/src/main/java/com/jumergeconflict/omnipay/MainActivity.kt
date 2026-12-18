@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.jumergeconflict.omnipay.navigation.OmniPayRoot
-import com.jumergeconflict.omnipay.navigation.UiEvent
 
 class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentActivity
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,7 +32,7 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_VOLUME_UP) return super.onKeyLongPress(keyCode, event)
         window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        (application as OmniPayApp).container.ui.send(UiEvent.Speak(asked = true))
+        (application as OmniPayApp).container.volumeKeyHeld()
         return true
     }
 

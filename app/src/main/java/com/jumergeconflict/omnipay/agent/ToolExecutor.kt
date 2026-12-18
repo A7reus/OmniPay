@@ -1,9 +1,9 @@
 package com.jumergeconflict.omnipay.agent
 
 import com.jumergeconflict.omnipay.data.repo.ColorVision
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentAsk
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.BuildConfig
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
@@ -18,6 +18,8 @@ import com.jumergeconflict.omnipay.data.repo.NoticeRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
+import com.jumergeconflict.omnipay.data.repo.error
+import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.navigation.UiController
@@ -71,6 +73,8 @@ class ToolExecutor(
     private val shield: FraudShield,
     private val owner: OwnerActions,
     private val sensor: FingerprintSensor,
+    /** Out loud, now, without waiting for the answer to be read. */
+    private val speak: (String) -> Unit = {},
 ) {
     private val lang get() = settings.current.language
     private fun money(amount: Long) = BanglaFormat.money(amount, lang)
@@ -150,6 +154,10 @@ class ToolExecutor(
     private val sendTools = handlers(
         "find_contact" to { a, _ -> contactsResult(contacts.find(a.str("name_or_number").orEmpty())) },
         "get_saved_contacts" to { _, _ -> contactsResult(contacts.all(), listing = true) },
+        "allow_contacts" to { _, _ ->
+            if (contacts.allowed()) { contacts.sync(0); done(lang.pick("আপনার কন্টাক্ট আগে থেকেই দেখা যাচ্ছে।", "I can already see your contacts.")) }
+            else { ui.send(UiEvent.AskContacts); ok(say = null, final = true) { put("status", "asking_the_phone") } }
+        },
         "prepare_send_money" to { a, turn -> prepareSend(a, turn) },
         "confirm_transaction" to { a, turn ->
             val id = a.str("transaction_draft_id").orEmpty()
@@ -203,32 +211,44 @@ class ToolExecutor(
 
     private val agentTools = handlers(
         "list_connected_agents" to { _, _ ->
-            val all = AgentKind.entries.map { agents.get(it) }
-            val connected = all.filter { it.connected }.joinToString(", ") { it.agent.label }
-            ok(
-                AssistantCard.Agents(all),
-                if (connected.isEmpty()) lang.pick("কোনো AI এজেন্ট কানেক্ট করা নেই।", "No AI agent is connected.")
-                else lang.pick("কানেক্ট করা আছে: $connected।", "Connected: $connected."),
-            ) { put("agents", JsonArray(all.map { it.toJson() })) }
+            agents.poll()
+            val all = agents.all()
+            val waiting = agents.requests()
+            val names = all.joinToString(", ") { it.name }
+            val say = (if (all.isEmpty()) lang.pick("কোনো AI এজেন্ট কানেক্ট করা নেই।", "No AI agent is connected.")
+            else lang.pick("কানেক্ট করা আছে: $names।", "Connected: $names.")) +
+                if (waiting.isEmpty()) "" else lang.pick(" ${BanglaFormat.digits(waiting.size.toString(), lang)}টা অনুরোধ অপেক্ষায় আছে।", " ${waiting.size} request(s) are waiting for you.")
+            ok(AssistantCard.Agents(all), say) {
+                put("agents", JsonArray(all.map { it.toJson() }))
+                put("waiting_requests", waiting.size)
+            }
         },
-        "connect_agent" to { a, _ ->
-            val agent = AgentKind.fromKey(a.str("agent"))
+        "list_agent_requests" to { _, _ -> nextAgentRequest() },
+        "answer_agent_request" to { a, _ ->
+            agents.poll()
+            val id = a.str("request_id")
+            val approve = a.bool("approve")
+            val r = id?.let { agents.get(it) } ?: agents.requests().singleOrNull().takeIf { id == null }
             when {
-                agent == null -> fail(INVALID_ARGUMENT)
-                agents.get(agent).connected -> done(lang.pick("${agent.label} আগে থেকেই কানেক্ট করা আছে।", "${agent.label} is already connected."))
-                else -> {
-                    pending.current.value = PendingAction.ConnectAgent(agent)
-                    ok(AssistantCard.Consent(agent), consentText(agent), final = true) { put("status", "waiting_for_user_consent") }
-                }
+                approve == null -> fail(INVALID_ARGUMENT)
+                r == null -> fail(AGENT_REQUEST_GONE)
+                // A yes always goes back to the user first: the model can't approve anything by itself.
+                approve -> askAgent(r)
+                else -> declineAgent(r.id)
             }
         },
         "disconnect_agent" to { a, _ ->
-            AgentKind.fromKey(a.str("agent"))?.let {
-                val error = agents.disconnect(it)
-                if (error != null) fail(error) else ok(AssistantCard.Agents(listOf(agents.get(it))), lang.pick("${it.label} ডিসকানেক্ট করা হয়েছে।", "${it.label} is disconnected.")) { put("connected", false) }
-            } ?: fail(INVALID_ARGUMENT)
+            val q = a.str("agent").orEmpty().lowercase()
+            val all = agents.all()
+            val link = all.firstOrNull { it.id == q } ?: all.filter { it.name.lowercase().contains(q) && q.isNotEmpty() }.singleOrNull()
+                ?: all.singleOrNull().takeIf { q.isEmpty() }
+            if (link == null) fail(AppError("AGENT_NOT_FOUND", "এই নামে কোনো AI এজেন্ট কানেক্ট করা নেই।", "No connected AI agent has that name."))
+            else result(agents.disconnect(link.id), "${link.name} ডিসকানেক্ট করেছি। ও আর আপনার অ্যাকাউন্টে কিছু করতে পারবে না।", "${link.name} is disconnected. It can't use your account any more.")
         },
-        "set_agent_permissions" to { a, _ -> setAgentPermissions(a) },
+        "how_to_connect_agent" to { _, _ ->
+            ui.navigate(Screen.AI_AGENT)
+            ok(say = AgentRequests.connectSteps(lang)) { put("mcp_url", AgentRequests.MCP_URL); put("message", AgentRequests.connectSteps(lang)) }
+        },
     )
 
     private val notificationTools = handlers(
@@ -258,7 +278,7 @@ class ToolExecutor(
             val s = settings.current
             ok(say = lang.pick("অ্যাপের ভাষা বাংলা, কথার স্পিড ${BanglaFormat.toBangla("${s.speechRate}")}।", "The app is in English and the speech rate is ${s.speechRate}.")) {
                 put("language", s.language.code); put("voice_language", s.voiceLanguage.code); put("speech_rate", s.speechRate)
-                put("contrast", s.effectiveContrast.name.lowercase()); put("accessibility_mode", s.accessibilityMode)
+                put("contrast", s.effectiveContrast.name.lowercase()); put("accessibility_mode", s.accessibilityMode); put("voice_assistant", s.speaks)
                 put("reduced_motion", s.reducedMotion); put("color_vision", s.colorVision.key); put("biometric_method", s.biometricMethod.key)
                 put("app_version", BuildConfig.VERSION_NAME)
             }
@@ -334,25 +354,59 @@ class ToolExecutor(
         else fail(Errors.DRAFT_NOT_FOUND)
     }
 
-    suspend fun connectAgent(agent: AgentKind, permissions: Set<AgentPermission> = AgentPermission.DEFAULT): ToolResult {
-        pending.clear(PendingAction.ConnectAgent(agent))
-        return when (val r = biometrics.authenticate(lang.pick("${agent.label} কানেক্ট করুন", "Connect ${agent.label}"), lang.pick("আপনার পারমিশন ভেরিফাই করুন", "Verify your permission"))) {
-            BiometricResult.Success -> {
-                agents.connect(agent, permissions)?.let { return fail(it).copy(final = true) }
-                ok(
-                    AssistantCard.Agents(listOf(agents.get(agent))),
-                    lang.pick("${agent.label} কানেক্ট হয়েছে। এটা এখন আপনার পার্সোনাল ফাইন্যান্স এজেন্ট।", "${agent.label} is connected as your personal finance agent."),
-                    final = true,
-                ) { put("connected", true) }
-            }
-            BiometricResult.Cancelled -> fail(AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই কানেক্ট করা হয়নি।", "Not verified, so nothing was connected.")).copy(final = true)
-            is BiometricResult.Failed -> fail(r.error).copy(final = true)
+    /** Reads out the oldest request an AI agent is waiting on, and makes it what a bare "yes" refers to. */
+    suspend fun nextAgentRequest(id: String? = null): ToolResult {
+        if (id == null) agents.poll()
+        val r = (id?.let { agents.get(it) } ?: agents.requests().minByOrNull { it.createdAt })
+            ?: return ok(say = lang.pick("কোনো AI এজেন্ট এখন কিছু চাইছে না।", "No AI agent is asking for anything right now.")) { put("count", 0) }
+        return askAgent(r)
+    }
+
+    private suspend fun askAgent(r: AgentRequest): ToolResult {
+        val action = PendingAction.ApproveAgent(r.id)
+        pending.current.value = action
+        val text = AgentRequests.describe(r, lang, receiverName(r))
+        return ok(AssistantCard.AgentAsk(r, text), text + " " + lang.pick("\"হ্যাঁ\" বা \"না\" বলুন।", "Say \"yes\" or \"no\"."), final = true) {
+            put("request_id", r.id); put("kind", r.kind.name.lowercase()); put("agent", r.agent); put("status", "waiting_for_user_yes")
         }
     }
 
-    fun cancelConsent(agent: AgentKind): ToolResult {
-        pending.clear(PendingAction.ConnectAgent(agent))
-        return done(lang.pick("ঠিক আছে, ${agent.label} কানেক্ট করিনি।", "Okay, ${agent.label} wasn't connected."))
+    private suspend fun receiverName(r: AgentRequest) = r.receiver?.let { phone -> contacts.all().firstOrNull { it.phone == phone }?.name(lang) }
+
+    /**
+     * The user's yes to an AI agent's request. The server only accepts it with a fresh face or fingerprint proof made for
+     * this very request, so a model, a stray tap or a PIN can't approve anything.
+     */
+    suspend fun approveAgent(id: String): ToolResult {
+        pending.clear(PendingAction.ApproveAgent(id))
+        val r = agents.get(id) ?: return fail(AGENT_REQUEST_GONE).copy(final = true)
+        val title = AgentRequests.title(r, lang)
+        val subtitle = r.amount?.let { money(it) } ?: lang.pick("মুখ বা ফিঙ্গারপ্রিন্ট দিয়ে অনুমতি দিন", "Approve with your face or fingerprint")
+        return when (val v = biometrics.authenticate(title, subtitle, strong = r.strong, agentRequest = r.id)) {
+            BiometricResult.Success -> when (val a = agents.answer(r.id, true, receiverName(r))) {
+                is Answer.Ok -> a.paid?.let { t ->
+                    ok(
+                        AssistantCard.Success(t, a.now.account.balance),
+                        lang.pick("${r.agent}-এর অনুরোধে ${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} গেছে। এখন ব্যালান্স ${money(a.now.account.balance)}।",
+                            "Done: ${money(t.amount)} went to ${t.name(lang)} for ${r.agent}. Your balance is now ${money(a.now.account.balance)}."),
+                        final = true,
+                    ) { put("status", "success"); put("transaction", t.toJson()) }
+                } ?: done(
+                    if (r.kind == AgentAsk.LINK) lang.pick("${r.agent} কানেক্ট হয়েছে। টাকা পাঠাতে চাইলে প্রতিবার আপনার অনুমতি লাগবে।", "${r.agent} is connected. It will still need your approval for every payment.")
+                    else lang.pick("অনুমতি দিয়েছি।", "Approved."),
+                    final = true,
+                )
+                else -> fail(a.error() ?: Errors.NO_SERVER).copy(final = true)
+            }
+            BiometricResult.Cancelled -> fail(Errors.NOT_VERIFIED).copy(final = true)
+            is BiometricResult.Failed -> fail(v.error).copy(final = true)
+        }
+    }
+
+    suspend fun declineAgent(id: String): ToolResult {
+        pending.clear(PendingAction.ApproveAgent(id))
+        val r = agents.get(id) ?: return fail(AGENT_REQUEST_GONE).copy(final = true)
+        return result(agents.answer(id, false).error(), "ঠিক আছে, ${r.agent}-কে না বলেছি।", "Okay, ${r.agent} was told no.")
     }
 
     fun askToReport(person: Contact): ToolResult {
@@ -467,7 +521,7 @@ class ToolExecutor(
         }
         val person = matches.firstOrNull()
             ?: PhoneNumber.normalize(recipient)?.let { Contact(it, it, it, it) }
-            ?: return fail(if (recipient.any { it.isDigit() }) Errors.INVALID_NUMBER else CONTACT_NOT_FOUND)
+            ?: return fail(if (recipient.any { it.isDigit() }) Errors.INVALID_NUMBER else notFound())
         return if (person.phone == account.get().phone) fail(AppError("OWN_NUMBER", "এটা আপনার নিজের নম্বর।", "That's your own number.")) else block(person)
     }
 
@@ -515,7 +569,7 @@ class ToolExecutor(
     }
 
     private fun contactsResult(found: List<Contact>, listing: Boolean = false): ToolResult {
-        if (found.isEmpty()) return fail(CONTACT_NOT_FOUND)
+        if (found.isEmpty()) return fail(notFound())
         val names = found.joinToString(", ") { it.name(lang) }
         val ambiguous = !listing && found.size > 1
         return ok(
@@ -525,9 +579,18 @@ class ToolExecutor(
         ) {
             put("ambiguous", ambiguous)
             if (ambiguous) put("instruction", "Ask the user which one. Do not choose for them.")
-            put("contacts", JsonArray(found.map { c -> buildJsonObject { put("id", c.id); put("name", c.name(lang)); put("phone", c.phone) } }))
+            put("contacts", JsonArray(found.map { c ->
+                buildJsonObject { put("id", c.id); put("name", c.name(lang)); put("phone", c.phone); c.onOmniPay?.let { put("on_omnipay", it) } }
+            }))
         }
     }
+
+    /** Without the phone's contacts there are no names to find, so say how to allow them. */
+    private fun notFound() = if (contacts.allowed()) CONTACT_NOT_FOUND else AppError(
+        "CONTACT_NOT_FOUND",
+        "আপনার ফোনের কন্টাক্ট দেখার অনুমতি নেই, তাই নামে খুঁজতে পারছি না। নম্বর বলুন, অথবা বলুন \"কন্টাক্ট দেখার অনুমতি দাও\"।",
+        "I can't see your phone's contacts, so I can't find names. Say the number, or say \"allow contacts\".",
+    )
 
     private fun whichOne(found: List<Contact>) = lang.pick(
         "কাকে? ${found.joinToString(" নাকি ") { "${it.nameBn}, শেষে ${BanglaFormat.toBangla(it.phone.takeLast(3))}" }}?",
@@ -539,6 +602,8 @@ class ToolExecutor(
         val mine = account.get().phone
         return if (PhoneNumber.normalize(a.str("recipient").orEmpty()) == mine) fail(Errors.SELF_TRANSFER)
         else withPerson(a.str("recipient").orEmpty()) { p ->
+            // Money can only go to an OmniPay account. The server checks too; this just says so sooner.
+            if (p.onOmniPay == false || (p.onOmniPay == null && contacts.hasOmniPay(p.phone) == false)) return@withPerson fail(Errors.NOT_ON_OMNIPAY)
             drafted(drafts.create(DraftKind.SEND, p.nameBn, p.nameEn, p.phone, amount, a.str("note")?.take(80)), turn)
         }
     }
@@ -577,27 +642,12 @@ class ToolExecutor(
         }
     }
 
-    fun consentText(agent: AgentKind) = lang.pick(
-        "${agent.label} আপনার ব্যালান্স আর লেনদেন দেখতে পারবে, কিন্তু নিজে থেকে টাকা পাঠাতে পারবে না। পারমিশন দেবেন? \"হ্যাঁ\" বলুন, তারপর ভেরিফাই করুন।",
-        "${agent.label} will be able to see your balance and transactions, but can't send money by itself. Allow it? Say \"yes\", then verify.",
-    )
-
-    private suspend fun setAgentPermissions(a: Args): ToolResult {
-        val agent = AgentKind.fromKey(a.str("agent")) ?: return fail(INVALID_ARGUMENT)
-        val requested = a.strings("permissions").map { AgentPermission.fromKey(it) ?: return fail(INVALID_ARGUMENT) }.toSet()
-        if (!agents.get(agent).connected) return fail(AppError("NOT_CONNECTED", "${agent.label} কানেক্ট করা নেই।", "${agent.label} isn't connected."))
-        agents.connect(agent, requested)?.let { return fail(it) }
-        val updated = agents.get(agent)
-        return ok(AssistantCard.Agents(listOf(updated)), lang.pick("${agent.label}-এর পারমিশন আপডেট হয়েছে।", "${agent.label}'s permissions are updated.")) {
-            put("agent", updated.toJson())
-        }
-    }
-
     private suspend fun updateSetting(a: Args): ToolResult = when (a.str("key")) {
         "language" -> a.lang("value")?.let { setAppLanguage(it) }
         "voice_language" -> a.lang("value")?.let { setVoiceLanguage(it) }
         "speech_rate" -> a.num("value")?.let { setSpeechRate(it) }
         "accessibility_mode" -> a.bool("value")?.let { setAccessibility(it) }
+        "voice_assistant" -> a.bool("value")?.let { setVoice(it) }
         "biometric_method" -> setBiometricMethod(a.str("value"))
         "contrast" -> Contrast.entries.firstOrNull { it.name.equals(a.str("value"), ignoreCase = true) }?.let { v ->
             settings.update { it.copy(contrast = v) }
@@ -636,6 +686,15 @@ class ToolExecutor(
         return done(l.pick("এখন থেকে বাংলায় কথা বলব।", "I'll speak English from now on."))
     }
 
+    /** Off says how to turn it back on first, while it can still be heard. Accessibility mode needs the voice, so it goes off too. */
+    suspend fun setVoice(on: Boolean): ToolResult {
+        val text = if (on) lang.pick("ভয়েস অ্যাসিস্ট্যান্ট চালু করেছি।", "The voice assistant is on.")
+            else lang.pick("ভয়েস অ্যাসিস্ট্যান্ট বন্ধ করছি। আবার চালু করতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Turning the voice assistant off. To turn it back on, hold the volume-up button.")
+        if (!on && settings.current.speaks) speak(text)
+        settings.update { it.copy(voiceAssistant = on, accessibilityMode = it.accessibilityMode && on) }
+        return done(text, final = true)
+    }
+
     private suspend fun setAccessibility(on: Boolean): ToolResult {
         settings.update { it.copy(accessibilityMode = on) }
         return done(if (on) lang.pick("অ্যাক্সেসিবিলিটি মোড চালু করেছি।", "Accessibility mode is on.") else lang.pick("অ্যাক্সেসিবিলিটি মোড বন্ধ করেছি।", "Accessibility mode is off."))
@@ -666,9 +725,10 @@ class ToolExecutor(
         put("time", BanglaFormat.dateTime(timestamp, lang)); put("status", status.name.lowercase()); note?.let { put("note", it) }
     }
 
-    private fun AgentConnection.toJson() = buildJsonObject {
-        put("agent", agent.key); put("name", agent.label); put("connected", connected)
-        put("permissions", JsonArray(permissions.map { JsonPrimitive(it.key) }))
+    private fun AgentLink.toJson() = buildJsonObject {
+        put("id", id); put("name", name)
+        put("permissions", JsonArray(scopes.map { JsonPrimitive(it.key) }))
+        lastUsedAt?.let { put("last_used", BanglaFormat.dateTime(it, lang)) }
     }
 
     private fun parseDate(text: String, endOfDay: Boolean): Long? = runCatching {
@@ -679,7 +739,7 @@ class ToolExecutor(
 
     companion object {
         const val HOTLINE = "09600000000"
-        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "contrast", "accessibility_mode", "reduced_motion", "color_vision", "biometric_method")
+        val SETTING_KEYS = listOf("language", "voice_language", "speech_rate", "contrast", "accessibility_mode", "voice_assistant", "reduced_motion", "color_vision", "biometric_method")
 
         /** The pages the assistant may open as settings. Calling support is its own tool. */
         val PHONE_PAGES = PhonePage.entries - PhonePage.CALL_SUPPORT
@@ -689,6 +749,7 @@ class ToolExecutor(
         private val NO_SENSOR = AppError("NO_SENSOR", "এই ফোনে ফিঙ্গারপ্রিন্ট সেন্সর নেই।", "This phone has no fingerprint sensor.")
         private val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
+        private val AGENT_REQUEST_GONE = Errors.AGENT_REQUEST_GONE
         private val TXN_NOT_FOUND = AppError("TRANSACTION_NOT_FOUND", "লেনদেনটা পাওয়া যায়নি।", "I couldn't find that transaction.")
     }
 }

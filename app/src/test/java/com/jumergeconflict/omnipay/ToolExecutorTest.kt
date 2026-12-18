@@ -7,11 +7,14 @@ import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.agent.PendingAction
+import com.jumergeconflict.omnipay.agent.AgentRequests
+import com.jumergeconflict.omnipay.agent.AssistantCard
+import com.jumergeconflict.omnipay.data.PhoneEntry
 import com.jumergeconflict.omnipay.agent.ToolDeclarations
 import com.jumergeconflict.omnipay.agent.ToolResult
 import com.jumergeconflict.omnipay.agent.TurnContext
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentAsk
+import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.navigation.UiEvent
@@ -43,7 +46,9 @@ class ToolExecutorTest {
     private val bio = FakeBiometrics()
     private val identity = FakeIdentity()
     private val sensor = FakeSensor(SensorState.READY)
-    private val c = testContainer(bio, identity = identity, sensor = sensor)
+    private val wallet = FakeWallet(identity)
+    private val phoneBook = FakePhoneBook(allowed = false)
+    private val c = testContainer(bio, identity = identity, sensor = sensor, wallet = wallet, phoneBook = phoneBook)
     private val events = mutableListOf<UiEvent>()
 
     @Before fun setUp() {
@@ -160,6 +165,7 @@ class ToolExecutorTest {
     }
 
     @Test fun `cancel removes the draft`() {
+        wallet.accounts += "01990000000"
         val id = ok("prepare_send_money", """{"recipient":"01990000000","amount":10}""").str("transaction_draft_id")
         ok("cancel_transaction", """{"transaction_draft_id":"$id"}""")
         assertEquals(null, c.pending.current.value)
@@ -193,27 +199,84 @@ class ToolExecutorTest {
         assertEquals("INVALID_ARGUMENT", error("set_biometric_method", """{"method":"iris"}"""))
     }
 
-    @Test fun `agents need consent and biometrics`() = runBlocking {
-        ok("list_connected_agents")
-        assertEquals("NOT_CONNECTED", error("set_agent_permissions", """{"agent":"grokbot","permissions":["view_balance"]}"""))
-        ok("connect_agent", """{"agent":"grokbot"}""")
-        assertFalse(c.agents.get(AgentKind.GROKBOT).connected)
-        assertEquals(PendingAction.ConnectAgent(AgentKind.GROKBOT), c.pending.current.value)
+    private fun agentAsk(id: String, kind: AgentAsk = AgentAsk.SEND, amount: Long? = 500_00, strong: Boolean = false) = AgentRequest(
+        id, kind, "Claude", System.currentTimeMillis(), System.currentTimeMillis() + 300_000, code = "4821".takeIf { kind == AgentAsk.LINK },
+        scopeKeys = if (kind == AgentAsk.LINK) "balance,history,payments" else "", amount = amount.takeIf { kind != AgentAsk.LINK }, receiver = "01710000101".takeIf { kind != AgentAsk.LINK },
+        strong = strong,
+    )
+
+    @Test fun `an AI agent's request needs the user's yes and then their face or fingerprint`() = runBlocking {
+        assertEquals(0, ok("list_agent_requests").data.getValue("count").jsonPrimitive.int)
+        wallet.requests += agentAsk("L1", AgentAsk.LINK)
+        // The model can't approve anything: a yes from it only asks the user.
+        val asked = ok("answer_agent_request", """{"request_id":"L1","approve":true}""")
+        assertTrue(asked.final)
+        assertTrue(asked.say!!.contains("৪ ৮ ২ ১") || asked.say!!.contains("4 8 2 1"))
+        assertEquals(PendingAction.ApproveAgent("L1"), c.pending.current.value)
+        assertTrue(c.agents.all().isEmpty())
 
         bio.result = BiometricResult.Cancelled
-        assertFalse(c.tools.connectAgent(AgentKind.GROKBOT).ok)
-        assertFalse(c.agents.get(AgentKind.GROKBOT).connected)
+        assertEquals("NOT_VERIFIED", c.tools.approveAgent("L1").error?.code)
+        assertTrue(c.agents.all().isEmpty())
         bio.result = BiometricResult.Success
-        assertTrue(c.tools.connectAgent(AgentKind.GROKBOT).ok)
-        assertTrue(c.agents.get(AgentKind.GROKBOT).connected)
+        assertTrue(c.tools.approveAgent("L1").ok)
+        assertEquals(listOf("L1", "L1"), bio.agentRequests)
+        assertEquals("Claude", c.agents.all().single().name)
+        assertEquals(1, ok("list_connected_agents").data.getValue("agents").jsonArray.size)
 
-        ok("set_agent_permissions", """{"agent":"grokbot","permissions":["view_balance"]}""")
-        assertEquals(setOf(AgentPermission.VIEW_BALANCE), c.agents.get(AgentKind.GROKBOT).permissions)
-        assertEquals("INVALID_ARGUMENT", error("set_agent_permissions", """{"agent":"grokbot","permissions":["steal"]}"""))
-        ok("disconnect_agent", """{"agent":"grokbot"}""")
-        assertFalse(c.agents.get(AgentKind.GROKBOT).connected)
-        assertEquals("INVALID_ARGUMENT", error("connect_agent", """{"agent":"other"}"""))
-        assertEquals("INVALID_ARGUMENT", error("disconnect_agent"))
+        // A payment it asks for, read out with the user's own name for the receiver.
+        wallet.requests += agentAsk("P1")
+        val read = ok("list_agent_requests")
+        assertTrue(read.card is AssistantCard.AgentAsk)
+        assertTrue(read.say!!.contains("রহিম") || read.say!!.contains("Rahim"))
+        val before = c.account.balance()
+        val paid = c.tools.approveAgent("P1")
+        assertTrue(paid.card is AssistantCard.Success)
+        assertEquals(before - 500_00, c.account.balance())
+
+        // No is just no, and needs nothing.
+        wallet.requests += agentAsk("P2")
+        val calls = bio.calls
+        assertTrue(ok("answer_agent_request", """{"request_id":"P2","approve":false}""").ok)
+        assertEquals(calls, bio.calls)
+        assertTrue(wallet.requests.isEmpty())
+        assertEquals("AGENT_REQUEST_GONE", error("answer_agent_request", """{"request_id":"P2","approve":true}"""))
+
+        ok("disconnect_agent", """{"agent":"claude"}""")
+        assertTrue(c.agents.all().isEmpty())
+        assertEquals("AGENT_NOT_FOUND", error("disconnect_agent", """{"agent":"gpt"}"""))
+        assertEquals(AgentRequests.MCP_URL, ok("how_to_connect_agent").data.getValue("mcp_url").jsonPrimitive.content)
+    }
+
+    @Test fun `money only goes to OmniPay accounts, but anyone can be recharged`() = runBlocking {
+        phoneBook.allowed = true
+        phoneBook.entries = listOf(PhoneEntry("Nadia Akter", "01911111111"), PhoneEntry("Rahim (home)", "01710000101"))
+        c.contacts.sync(0)
+        val nadia = c.contacts.find("Nadia").single()
+        assertEquals(false, nadia.onOmniPay)
+        assertEquals(false, ok("find_contact", """{"name_or_number":"Nadia"}""").data.getValue("contacts").jsonArray.single().jsonObject.getValue("on_omnipay").jsonPrimitive.boolean)
+        assertEquals("NOT_ON_OMNIPAY", error("prepare_send_money", """{"recipient":"Nadia","amount":100}"""))
+        assertEquals("NOT_ON_OMNIPAY", error("prepare_send_money", """{"recipient":"01999999999","amount":100}"""))
+        ok("prepare_mobile_recharge", """{"phone_number":"01911111111","amount":50}""")
+        // Someone who opens an account later can be paid.
+        wallet.accounts += "01999999999"
+        ok("prepare_send_money", """{"recipient":"01999999999","amount":100}""")
+        assertEquals("a number the demo's sample contacts have is listed once", 1, c.contacts.all().count { it.phone == "01710000101" })
+    }
+
+    @Test fun `without the phone's contacts, a missing name says how to allow them`() {
+        val e = run("find_contact", """{"name_or_number":"Nadia"}""").error!!
+        assertTrue(e.en.contains("allow contacts"))
+        ok("allow_contacts")
+        assertTrue(UiEvent.AskContacts in events)
+    }
+
+    @Test fun `the voice can be turned off and on`() = runBlocking {
+        ok("update_setting", """{"key":"voice_assistant","value":"false"}""")
+        assertFalse(c.settings.current.speaks)
+        assertEquals(false, ok("get_settings").data.getValue("voice_assistant").jsonPrimitive.boolean)
+        ok("update_setting", """{"key":"voice_assistant","value":"true"}""")
+        assertTrue(c.settings.current.speaks)
     }
 
     @Test fun notifications() {

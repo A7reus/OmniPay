@@ -74,8 +74,13 @@ import kotlinx.coroutines.launch
  * The rules of proving who you are, without any UI: the face first, then the PIN, with the fingerprint always one tap away if it is set up.
  * The server decides each try. [known] is false when logging in to an account this phone hasn't seen.
  * [approves] is the payment this is for; for a large one, [strong] leaves out the face.
+ * [agentRequest] is something an AI agent asked for: only a face or a fingerprint can approve that, never the PIN.
  */
-class VerifyModel(private val c: AppContainer, private val phone: String, private val known: Boolean, private val approves: String? = null, val strong: Boolean = false, private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit) {
+class VerifyModel(
+    private val c: AppContainer, private val phone: String, private val known: Boolean, private val approves: String? = null, val strong: Boolean = false,
+    private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit, private val agentRequest: String? = null,
+) {
+    val pinAllowed get() = agentRequest == null
     enum class Way { FACE, PIN }
 
     private val session get() = c.session.current
@@ -97,12 +102,25 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
     fun tryFace() { error = null; refusals = 0; way = Way.FACE }
     val offerFace get() = canFace
 
-    fun usePin(why: AppError? = null) { pin = ""; error = why; way = Way.PIN }
+    fun usePin(why: AppError? = null) { pin = ""; error = if (pinAllowed) why else why?.let(::withoutPin); way = Way.PIN }
+
+    /** An AI agent's request can't fall back to the PIN, so say what can be tried instead. */
+    private fun withoutPin(why: AppError): AppError {
+        val finger = why.code.startsWith("FINGER")
+        val face = offerFace
+        val (bn, en) = when {
+            finger && face -> "মুখ দেখিয়ে চেষ্টা করুন।" to "Try your face instead."
+            !finger && canFinger -> "আবার মুখ দেখান, অথবা ফিঙ্গারপ্রিন্ট দিন।" to "Try your face again, or use your fingerprint."
+            !finger && face -> "আবার মুখ দেখান।" to "Try your face again."
+            else -> "অনুরোধটা বাতিল করুন, অথবা OmniPay থেকে নিজেই করুন।" to "Cancel it, or do it yourself in OmniPay."
+        }
+        return why.copy(bn = why.bn.substringBefore('।') + "। " + bn, en = why.en.substringBefore(". ").removeSuffix(".") + ". " + en)
+    }
 
     suspend fun face(frames: List<FloatArray>) {
         if (busy || way != Way.FACE) return
         busy = true
-        val verdict = c.identity.verify(phone, Proof.Face(frames), approves)
+        val verdict = c.identity.verify(phone, Proof.Face(frames), approves, agentRequest)
         busy = false
         when (verdict) {
             is Verdict.Wrong -> if (++refusals >= MAX_REFUSALS) usePin(NOT_YOU)
@@ -114,7 +132,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
     suspend fun pin(value: String) {
         if (busy) return
         busy = true; error = null
-        val verdict = c.identity.verify(phone, Proof.Pin(value), approves)
+        val verdict = c.identity.verify(phone, Proof.Pin(value), approves, agentRequest)
         busy = false; pin = ""
         finish(verdict)
     }
@@ -124,7 +142,7 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
         busy = true; error = null
         val challenge = c.identity.challenge()
         val signed = challenge?.let { c.fingerprint.sign(it, title, subtitle, cancel) }
-        val verdict = (signed as? Signed.Ok)?.let { c.identity.verify(phone, Proof.Fingerprint(it.signature), approves) }
+        val verdict = (signed as? Signed.Ok)?.let { c.identity.verify(phone, Proof.Fingerprint(it.signature), approves, agentRequest) }
         busy = false
         when {
             challenge == null -> usePin(Verdict.Unreachable.error())
@@ -160,11 +178,14 @@ class VerifyModel(private val c: AppContainer, private val phone: String, privat
  * [title] is null when opening the app: then it looks like a splash screen, not a lock. [onCancel] is null when there is nowhere to go back to.
  */
 @Composable
-fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: String, onCancel: (() -> Unit)?, known: Boolean = true, approves: String? = null, strong: Boolean = false, onNoAccount: (AppError) -> Unit = {}, onOk: (Profile) -> Unit) {
+fun VerifyScreen(
+    c: AppContainer, phone: String, title: String?, subtitle: String, onCancel: (() -> Unit)?, known: Boolean = true, approves: String? = null, strong: Boolean = false,
+    agentRequest: String? = null, onNoAccount: (AppError) -> Unit = {}, onOk: (Profile) -> Unit,
+) {
     val ok by rememberUpdatedState(onOk)
     val none by rememberUpdatedState(onNoAccount)
     val scope = rememberCoroutineScope()
-    val m = remember(phone) { VerifyModel(c, phone, known, approves, strong, { ok(it) }, { none(it) }) }
+    val m = remember(phone) { VerifyModel(c, phone, known, approves, strong, { ok(it) }, { none(it) }, agentRequest) }
     val heading = title ?: tr("OmniPay খুলুন", "Open OmniPay")
     val usePin = tr("PIN দিন", "Use PIN")
     val context = LocalContext.current
@@ -196,7 +217,12 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
                 VerifyModel.Way.FACE -> LookForOwner(c, m)
                 VerifyModel.Way.PIN -> {
                     Mascot(96.dp)
-                    val ask = if (m.strong) tr("বড় অঙ্কের টাকা, তাই আপনার ৫ সংখ্যার OmniPay PIN দিন", "This is a large amount, so enter your 5-digit OmniPay PIN") else tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
+                    val ask = when {
+                        !m.pinAllowed && !m.offerFace && !m.canFinger -> tr("AI এজেন্টের অনুরোধে শুধু মুখ বা ফিঙ্গারপ্রিন্ট চলে, PIN নয়। ${if (m.strong) "এই অঙ্কের জন্য ফিঙ্গারপ্রিন্ট লাগবে, যা এই ফোনে চালু নেই।" else "এগুলোর কোনোটা এখন চালু নেই।"} অনুরোধটা বাতিল করুন, অথবা OmniPay থেকে নিজেই করুন", "An AI agent's request can only be approved with your face or fingerprint, never the PIN. ${if (m.strong) "This amount needs your fingerprint, which isn't set up on this phone." else "Neither is available right now."} Cancel it, or do it yourself in OmniPay")
+                        !m.pinAllowed -> tr("AI এজেন্টের অনুরোধ, তাই মুখ বা ফিঙ্গারপ্রিন্ট দিয়েই অনুমতি দিতে হবে", "This is an AI agent's request, so approve it with your face or fingerprint")
+                        m.strong -> tr("বড় অঙ্কের টাকা, তাই আপনার ৫ সংখ্যার OmniPay PIN দিন", "This is a large amount, so enter your 5-digit OmniPay PIN")
+                        else -> tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
+                    }
                     val why = m.error?.text(LocalLang.current)
                     val key = if (m.offerFace) tr("মুখ আবার দেখাতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To try your face again, hold the volume-up button.") else if (m.canFinger) tr("ফিঙ্গারপ্রিন্ট দিতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To use your fingerprint, hold the volume-up button.") else null
                     LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }, key).joinToString(" ")) } }
@@ -206,10 +232,10 @@ fun VerifyScreen(c: AppContainer, phone: String, title: String?, subtitle: Strin
                 }
             }
         }) {
-            if (m.way == VerifyModel.Way.PIN) PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
+            if (m.way == VerifyModel.Way.PIN && m.pinAllowed) PinPad(m.pin, { m.pin = it }, { scope.launch { m.pin(it) } }, enabled = !m.busy)
             if (m.way == VerifyModel.Way.PIN && m.offerFace) SecondaryButton(tr("মুখ দেখান", "Use your face"), { m.tryFace() }, enabled = !m.busy, icon = Icons.Rounded.Face)
             if (m.canFinger) SecondaryButton(tr("ফিঙ্গারপ্রিন্ট দিন", "Use your fingerprint"), { finger() }, enabled = !m.busy, icon = Icons.Rounded.Fingerprint)
-            if (m.way == VerifyModel.Way.FACE) SecondaryButton(usePin, { m.usePin() }, icon = Icons.Rounded.Pin)
+            if (m.way == VerifyModel.Way.FACE && m.pinAllowed) SecondaryButton(usePin, { m.usePin() }, icon = Icons.Rounded.Pin)
             if (onCancel != null) PlainButton(tr("বাতিল", "Cancel"), onCancel)
         }
     }

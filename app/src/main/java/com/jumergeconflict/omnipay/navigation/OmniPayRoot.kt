@@ -1,5 +1,11 @@
 package com.jumergeconflict.omnipay.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import com.jumergeconflict.omnipay.ui.components.open
@@ -35,6 +41,7 @@ import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.ui.components.LocalCameraPaused
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
+import com.jumergeconflict.omnipay.ui.components.rememberContactsAccess
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.components.talkBackOn
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantSheet
@@ -79,7 +86,7 @@ fun OmniPayRoot(c: AppContainer) {
                 }
             }
             request?.let { r ->
-                key(r) { OwnerCheck(c, r.title, r.subtitle, r.approves, r.strong, { c.verifier.answer(BiometricResult.Cancelled) }) { c.verifier.answer(BiometricResult.Success) } }
+                key(r) { OwnerCheck(c, r.title, r.subtitle, r.approves, r.strong, { c.verifier.answer(BiometricResult.Cancelled) }, r.agentRequest) { c.verifier.answer(BiometricResult.Success) } }
             }
         }
     }
@@ -94,12 +101,12 @@ private fun Locked(c: AppContainer) {
 }
 
 @Composable
-private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, approves: String?, strong: Boolean, onCancel: (() -> Unit)?, onOk: () -> Unit) {
+private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, approves: String?, strong: Boolean, onCancel: (() -> Unit)?, agentRequest: String? = null, onOk: () -> Unit) {
     val account by c.account.account.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     account?.let { a ->
         // The account was deleted on the server: start over.
-        VerifyScreen(c, a.phone, title, subtitle, onCancel, approves = approves, strong = strong, onNoAccount = { e -> c.say(e.text(c.settings.current.language)); c.ui.locked.value = true; scope.launch { c.session.save(Session()) } }) { onOk() }
+        VerifyScreen(c, a.phone, title, subtitle, onCancel, approves = approves, strong = strong, agentRequest = agentRequest, onNoAccount = { e -> c.say(e.text(c.settings.current.language)); c.ui.locked.value = true; scope.launch { c.session.save(Session()) } }) { onOk() }
     }
 }
 
@@ -109,9 +116,11 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val nav = rememberNavController()
     val state by assistant.state.collectAsStateWithLifecycle()
     val mic = rememberMicAccess(c, onDenied = assistant::openWithKeyboard)
-    val onMic = { mic.touch { assistant.onMic() } }
+    val onMic = { if (c.settings.current.speaks) mic.touch { assistant.onMic() } else assistant.openWithKeyboard() }
+    val contacts = rememberContactsAccess(c)
     LaunchedEffect(Unit) {
         c.ui.events.collect {
+            if (it is UiEvent.AskContacts) return@collect contacts.spoken()
             // The check of who this is, and the face scan, use the key for themselves.
             if (it !is UiEvent.Speak || c.verifier.request.value != null || c.ui.currentScreen.value == Screen.FACE_SETUP) return@collect
             // TalkBack is still reading the new screen, and the mic would hear it.
@@ -119,6 +128,7 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
         }
     }
     SpokenScreenChanges(c)
+    AgentRequestWatch(c, assistant)
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val move = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
 
@@ -131,6 +141,37 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
         }
     }
 }
+
+/**
+ * While the app is open, asks the server every few seconds whether a connected AI app is waiting for an answer, and puts
+ * each new request to the owner in the assistant. Nothing is approved here: that takes the owner's yes, then their face
+ * or fingerprint.
+ */
+@Composable
+private fun AgentRequestWatch(c: AppContainer, assistant: AssistantViewModel) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        if (c.pretending) return@LaunchedEffect // the demo account has no face or fingerprint to approve with
+        val seen = mutableSetOf<String>()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (c.agents.poll()) {
+                    val waiting = c.agents.requests().sortedBy { it.createdAt }
+                    seen.retainAll(waiting.map { it.id }.toSet())
+                    // One at a time, oldest first. Busy with something else (a payment, another question): next round.
+                    waiting.firstOrNull { it.id !in seen }?.let { r ->
+                        val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (assistant.agentWaiting(r.id, canListen = mic && !talkBackOn(context))) seen += r.id
+                    }
+                }
+                delay(AGENT_POLL_MS)
+            }
+        }
+    }
+}
+
+private const val AGENT_POLL_MS = 4_000L
 
 /** Only the big balance card on Home hides its amount. */
 private val SHOWS_MONEY = setOf(Screen.HOME)

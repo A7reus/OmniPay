@@ -14,7 +14,6 @@ import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.agent.AssistantCard
 import com.jumergeconflict.omnipay.agent.GeminiClient
-import com.jumergeconflict.omnipay.data.AgentKind
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.util.Lang
@@ -72,10 +71,8 @@ class LiveGeminiTest {
 
         say("স্ক্যান QR খোলো")
         assertTrue(UiEvent.Navigate(Screen.SCAN_QR) in events)
-        say("GrokBot কানেক্ট করো")
-        assertTrue(cards.last() is AssistantCard.Consent)
-        say("হ্যাঁ")
-        assertTrue(c.agents.get(AgentKind.GROKBOT).connected)
+        say("Claude কীভাবে কানেক্ট করব?")
+        assertTrue(UiEvent.Navigate(Screen.AI_AGENT) in events)
         say("সেটিংসে যাও")
         assertTrue(UiEvent.Navigate(Screen.SETTINGS) in events)
 

@@ -49,7 +49,7 @@ On an **emulator**, use the keyboard button in the assistant, open the demo acco
 
 Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud.
 
-**Sign up:** consent → contrast, motion and colours → mobile number → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
+**Sign up:** consent → voice assistant, yes or no → contrast, motion and colours → mobile number → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
 **Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number. From ৳5,000, a face alone isn't enough: the payment needs the PIN or fingerprint.
 
 The app locks again after two minutes in the background.
@@ -60,6 +60,7 @@ The app locks again after two minutes in the background.
 - Of the NID, only the last 4 digits are kept. The server keeps the face as encrypted numbers and the PIN as a protected hash. No pictures are sent.
 - The account, its balance and its history are on the server, so they are the same on every phone. Each new account starts with the same sample balance and history.
 - A spoken NID number goes through the phone's speech service, which may be online. Typing or scanning keeps it on the phone.
+- If you allow the phone's contacts, only their numbers are sent to the server, to see which have OmniPay. The server doesn't keep them.
 
 Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. Each install gets its own copy, which the server deletes after 30 days. Its money can't reach a real account.
 
@@ -76,9 +77,13 @@ Nobody has to find a button, or read a message, before the voice works.
 
 Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap.
 
+**Not everyone wants a talking app.** Sign-up asks "Do you want the voice assistant?", by voice and on screen. With it off, OmniPay stays silent, the mic button becomes an **Ask** button for typing, and nothing opens the mic by itself. Turn it back on in Settings → *Voice assistant*, by asking the assistant, or by **holding volume-up**, which works even with the voice off, so a blind user is never locked out. Accessibility mode always keeps the voice on.
+
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.
-- **Settings:** language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
+- **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
+- **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
+- **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
 - **Getting around:** open any screen, show or hide the balance on Home, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
 
 Voice follows the same rules as touch. Deleting the account needs a yes and an identity check, and the PIN is typed, never spoken.
@@ -110,10 +115,24 @@ Open the demo account (above) so the numbers match. To start again: Settings →
 | 3 | "রহিমকে ৫০০ টাকা পাঠাও" → "রহিম উদ্দিন" → "হ্যাঁ" | Asks which রহিম, reads the draft back, checks it's you, then shows a success card. Balance ৳১১,৯৫০.৭৫ |
 | 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, checks it's you, success. Balance ৳১১,৮৫০.৭৫ |
 | 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or turn on the mic and say "হ্যাঁ" |
-| 6 | "GrokBot কানেক্ট করো" → "হ্যাঁ" | Consent card, checks it's you, then connected (mocked) |
+| 6 | "Claude কীভাবে কানেক্ট করব?" | Opens the AI agents page and reads out how to connect (see [AI agents](#ai-agents)) |
 | 7 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
 After a question the mic reopens by itself, so there is no need to tap it again.
+
+## Who you can pay
+
+People come from **the phone's own contacts**. OmniPay asks for them on the Send money screen, or when you say "allow contacts", and says first why. Each contact shows whether it has an OmniPay account. **Money can only go to OmniPay accounts:** sending to any other number is refused, before the draft, with an offer to recharge it instead. Recharges can go to any number. The demo account also has its sample contacts.
+
+## AI agents
+
+OmniPay has an **MCP server**, so Claude and other AI apps can work for you: check your balance, look through your history, and ask to send money or recharge. They can only *ask*. Each connection and each payment needs **your yes in the app, then your face or fingerprint** (never the PIN; from ৳5,000 only the fingerprint).
+
+- **Connect:** in the AI app, add a custom connector with the address on OmniPay's *AI agent* page (copy and share buttons there), type your mobile number on the page it opens, check that the 4-digit code matches the one OmniPay reads out, and approve.
+- **Approve:** while OmniPay is open, a request pops up in the assistant and is read aloud, warnings first. Say "yes", "okay" or "no", or tap. The AI app is told the result.
+- **Disconnect** any connected app on the same page, or by asking the assistant.
+
+How to connect Claude, Claude Code or MCP Inspector, what each permission allows, and the safety rules: [`docs/agents.md`](docs/agents.md).
 
 ## Fraud protection
 
@@ -158,6 +177,8 @@ In the app, `security/DraftManager.kt` is the only code path that can ask for a 
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
 
+A payment an AI agent asks for goes through the same server checks, plus two of its own: the owner's yes in the app, and a face or fingerprint check made for that very request in the last 2 minutes. The PIN doesn't count, because it can be watched or talked out of someone.
+
 The server doesn't take the app's word for any of it. In `backend/vigil/wallet.py` it needs its own fraud check of that exact payment, its own identity check made for that payment, and enough balance. Then it moves the money once, however often the request is repeated.
 
 Read-backs and success messages are built from the draft, not from model text.
@@ -166,21 +187,20 @@ Read-backs and success messages are built from the draft, not from model text.
 
 | Path | What |
 |---|---|
-| `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback |
+| `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
 | `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
 | `kyc/` | Reading the NID, the face scan, face matching |
 | `voice/` | `SpeechRecognizer` and `TextToSpeech` wrappers |
-| `data/` | Repositories, settings (DataStore), and a copy of the server's last answer (Room) |
+| `data/` | Repositories, settings (DataStore), a copy of the server's last answer (Room), `PhoneBook` (the phone's contacts) |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
-| `/backend` | Server: accounts and identity, balances and payments, Gemini access, fraud checks. FastAPI, Postgres, scikit-learn |
+| `/backend` | Server: accounts and identity, balances and payments, Gemini access, fraud checks, the MCP server and its OAuth sign-in for AI apps. FastAPI, Postgres, scikit-learn |
 
 - **Design:** Material 3 Expressive. The choices and the shared components are in [`docs/design.md`](docs/design.md).
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`. The colour vision schemes come from `tools/generate_color_vision.py`, and a test checks them with a simulation.
 - **Copy:** strings sit next to their use as `tr("বাংলা", "English")`, so the language switches instantly and speech shares the same text.
 - **Adding a feature:** anything a button can do needs a tool too. Declare it in `ToolDeclarations` and add a handler in `ToolExecutor`; a test fails if the two don't match. Account changes go through `security/OwnerActions.kt`, so touch and voice share one set of rules.
-- **Agent logos:** add `agent_grokbot.png` and `agent_openai_dots.png` to `res/drawable/`. They are picked up automatically.
 - **Live agent test:** `OMNIPAY_LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveGemini*' -i` runs the voice commands above and one for each account and settings feature, as text, against the real server and Gemini. It is skipped otherwise.
 
 ## Releases
@@ -203,9 +223,10 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - The server is on a free plan that sleeps after 15 minutes without traffic. An uptime monitor keeps the team's copy awake. If it does sleep, it takes about half a minute to start, and until then nobody can log in.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
 - No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. Holding volume-up does the same job.
-- Agent links (GrokBot, OpenAI Dots) are mocked. **Next:** real integrations with scoped tokens.
+- An AI app's request only reaches you while OmniPay is open; there are no push notifications yet. It waits 5 minutes. **Next:** push notifications.
+- A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
-- The money isn't real. There is no way to add or withdraw it, and a payment to a number without an OmniPay account goes nowhere. **Next:** a licensed payment partner.
+- The money isn't real. There is no way to add or withdraw it, and money can only move between OmniPay accounts. **Next:** a licensed payment partner.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
 - Every account starts with the same sample balance and history. The hotline number is fake.
 

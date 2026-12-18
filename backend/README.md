@@ -78,7 +78,7 @@ An AI app (Claude, Claude Code, MCP Inspector, …) connects to `<server>/mcp` a
 
 **Connecting** (`vigil/oauth.py`) is OAuth 2.1 as the MCP spec asks, so the app needs only the address. It finds the rest at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, registers itself (`POST /oauth/register`, no secret) and must use PKCE (S256). Its sign-in page asks for the OmniPay number and shows a 4-digit code. The owner gets the request in the app, checks that the code matches, and approves with their face or fingerprint. The page then sends the browser back to the AI app with a code, which `POST /oauth/token` turns into an access token (1 hour) and a refresh token (30 days, replaced each time it is used). Only hashes of codes and tokens are kept.
 
-**Acting** (`vigil/mcp_server.py`): `POST /mcp`, Streamable HTTP, stateless, JSON answers. It speaks every MCP version up to 2026-07-28. The owner chooses what each agent may do:
+**Acting** (`vigil/mcp_server.py`): `POST /mcp`, Streamable HTTP, stateless, JSON answers. It speaks every MCP version up to 2026-07-28. Each agent may do what it asked for and the owner approved (`scopes` in the approval can narrow it; the app approves all of them for now):
 
 | Scope | Tools |
 |---|---|

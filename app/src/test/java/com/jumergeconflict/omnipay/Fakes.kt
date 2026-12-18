@@ -11,9 +11,12 @@ import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.data.Account
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentAsk
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
+import com.jumergeconflict.omnipay.data.AgentScope
+import com.jumergeconflict.omnipay.data.PhoneBook
+import com.jumergeconflict.omnipay.data.PhoneEntry
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.net.Answer
@@ -51,7 +54,20 @@ class FakeBiometrics(var result: BiometricResult = BiometricResult.Success) : Bi
     var calls = 0
     var onAuthenticate: () -> Unit = {}
     var approved: String? = null
-    override suspend fun authenticate(title: String, subtitle: String, approves: String?, strong: Boolean): BiometricResult { calls++; approved = approves; onAuthenticate(); return result }
+    /** Set by testContainer: a yes here counts as the face or fingerprint the server wants for an AI agent's request. */
+    var identity: FakeIdentity? = null
+    val agentRequests = mutableListOf<String>()
+    override suspend fun authenticate(title: String, subtitle: String, approves: String?, strong: Boolean, agentRequest: String?): BiometricResult {
+        calls++; approved = approves; onAuthenticate()
+        agentRequest?.let { agentRequests += it; if (result == BiometricResult.Success) identity?.agentProofs?.add(it) }
+        return result
+    }
+}
+
+class FakePhoneBook(var allowed: Boolean = true, var entries: List<PhoneEntry> = emptyList()) : PhoneBook {
+    var reads = 0
+    override fun allowed() = allowed
+    override suspend fun read(): List<PhoneEntry> { reads++; return if (allowed) entries else emptyList() }
 }
 
 /** One account per number, with the server's rules that matter to the app. */
@@ -63,6 +79,8 @@ class FakeIdentity : Identity {
     var here: Person? = null
     /** The payments approved so far. */
     val approved = mutableListOf<String>()
+    /** AI agents' requests the owner proved themselves for, by face or fingerprint. */
+    val agentProofs = mutableSetOf<String>()
 
     private fun profile(p: Person) = Verdict.Ok(Profile(p.name, p.nid, p.face != null, p.finger != null))
     private fun change(block: (Person) -> Unit): Verdict { val p = here; return if (!online) Verdict.Unreachable else if (p == null) Verdict.TooLate else { block(p); profile(p) } }
@@ -73,10 +91,11 @@ class FakeIdentity : Identity {
         if (phone in people) return Verdict.Exists
         return profile(Person(name, nidLast4, pin, face).also { people[phone] = it; here = it })
     }
-    override suspend fun verify(phone: String, proof: Proof, approves: String?): Verdict {
+    override suspend fun verify(phone: String, proof: Proof, approves: String?, agentRequest: String?): Verdict {
         asked += proof::class.simpleName!!
         if (!online) return Verdict.Unreachable
         val p = people[phone] ?: return Verdict.NoAccount
+        if (agentRequest != null && proof is Proof.Pin) return Verdict.Off // biometric_only
         val saved = p.face
         val ok = when (proof) {
             is Proof.Pin -> proof.pin == p.pin
@@ -86,6 +105,7 @@ class FakeIdentity : Identity {
         if (!ok) return Verdict.Wrong(if (proof is Proof.Pin) 4 else null)
         here = p
         approves?.let { approved += it }
+        agentRequest?.let { agentProofs += it }
         return profile(p)
     }
     override suspend fun challenge() = "challenge".takeIf { online }
@@ -151,13 +171,17 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     private var balance = SeedData.account.balance
     private var txns = SeedData.transactions(System.currentTimeMillis())
     private var notices = SeedData.notices(System.currentTimeMillis())
-    private var agents = emptyList<AgentConnection>()
+    var agents = emptyList<AgentLink>()
+    val requests = mutableListOf<AgentRequest>()
+    /** Numbers with an OmniPay account, besides the sample contacts. */
+    val accounts = mutableSetOf<String>()
+    var lookups = 0
     private val done = mutableMapOf<String, Txn>()
 
     private fun now(): Snapshot {
         val me = identity.here
         val phone = identity.people.entries.firstOrNull { it.value === me }?.key ?: SeedData.account.phone
-        return Snapshot(Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, SeedData.contacts, agents)
+        return Snapshot(Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, SeedData.contacts, agents, requests.toList())
     }
     private fun answer(paid: Txn? = null, change: () -> Unit = {}): Answer { asked++; if (!online) return Answer.Unreachable; change(); return Answer.Ok(now(), paid) }
 
@@ -176,8 +200,30 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         return Answer.Ok(now(), txn)
     }
     override suspend fun markRead(ids: List<Long>?) = answer { notices = notices.map { if (ids == null || it.id in ids) it.copy(read = true) else it } }
-    override suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>) = answer { agents = agents.filter { it.agent != agent } + AgentConnection(agent, true, permissions.joinToString(",") { it.key }) }
-    override suspend fun disconnect(agent: AgentKind) = answer { agents = agents.filter { it.agent != agent } }
+    override suspend fun lookup(phones: List<String>): Set<String>? {
+        lookups++
+        if (!online) return null
+        return phones.filter { p -> p in accounts || SeedData.contacts.any { it.phone == p } }.toSet()
+    }
+    override suspend fun agentRequests(): List<AgentRequest>? = requests.toList().takeIf { online }
+    override suspend fun answer(request: String, approve: Boolean, name: String?, scopes: Set<AgentScope>?): Answer {
+        asked++
+        if (!online) return Answer.Unreachable
+        val r = requests.firstOrNull { it.id == request } ?: return Answer.Refused("no_request")
+        if (!approve) { requests -= r; return Answer.Ok(now()) }
+        if (request !in identity.agentProofs) return Answer.Refused("verify_first")
+        requests -= r
+        if (r.kind == AgentAsk.LINK) { agents = agents + AgentLink("link-${r.id}", r.agent, r.scopeKeys, System.currentTimeMillis()); return Answer.Ok(now()) }
+        val amount = checkNotNull(r.amount)
+        if (amount > balance) return Answer.Refused("balance")
+        balance -= amount
+        val type = if (r.kind == AgentAsk.SEND) TxnType.SENT else TxnType.RECHARGE
+        val who = name ?: r.receiverName ?: r.receiver!!
+        val txn = Txn("TXNAGENT${r.id}", type, who, who, r.receiver!!, amount, System.currentTimeMillis(), note = r.note)
+        txns = listOf(txn) + txns
+        return Answer.Ok(now(), txn)
+    }
+    override suspend fun disconnect(agent: String) = answer { agents = agents.filter { it.id != agent } }
     override suspend fun rename(name: String) = answer { identity.here?.name = name }
     override suspend fun reset() = answer { balance = SeedData.account.balance; txns = SeedData.transactions(System.currentTimeMillis()) }
     override suspend fun logOut() { identity.here = null }
@@ -205,7 +251,9 @@ fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, test
 fun testContainer(
     bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FakeShield(),
     identity: FakeIdentity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(), wallet: FakeWallet = FakeWallet(identity), loggedOut: Flow<Unit> = emptyFlow(),
+    phoneBook: PhoneBook = PhoneBook.NONE,
 ): AppContainer {
+    bio?.identity = identity
     val context = ApplicationProvider.getApplicationContext<Context>()
     return AppContainer(
         db = Room.inMemoryDatabaseBuilder(context, OmniPayDb::class.java).allowMainThreadQueries().build(),
@@ -218,6 +266,7 @@ fun testContainer(
         wallet = wallet,
         shield = shield,
         loggedOut = loggedOut,
+        phoneBook = phoneBook,
         testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     ).also { runBlocking { it.account.refresh() } }

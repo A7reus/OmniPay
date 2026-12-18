@@ -1,6 +1,7 @@
 package com.jumergeconflict.omnipay.security
 
 import android.util.Log
+import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.net.HttpError
 import com.jumergeconflict.omnipay.util.Lang
@@ -16,8 +17,8 @@ import java.io.IOException
 
 enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED }
 
-/** [strong] means a face isn't enough to approve this payment, because it is a large one. */
-data class Risk(val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false) {
+/** [strong] means a face isn't enough to approve this payment, because it is a large one. [refusal]: the server won't allow it at all. */
+data class Risk(val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false, val refusal: AppError? = null) {
     fun text(lang: Lang) = lang.pick(bn, en)
 }
 
@@ -38,7 +39,11 @@ class VigilClient(private val backend: Backend, private val deviceId: String) : 
             put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
             put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge" })
         }
-        parseRisk(backend.call("v1/assess", body, WAIT)).also { requireNotNull(it.assessmentId) { "No assessment id" } }
+        try {
+            parseRisk(backend.call("v1/assess", body, WAIT)).also { requireNotNull(it.assessmentId) { "No assessment id" } }
+        } catch (e: HttpError) {
+            if (e.reason == "not_omnipay") Risk(RiskLevel.BLOCKED, refusal = Errors.NOT_ON_OMNIPAY) else throw e
+        }
     }
 
     override suspend fun lookUp(phone: String): Risk? = attempt { parseRisk(backend.call("v1/accounts/$phone", timeoutMs = WAIT)) }

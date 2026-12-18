@@ -1,8 +1,8 @@
 package com.jumergeconflict.omnipay
 
 import android.app.Application
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentAsk
+import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.net.Answer
@@ -82,7 +82,9 @@ class WalletTest {
             "account":{"name_bn":"আ","name_en":"A","phone":"01711111111","balance":1195075},
             "transactions":[{"id":"TXN1","type":"sent","name_bn":"রহিম","name_en":"Rahim","phone":"01710000101","amount":50000,"note":"x","timestamp":5}],
             "notices":[{"id":7,"title_bn":"ক","title_en":"a","body_bn":"খ","body_en":"b","read":false,"timestamp":6}],
-            "contacts":[{"id":"c1","name_bn":"রহিম","name_en":"Rahim","phone":"01710000101"}],"agents":[{"agent":"grokbot","permissions":["view_balance"]},{"agent":"newer","permissions":[]}]}"""
+            "contacts":[{"id":"c1","name_bn":"রহিম","name_en":"Rahim","phone":"01710000101"}],"agents":[{"id":"L1","name":"Claude","scopes":["balance","later"],"created_at":3,"last_used_at":null}],
+            "agent_requests":[{"id":"R1","kind":"send","agent":"Claude","created_at":4,"expires_at":9,"code":null,"scopes":null,"amount_poisha":600000,"receiver":"01710000101",
+              "note":null,"receiver_name":"Rahim","strong":true,"risk":{"level":"safe","message":{"bn":"","en":""}}},{"id":"R2","kind":"newer","agent":"X","created_at":4,"expires_at":9}]}"""
         var reply = body
         val requests = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -100,7 +102,10 @@ class WalletTest {
             assertEquals("""POST /v1/payments {"assessment_id":"a1","name_bn":"রহিম","name_en":"Rahim","accepted_risk":true}""", requests.last())
             assertEquals("TXN1", ok.paid!!.id); assertEquals(TxnType.SENT, ok.paid.type); assertEquals(null, ok.paid.note)
             assertEquals(11_950_75, ok.now.account.balance); assertEquals("x", ok.now.txns.single().note); assertEquals(7L, ok.now.notices.single().id)
-            assertEquals(AgentKind.GROKBOT to setOf(AgentPermission.VIEW_BALANCE), ok.now.agents.single().let { it.agent to it.permissions })
+            assertEquals(setOf(AgentScope.BALANCE), ok.now.agents.single().scopes)
+            assertEquals(null, ok.now.agents.single().lastUsedAt)
+            val r = ok.now.requests.single() // a kind this app doesn't know is left out
+            assertEquals(listOf(AgentAsk.SEND, 600_000L, true, "", emptySet<AgentScope>()), listOf(r.kind, r.amount, r.strong, r.riskEn, r.scopes))
             runBlocking { w.markRead(null); w.markRead(listOf(7)) }
             assertEquals(listOf("""{"ids":null}""", """{"ids":[7]}"""), requests.takeLast(2).map { it.substringAfter("read ") })
             status = 409; reply = """{"detail":{"reason":"balance"}}"""

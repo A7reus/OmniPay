@@ -15,6 +15,8 @@ sealed interface UiEvent {
     data object CloseAssistant : UiEvent
     /** Leave for one of the phone's own screens, once OmniPay has finished talking. */
     data class OpenPhone(val page: PhonePage) : UiEvent
+    /** Ask for the phone's contacts, saying first where to tap. */
+    data object AskContacts : UiEvent
     /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
     data class Speak(val asked: Boolean) : UiEvent
 }
@@ -41,7 +43,7 @@ class UiController {
     val screenSummary = MutableStateFlow("")
     val moreExpanded = MutableStateFlow(false)
 
-    /** Amounts are hidden until the owner taps one, and again after leaving or locking the app. Spoken answers aren't affected. */
+    /** The balance on Home is hidden until the owner slides it open, and again after leaving or locking the app. Spoken answers aren't affected. */
     val moneyShown = MutableStateFlow(false)
 
     /** The keypad for a new PIN is open on the account screen. Only set after the owner has proved who they are. */

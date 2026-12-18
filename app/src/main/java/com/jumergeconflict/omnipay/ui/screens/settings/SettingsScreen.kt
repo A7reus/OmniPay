@@ -54,6 +54,8 @@ import com.jumergeconflict.omnipay.ui.components.IconBadge
 import com.jumergeconflict.omnipay.ui.components.ListGroup
 import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.Mascot
+import com.jumergeconflict.omnipay.ui.components.MicIcon
+import com.jumergeconflict.omnipay.ui.components.Toggle
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
@@ -74,7 +76,7 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     var resetting by remember { mutableStateOf(false) }
     fun update(change: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(change) } }
 
-    ScreenSummary(c.ui, tr("সেটিংস স্ক্রিন। ভাষা, কথার স্পিড, কনট্রাস্ট, নড়াচড়া আর রং এখান থেকে বদলাতে পারেন। PIN আর ফিঙ্গারপ্রিন্ট আপনার অ্যাকাউন্টে।", "Settings. Change the language, speech rate, contrast, motion and colours here. Your PIN and fingerprint are in your account."))
+    ScreenSummary(c.ui, tr("সেটিংস স্ক্রিন। ভয়েস অ্যাসিস্ট্যান্ট, ভাষা, কথার স্পিড, কনট্রাস্ট, নড়াচড়া আর রং এখান থেকে বদলাতে পারেন। PIN আর ফিঙ্গারপ্রিন্ট আপনার অ্যাকাউন্টে।", "Settings. Change the voice assistant, language, speech rate, contrast, motion and colours here. Your PIN and fingerprint are in your account."))
 
     OmniScaffold(Screen.SETTINGS.title(lang), tall = true) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 112.dp), Arrangement.spacedBy(24.dp)) {
@@ -88,6 +90,13 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
 
             val languages = listOf(Lang.BN to "বাংলা", Lang.EN to "English")
             ListGroup(listOf(
+                { shapes ->
+                    Toggle(
+                        shapes, tr("ভয়েস অ্যাসিস্ট্যান্ট", "Voice assistant"),
+                        tr("OmniPay কথা বলে আর আপনার কথা শোনে। বন্ধ থাকলে চুপ থাকে, সহকারীকে লিখে জিজ্ঞেস করুন। ভলিউম বাড়ানোর বোতাম চেপে ধরলে আবার চালু হয়।", "OmniPay speaks to you and listens. When it's off, the app stays quiet and you type to the assistant. Holding volume-up turns it back on."),
+                        s.speaks, MicIcon,
+                    ) { on -> scope.launch { c.tools.setVoice(on) } }
+                },
                 { shapes -> ControlRow(shapes, tr("অ্যাপের ভাষা", "App language")) { Choice(languages, s.language) { l -> update { it.copy(language = l, voiceLanguage = l) } } } },
                 { shapes -> ControlRow(shapes, tr("যে ভাষায় কথা বলবেন", "Language you speak")) { Choice(languages, s.voiceLanguage) { l -> update { it.copy(voiceLanguage = l) } } } },
                 { shapes -> SpeechRate(shapes, s.speechRate) { rate, sample -> scope.launch { c.settings.update { it.copy(speechRate = rate) }; c.say(sample) } } },

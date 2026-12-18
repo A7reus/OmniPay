@@ -102,6 +102,7 @@ class DraftManager(
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
         val risk = shield.assess(kind, phone, amount) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
         val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk)
         drafts[draft.id] = draft
@@ -183,6 +184,9 @@ object Errors {
         "balance" -> INSUFFICIENT_BALANCE
         "not_approved" -> BIOMETRIC_CANCELLED
         "log_in" -> LOG_IN
+        "not_omnipay" -> NOT_ON_OMNIPAY
+        "no_request" -> AGENT_REQUEST_GONE
+        "verify_first" -> NOT_VERIFIED
         else -> REFUSED
     }
 
@@ -199,8 +203,15 @@ object Errors {
     val DRAFT_NOT_FOUND = AppError("DRAFT_NOT_FOUND", "এই লেনদেনটা আর নেই। আবার শুরু করুন।", "That transaction no longer exists. Please start again.")
     val DRAFT_EXPIRED = AppError("DRAFT_EXPIRED", "সময় শেষ হয়ে গেছে। নিরাপত্তার জন্য আবার শুরু করুন।", "That timed out. For your safety, please start again.")
     val CONFIRMATION_REQUIRED = AppError("CONFIRMATION_REQUIRED", "আগে \"হ্যাঁ\" বলুন অথবা কনফার্ম চাপুন।", "Please say \"yes\" or tap Confirm first.")
+    val AGENT_REQUEST_GONE = AppError("AGENT_REQUEST_GONE", "অনুরোধটা আর নেই। হয়তো সময় পার হয়ে গেছে বা বাতিল হয়েছে।", "That request is gone. It may have expired or been cancelled.")
+    val NOT_VERIFIED = AppError("NOT_VERIFIED", "ভেরিফাই হয়নি, তাই অনুমতি দেওয়া হয়নি।", "Not verified, so nothing was approved.")
     val BIOMETRIC_CANCELLED = AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই টাকা কাটা হয়নি।", "Not verified, so no money was moved.")
     val INVALID_NUMBER = AppError("INVALID_NUMBER", "মোবাইল নম্বরটা ঠিক নেই। ১১ ডিজিটের নম্বর দিন।", "That mobile number isn't valid. Use an 11-digit number.")
     val INVALID_QR = AppError("INVALID_QR", "এটা OmniPay-র QR কোড নয়।", "That isn't an OmniPay QR code.")
+    val NOT_ON_OMNIPAY = AppError(
+        "NOT_ON_OMNIPAY",
+        "এই নম্বরে OmniPay অ্যাকাউন্ট নেই, তাই টাকা পাঠানো যাবে না। চাইলে এই নম্বরে মোবাইল রিচার্জ করতে পারেন।",
+        "This number has no OmniPay account, so money can't be sent to it. You can recharge it instead.",
+    )
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

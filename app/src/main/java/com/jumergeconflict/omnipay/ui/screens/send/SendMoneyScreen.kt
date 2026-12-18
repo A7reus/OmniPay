@@ -1,6 +1,18 @@
 package com.jumergeconflict.omnipay.ui.screens.send
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.jumergeconflict.omnipay.ui.components.IconBadge
+import com.jumergeconflict.omnipay.ui.components.OmniCard
+import com.jumergeconflict.omnipay.ui.components.rememberContactsAccess
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,11 +64,17 @@ fun SendMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     val back = { if (!vm.back()) onBack() }
     BackHandler { back() }
 
-    ScreenSummary(c.ui, flowSummary(state, tr("টাকা পাঠানোর স্ক্রিন। কাকে পাঠাবেন, নাম বা নম্বর দিন।", "Send money. Choose a contact or enter a number.")))
+    val access = rememberContactsAccess(c)
+    var allowed by remember { mutableStateOf(c.contacts.allowed()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = c.contacts.allowed() } // it may have been allowed in the phone's settings
+    LaunchedEffect(allowed) { c.contacts.sync(if (allowed) 60_000 else 0) }
+    val first = tr("টাকা পাঠানোর স্ক্রিন। কাকে পাঠাবেন, নাম বা নম্বর দিন। শুধু OmniPay অ্যাকাউন্টে টাকা পাঠানো যায়।", "Send money. Choose a contact or enter a number. Money can only go to OmniPay accounts.") +
+        if (allowed) "" else tr(" ফোনের কন্টাক্ট এখনো দেখা যাচ্ছে না। দেখতে চাইলে বলুন, কন্টাক্ট দেখাও।", " Your phone's contacts aren't shown yet. To see them, say: allow contacts.")
+    ScreenSummary(c.ui, flowSummary(state, first))
     OmniScaffold(Screen.SEND_MONEY.title(lang), onBack = back) { padding ->
         Column(Modifier.padding(padding)) {
             when (state.step) {
-                PayStep.RECIPIENT -> RecipientStep(contacts, state, vm)
+                PayStep.RECIPIENT -> RecipientStep(contacts, state, vm, if (allowed) null else access.touch)
                 PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, account?.balance, c.ui) }
                 PayStep.CONFIRM -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { ConfirmStep(state, vm) { back() } }
                 PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, c.ui, onDone) }
@@ -77,7 +95,7 @@ fun flowSummary(state: PayFlowState, first: String): String {
 }
 
 @Composable
-private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: PaymentFlowViewModel) {
+private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: PaymentFlowViewModel, askForContacts: (() -> Unit)?) {
     val lang = LocalLang.current
     var query by rememberSaveable { mutableStateOf("") }
     val isNumber = query.isNotBlank() && BanglaFormat.toLatin(query).all { it.isDigit() || it in "+- " }
@@ -92,12 +110,28 @@ private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: Paym
             label = { Text(tr("নাম বা মোবাইল নম্বর", "Name or mobile number")) },
         )
         Column(Modifier.padding(horizontal = 16.dp)) {
+            askForContacts?.let { ask ->
+                OmniCard(Modifier.fillMaxWidth().padding(top = 12.dp), color = MaterialTheme.colorScheme.secondaryContainer, padding = PaddingValues(16.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(Icons.Rounded.Contacts, container = MaterialTheme.colorScheme.secondary)
+                        Text(tr("ফোনের কন্টাক্ট থেকে বেছে নিন, কার OmniPay আছে দেখে।", "Pick from your phone's contacts, and see who has OmniPay."), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    PrimaryButton(tr("কন্টাক্ট দেখান", "Show my contacts"), ask, Modifier.padding(top = 12.dp))
+                }
+            }
             ErrorText(state.error?.text(lang))
             if (isNumber && shown.size != 1) PrimaryButton(tr("এই নম্বরে পাঠান", "Send to this number"), { vm.pickNumber(query) }, Modifier.padding(top = 12.dp))
         }
         LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             itemsIndexed(shown, key = { _, it -> it.id }) { i, contact ->
-                ListRow(ListItemDefaults.segmentedShapes(i, shown.size), contact.name(lang), supporting = BanglaFormat.digits(contact.phone, lang), leading = { Avatar(contact.name(lang)) }) { vm.pick(contact) }
+                val number = BanglaFormat.digits(contact.phone, lang)
+                // Everyone is listed, so the number can still be recharged, but only OmniPay accounts can be paid.
+                ListRow(
+                    ListItemDefaults.segmentedShapes(i, shown.size), contact.name(lang),
+                    supporting = if (contact.onOmniPay == false) "$number · " + tr("OmniPay নেই", "Not on OmniPay") else number,
+                    leading = { Avatar(contact.name(lang), container = if (contact.onOmniPay == false) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.tertiaryContainer) },
+                    trailing = if (contact.onOmniPay == true) ({ Icon(Icons.Rounded.Verified, tr("OmniPay আছে", "On OmniPay"), tint = MaterialTheme.colorScheme.primary) }) else null,
+                ) { vm.pick(contact) }
             }
         }
     }

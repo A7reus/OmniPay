@@ -1,7 +1,7 @@
 package com.jumergeconflict.omnipay.agent
 
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
@@ -19,11 +19,12 @@ sealed interface AssistantCard {
     data class Contacts(val items: List<Contact>) : AssistantCard
     data class Confirm(val draft: Draft) : AssistantCard
     data class Success(val txn: Txn, val newBalance: Long) : AssistantCard
-    data class Consent(val agent: AgentKind) : AssistantCard
+    /** Something a connected AI agent is waiting for. [text] is what the app says about it. */
+    data class AgentAsk(val request: AgentRequest, val text: String) : AssistantCard
     data class Report(val action: PendingAction.Report) : AssistantCard
     /** A yes or no question about the account itself. */
     data class Ask(val action: PendingAction, val title: String, val text: String, val yes: String) : AssistantCard
-    data class Agents(val items: List<AgentConnection>) : AssistantCard
+    data class Agents(val items: List<AgentLink>) : AssistantCard
     data class Notices(val items: List<Notice>) : AssistantCard
 }
 
@@ -59,7 +60,8 @@ data class ToolResult(
 /** What a bare "yes" currently refers to. */
 sealed interface PendingAction {
     data class Pay(val draftId: String) : PendingAction
-    data class ConnectAgent(val agent: AgentKind) : PendingAction
+    /** An AI agent's request. Yes still needs the owner's face or fingerprint. */
+    data class ApproveAgent(val id: String) : PendingAction
     data class Report(val phone: String, val nameBn: String, val nameEn: String) : PendingAction
     data object DeleteAccount : PendingAction
     data object ResetDemo : PendingAction

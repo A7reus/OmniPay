@@ -46,8 +46,11 @@ interface Identity {
     /** Null when the server can't be reached. */
     suspend fun exists(phone: String): Boolean?
     suspend fun signUp(phone: String, name: String, nidLast4: String, pin: String, face: FloatArray): Verdict
-    /** [approves] is the payment this is for, as the fraud check's id. Without it, the proof only opens the account. */
-    suspend fun verify(phone: String, proof: Proof, approves: String? = null): Verdict
+    /**
+     * [approves] is the payment this is for, as the fraud check's id. [agentRequest] is something an AI agent asked for; the server
+     * takes only a face or a fingerprint for that. Without either, the proof only opens the account.
+     */
+    suspend fun verify(phone: String, proof: Proof, approves: String? = null, agentRequest: String? = null): Verdict
     suspend fun challenge(): String?
 
     // These need a successful [verify] within the last ten minutes.
@@ -66,9 +69,10 @@ class ServerIdentity(private val backend: Backend) : Identity {
         put("phone", phone); put("name", name); put("nid_last4", nidLast4); put("pin", pin); put("face", face.json())
     })
 
-    override suspend fun verify(phone: String, proof: Proof, approves: String?) = ask("v1/verify", buildJsonObject {
+    override suspend fun verify(phone: String, proof: Proof, approves: String?, agentRequest: String?) = ask("v1/verify", buildJsonObject {
         put("phone", phone)
         approves?.let { put("assessment_id", it) }
+        agentRequest?.let { put("agent_request_id", it) }
         when (proof) {
             is Proof.Face -> { put("method", "face"); put("frames", JsonArray(proof.frames.map { it.json() })) }
             is Proof.Pin -> { put("method", "pin"); put("pin", proof.pin) }
@@ -93,7 +97,7 @@ class ServerIdentity(private val backend: Backend) : Identity {
         when (e.reason) {
             "wrong" -> Verdict.Wrong(e.body?.get("left")?.jsonPrimitive?.int)
             "locked" -> Verdict.Locked(e.body?.get("minutes")?.jsonPrimitive?.int ?: 15)
-            "face_off", "fingerprint_off", "face_not_enough" -> Verdict.Off
+            "face_off", "fingerprint_off", "face_not_enough", "biometric_only" -> Verdict.Off
             "no_account" -> Verdict.NoAccount
             "exists" -> Verdict.Exists
             "verify_first" -> Verdict.TooLate

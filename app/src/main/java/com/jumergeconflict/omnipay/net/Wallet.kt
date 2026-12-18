@@ -1,9 +1,10 @@
 package com.jumergeconflict.omnipay.net
 
 import com.jumergeconflict.omnipay.data.Account
-import com.jumergeconflict.omnipay.data.AgentConnection
-import com.jumergeconflict.omnipay.data.AgentKind
-import com.jumergeconflict.omnipay.data.AgentPermission
+import com.jumergeconflict.omnipay.data.AgentAsk
+import com.jumergeconflict.omnipay.data.AgentLink
+import com.jumergeconflict.omnipay.data.AgentRequest
+import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
@@ -26,7 +27,10 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 
 /** Everything the server knows about the account, at one moment. */
-data class Snapshot(val account: Account, val txns: List<Txn>, val notices: List<Notice>, val contacts: List<Contact>, val agents: List<AgentConnection>)
+data class Snapshot(
+    val account: Account, val txns: List<Txn>, val notices: List<Notice>, val contacts: List<Contact>,
+    val agents: List<AgentLink> = emptyList(), val requests: List<AgentRequest> = emptyList(),
+)
 
 sealed interface Answer {
     /** [paid] is the transaction, after a payment. */
@@ -43,8 +47,13 @@ interface Wallet {
     suspend fun pay(draft: Draft): Answer
     /** Null marks them all. */
     suspend fun markRead(ids: List<Long>?): Answer
-    suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>): Answer
-    suspend fun disconnect(agent: AgentKind): Answer
+    /** Which of these numbers have an OmniPay account. Null when the server can't be reached. */
+    suspend fun lookup(phones: List<String>): Set<String>?
+    /** What connected AI agents are waiting for. Null when the server can't be reached. */
+    suspend fun agentRequests(): List<AgentRequest>?
+    /** Approving needs a face or fingerprint proof for this request first (Identity.verify). [name] is what the user calls the receiver. */
+    suspend fun answer(request: String, approve: Boolean, name: String? = null, scopes: Set<AgentScope>? = null): Answer
+    suspend fun disconnect(agent: String): Answer
     suspend fun rename(name: String): Answer
     /** Back to the sample balance and history. */
     suspend fun reset(): Answer
@@ -61,13 +70,32 @@ class ServerWallet(private val backend: Backend) : Wallet {
         put("accepted_risk", draft.risk.level == RiskLevel.DANGER) // DraftManager has asked a second time by now
     })
     override suspend fun markRead(ids: List<Long>?) = ask("v1/me/notices/read", buildJsonObject { put("ids", ids?.let { l -> JsonArray(l.map { JsonPrimitive(it) }) } ?: JsonNull) })
-    override suspend fun connect(agent: AgentKind, permissions: Set<AgentPermission>) =
-        ask("v1/me/agents/${agent.key}", buildJsonObject { put("permissions", JsonArray(permissions.map { JsonPrimitive(it.key) })) }, "PUT")
-    override suspend fun disconnect(agent: AgentKind) = ask("v1/me/agents/${agent.key}", null, "DELETE")
+    override suspend fun lookup(phones: List<String>): Set<String>? = quietly {
+        phones.chunked(1_000).flatMap { part ->
+            backend.call("v1/people/lookup", buildJsonObject { put("phones", JsonArray(part.map { JsonPrimitive(it) })) }, WAIT).getValue("on_omnipay").jsonArray.map { it.jsonPrimitive.content }
+        }.toSet()
+    }
+    override suspend fun agentRequests(): List<AgentRequest>? = quietly { backend.call("v1/me/agent-requests", timeoutMs = WAIT).each("requests", ::request).filterNotNull() }
+    override suspend fun answer(request: String, approve: Boolean, name: String?, scopes: Set<AgentScope>?) = ask("v1/me/agent-requests/$request", buildJsonObject {
+        put("approve", approve)
+        name?.let { put("name", it) }
+        scopes?.let { put("scopes", JsonArray(it.map { s -> JsonPrimitive(s.key) })) }
+    })
+    override suspend fun disconnect(agent: String) = ask("v1/me/agents/$agent", null, "DELETE")
     override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
     override suspend fun reset() = ask("v1/me/reset", NOTHING)
     override suspend fun logOut() { try { backend.call("v1/me/logout", NOTHING, WAIT) } catch (_: IOException) {} catch (_: IllegalArgumentException) {} }
     override suspend fun openDemo() = ask("v1/demo", NOTHING)
+
+    private suspend fun <T : Any> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: IOException) {
+        null
+    } catch (_: RuntimeException) { // unexpected JSON
+        null
+    }
 
     private suspend fun ask(path: String, body: JsonObject?, method: String = if (body == null) "GET" else "POST"): Answer = try {
         val r = backend.call(path, body, WAIT, method)
@@ -88,6 +116,8 @@ class ServerWallet(private val backend: Backend) : Wallet {
 
         private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
         private fun JsonObject.number(key: String) = getValue(key).jsonPrimitive.long
+        private fun JsonObject.maybe(key: String) = this[key]?.jsonPrimitive?.contentOrNull
+        private fun JsonObject.keys(key: String) = this[key]?.let { v -> (v as? JsonArray)?.joinToString(",") { it.jsonPrimitive.content } }.orEmpty()
         private fun <T> JsonObject.each(key: String, read: (JsonObject) -> T) = getValue(key).jsonArray.map { read(it.jsonObject) }
 
         private fun txn(j: JsonObject) = Txn(
@@ -99,8 +129,22 @@ class ServerWallet(private val backend: Backend) : Wallet {
             account = j.getValue("account").jsonObject.let { Account(nameBn = it.text("name_bn"), nameEn = it.text("name_en"), phone = it.text("phone"), balance = it.number("balance")) },
             txns = j.each("transactions", ::txn),
             notices = j.each("notices") { Notice(it.number("id"), it.text("title_bn"), it.text("title_en"), it.text("body_bn"), it.text("body_en"), it.number("timestamp"), it.getValue("read").jsonPrimitive.boolean) },
-            contacts = j.each("contacts") { Contact(it.text("id"), it.text("name_bn"), it.text("name_en"), it.text("phone")) },
-            agents = j.each("agents") { a -> AgentKind.fromKey(a.text("agent"))?.let { AgentConnection(it, true, a.getValue("permissions").jsonArray.joinToString(",") { p -> p.jsonPrimitive.content }) } }.filterNotNull(),
+            contacts = j.each("contacts") { Contact(it.text("id"), it.text("name_bn"), it.text("name_en"), it.text("phone"), onOmniPay = true) },
+            agents = j["agents"]?.let { j.each("agents") { a -> AgentLink(a.text("id"), a.text("name"), a.keys("scopes"), a.number("created_at"), a.maybe("last_used_at")?.toLongOrNull()) } }.orEmpty(),
+            requests = j["agent_requests"]?.let { j.each("agent_requests", ::request).filterNotNull() }.orEmpty(),
         )
+
+        /** One request an agent is waiting on. Kinds this app doesn't know yet are left out. */
+        fun request(r: JsonObject): AgentRequest? {
+            val kind = AgentAsk.entries.firstOrNull { it.name == r.text("kind").uppercase() } ?: return null
+            val risk = r["risk"] as? JsonObject
+            val message = risk?.get("message") as? JsonObject
+            return AgentRequest(
+                id = r.text("id"), kind = kind, agent = r.text("agent"),
+                createdAt = r.number("created_at"), expiresAt = r.number("expires_at"), code = r.maybe("code"), scopeKeys = r.keys("scopes"),
+                amount = r.maybe("amount_poisha")?.toLongOrNull(), receiver = r.maybe("receiver"), note = r.maybe("note"), receiverName = r.maybe("receiver_name"),
+                strong = r.maybe("strong") == "true", riskLevel = risk?.maybe("level"), riskBn = message?.maybe("bn").orEmpty(), riskEn = message?.maybe("en").orEmpty(),
+            )
+        }
     }
 }

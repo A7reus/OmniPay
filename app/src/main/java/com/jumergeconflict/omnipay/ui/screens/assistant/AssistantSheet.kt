@@ -94,7 +94,8 @@ import com.jumergeconflict.omnipay.ui.components.SuccessCard
 import com.jumergeconflict.omnipay.ui.components.TxnRow
 import com.jumergeconflict.omnipay.ui.components.Waveform
 import com.jumergeconflict.omnipay.ui.components.YesNo
-import com.jumergeconflict.omnipay.ui.screens.agents.AgentLogo
+import com.jumergeconflict.omnipay.ui.screens.agents.AgentBadge
+import com.jumergeconflict.omnipay.ui.screens.agents.AgentRequestCard
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.pageColor
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -235,20 +236,10 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
             ConfirmCard(card.draft, enabled = active, loading = active && busy, onConfirm = { onResolve(action, true) }, onCancel = { onResolve(action, false) })
         }
         is AssistantCard.Success -> SuccessCard(card.txn, card.newBalance)
-        is AssistantCard.Consent -> {
-            val action = PendingAction.ConnectAgent(card.agent)
+        is AssistantCard.AgentAsk -> {
+            val action = PendingAction.ApproveAgent(card.request.id)
             val active = pending == action
-            OmniCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    AgentLogo(card.agent)
-                    Column {
-                        Text(tr("${card.agent.label} কানেক্ট করবেন?", "Connect ${card.agent.label}?"), style = MaterialTheme.typography.titleMedium)
-                        Text(tr("ব্যালান্স ও লেনদেন দেখতে পারবে", "Can see your balance and transactions"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                YesNo(tr("পারমিশন দিন", "Allow"), { onResolve(action, true) }, tr("না", "No"), { onResolve(action, false) }, enabled = active, loading = active && busy)
-            }
+            AgentRequestCard(card.request, card.text, enabled = active, loading = active && busy) { onResolve(action, it) }
         }
         is AssistantCard.Report -> {
             val active = pending == card.action
@@ -272,7 +263,7 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
             }
         }
         is AssistantCard.Agents -> ListGroup(card.items.map { a ->
-            { shapes -> ListRow(shapes, a.agent.label, supporting = if (a.connected) tr("কানেক্টেড", "Connected") else tr("কানেক্ট করা নেই", "Not connected"), leading = { AgentLogo(a.agent) }) }
+            { shapes -> ListRow(shapes, a.name, supporting = a.scopes.joinToString(", ") { lang.pick(it.bn, it.en) }, leading = { AgentBadge() }) }
         })
         is AssistantCard.Notices -> ListGroup(card.items.map { n ->
             { shapes -> ListRow(shapes, lang.pick(n.titleBn, n.titleEn), supporting = lang.pick(n.bodyBn, n.bodyEn), leading = { IconBadge(Icons.Rounded.Notifications) }) }

@@ -84,7 +84,9 @@ class AuthViewModelTest {
 
     @Test fun `sign up by voice alone`() {
         vm.onSpoken("নতুন অ্যাকাউন্ট খুলব"); assertEquals(AuthStep.CONSENT, step)
-        vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.COMFORT, step)
+        vm.onSpoken("হ্যাঁ"); assertEquals(AuthStep.VOICE, step)
+        vm.onSpoken("হ্যাঁ"); until { step == AuthStep.COMFORT }
+        assertTrue(c.settings.current.speaks)
         vm.onSpoken("হাই কনট্রাস্ট"); until { c.settings.current.contrast == Contrast.HIGH }
         vm.onSpoken("কম নড়াচড়া"); until { c.settings.current.reducedMotion }
         vm.onSpoken("লাল চিনতে পারি না"); until { c.settings.current.colorVision == ColorVision.PROTAN && "লাল কম দেখি" in vm.state.value.heard }
@@ -287,6 +289,9 @@ class AuthScreenTest {
         await("লগ ইন করুন")
         rule.onNodeWithText("নতুন অ্যাকাউন্ট খুলুন").performScrollTo().performClick()
         rule.onNodeWithText("রাজি আছি, শুরু করুন").performScrollTo().performClick()
+        rule.onNodeWithText("না, চুপ থাকুক").performScrollTo().performClick()
+        await(ColorVision.entries.last().bn)
+        assertFalse("no voice, as asked", c.settings.current.speaks)
         ColorVision.entries.reversed().forEach { v ->
             rule.onNodeWithText(v.bn).performScrollTo().performClick()
             rule.waitUntil(5_000) { c.settings.current.colorVision == v }

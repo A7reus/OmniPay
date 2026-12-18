@@ -172,8 +172,12 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(Icons.AutoMirrored.Rounded.VolumeUp, container = scheme.tertiary)
                 Column {
-                    Text(tr("ভলিউম + চেপে ধরে কথা বলুন", "Hold volume + and speak"), style = MaterialTheme.typography.titleSmallEmphasized)
-                    Text(tr("যেমন, “আমার ব্যালান্স কত?”", "For example, “What's my balance?”"), style = MaterialTheme.typography.bodyMedium)
+                    val quiet = !c.settings.settings.collectAsStateWithLifecycle().value.speaks
+                    Text(if (quiet) tr("ভয়েস বন্ধ আছে", "The voice is off") else tr("ভলিউম + চেপে ধরে কথা বলুন", "Hold volume + and speak"), style = MaterialTheme.typography.titleSmallEmphasized)
+                    Text(
+                        if (quiet) tr("চালু করতে ভলিউম + চেপে ধরুন, অথবা \"জিজ্ঞেস করুন\" চেপে লিখুন।", "Hold volume + to turn it on, or tap Ask to type.") else tr("যেমন, “আমার ব্যালান্স কত?”", "For example, “What's my balance?”"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         }

@@ -92,6 +92,16 @@ class AgentOrchestrator(
         resolveLocked(action, yes, lang.pick(if (yes) "হ্যাঁ" else "না", if (yes) "Yes" else "No"), onCard)
     }
 
+    /**
+     * Something the app raises by itself, such as an AI app's request: shown and spoken like a tool's answer, in code's own
+     * words. The model never sees it, and the yes or no is answered by [answerPending] before the model is asked anything.
+     */
+    suspend fun present(onCard: (AssistantCard) -> Unit, block: suspend () -> ToolResult): AgentReply = lock.withLock {
+        val result = block()
+        result.card?.let(onCard)
+        AgentReply(result.say.orEmpty(), expectsReply = pending.current.value != null)
+    }
+
     private suspend fun answerPending(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply? {
         val action = pending.current.value ?: return null
         return when {
@@ -108,7 +118,7 @@ class AgentOrchestrator(
     private suspend fun resolveLocked(action: PendingAction, yes: Boolean, userText: String, onCard: (AssistantCard) -> Unit): AgentReply {
         val result = when (action) {
             is PendingAction.Pay -> if (yes) tools.confirmPayment(action.draftId, userSaidYes = true) else tools.cancelPayment(action.draftId)
-            is PendingAction.ConnectAgent -> if (yes) tools.connectAgent(action.agent) else tools.cancelConsent(action.agent)
+            is PendingAction.ApproveAgent -> if (yes) tools.approveAgent(action.id) else tools.declineAgent(action.id)
             is PendingAction.Report -> if (yes) tools.sendReport(action) else tools.cancelReport(action)
             PendingAction.DeleteAccount -> if (yes) tools.deleteAccount() else tools.leaveAsIs(action)
             PendingAction.ResetDemo -> if (yes) tools.resetDemo() else tools.leaveAsIs(action)
