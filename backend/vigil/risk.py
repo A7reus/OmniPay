@@ -73,6 +73,13 @@ def from_record(r: dict) -> list[tuple[str, str, dict]]:
     return found
 
 
+def about(record: dict) -> dict:
+    """"Is this number safe?": the verdict on a receiver's record alone, with its reasons."""
+    found = from_record(record)
+    level = max((x[0] for x in found), key=LEVELS.index, default="safe")
+    return {"level": level, "reasons": [{"code": code, "bn": TEXT[code][0].format(**v).translate(_BN), "en": TEXT[code][1].format(**v)} for _, code, v in found]}
+
+
 def from_behaviour(f: dict[str, float]) -> list[str]:
     """Plain facts that go with a high model score. The model decides the level; these only explain it."""
     codes = []

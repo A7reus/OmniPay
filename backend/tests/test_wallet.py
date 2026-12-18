@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import ADMIN, APP, logged_in, sql
+from conftest import ADMIN, APP, logged_in, on_omnipay, sql
 from test_api import STRANGER, assess, decide, pay
 from test_people import OWNER, PHONE, PIN, by_face, new_phone, sign_up, verify
 
@@ -35,6 +35,7 @@ def reason(r):
 @pytest.fixture
 def owner(client):
     sign_up(client)
+    on_omnipay(client, STRANGER, SCAMMER, FROZEN, *CONTACTS)
     return APP
 
 
@@ -45,7 +46,7 @@ def test_a_new_account_starts_with_the_sample_data_under_its_own_number(client, 
     assert [t["phone"] for t in s["transactions"] if t["name_en"] == "My number"] == [PHONE, PHONE]
     assert [t["timestamp"] for t in s["transactions"]] == sorted((t["timestamp"] for t in s["transactions"]), reverse=True)
     assert sum(not n["read"] for n in s["notices"]) == 2
-    assert [c["id"] for c in s["contacts"]] == [f"c{n}" for n in range(1, 9)]
+    assert s["contacts"] == s["agents"] == s["agent_requests"] == []  # its contacts are the phone's own
     assert sql(client, "SELECT count(*) n FROM entries WHERE owner = %s", PHONE)[0]["n"] == 15  # opened once, not once per call
     # The sample history isn't evidence about a real number.
     assert client.get(f"/admin/accounts/{PHONE}", headers=ADMIN).json()["transactions"] == []
@@ -166,17 +167,13 @@ def test_the_account_is_the_same_on_every_phone(client, owner):
     assert me(client, other) == me(client)
 
 
-def test_notifications_agents_name_and_reset(client, owner):
+def test_notifications_name_and_reset(client, owner):
     unread = [n["id"] for n in me(client)["notices"] if not n["read"]]
     friend = logged_in(client, FRIEND)
     client.post("/v1/me/notices/read", headers=friend, json={"ids": unread})  # someone else's
     assert sum(not n["read"] for n in me(client)["notices"]) == 2
     assert sum(not n["read"] for n in client.post("/v1/me/notices/read", headers=APP, json={"ids": unread[:1]}).json()["notices"]) == 1
     assert not any(not n["read"] for n in client.post("/v1/me/notices/read", headers=APP, json={}).json()["notices"])
-
-    assert client.put("/v1/me/agents/grokbot", headers=APP, json={"permissions": ["view_balance"]}).json()["agents"] == [{"agent": "grokbot", "permissions": ["view_balance"]}]
-    assert client.put("/v1/me/agents/grokbot", headers=APP, json={"permissions": ["send_money"]}).status_code == 422
-    assert client.delete("/v1/me/agents/grokbot", headers=APP).json()["agents"] == []
 
     assert client.put("/v1/me/name", headers=APP, json={"name": " New Name "}).json()["account"]["name_bn"] == "New Name"
     assert verify(client, "pin", pin=PIN).json()["name"] == "New Name"
@@ -190,7 +187,7 @@ def test_deleting_the_account_deletes_its_money_and_history(client, owner):
     pay(client, approved(client, STRANGER, 500))
     client.delete("/v1/me", headers=APP)
     assert client.get("/v1/me", headers=APP).status_code == 403
-    for table in ("wallets", "entries", "notices", "agents"):
+    for table in ("wallets", "entries", "notices", "agent_links", "agent_requests"):
         assert sql(client, f"SELECT count(*) n FROM {table} WHERE owner = %s", PHONE)[0]["n"] == 0, table
     sign_up(client)
     assert balance(client) == START_POISHA
@@ -201,9 +198,11 @@ def test_the_demo_account_is_private_to_one_install_and_pays_nobody_real(client)
     client.post("/v1/demo", headers=other)
     friend = logged_in(client, FRIEND)
     before = balance(client, friend)
-    assert pay(client, assess(client, FRIEND, 500)).status_code == 201  # it has no PIN to ask for
+    assert client.post("/v1/assess", headers=APP, json={"receiver": FRIEND, "amount_poisha": 500_00, "kind": "send", "device_id": "d"}).json() == {"reason": "not_omnipay"}
+    assert pay(client, assess(client, CONTACTS[0], 500)).status_code == 201  # it has no PIN to ask for
     assert (balance(client), balance(client, other), balance(client, friend)) == (START_POISHA - 500_00, START_POISHA, before)
     assert me(client)["account"]["phone"] == ME
+    assert [c["phone"] for c in me(client)["contacts"]] == CONTACTS
     assert client.put("/v1/me/name", headers=APP, json={"name": "Someone"}).status_code == 409
 
 

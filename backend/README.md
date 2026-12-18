@@ -1,10 +1,11 @@
 # Vigil for OmniPay
 
-OmniPay's server. It does four things:
+OmniPay's server. It does five things:
 - **Accounts and identity:** sign-up, and checking who someone is by face, fingerprint or PIN.
 - **Money:** each account's balance, history and notifications, and every payment.
 - **The voice assistant:** it keeps the Gemini key and makes the AI calls.
 - **Fraud:** it checks payments before they happen.
+- **AI agents:** an MCP server, so an AI app such as Claude can check the balance and ask to pay. The owner approves each payment in the app.
 
 For fraud, it keeps a record of every account (payments, reports, analyst decisions) and tells the app, before the user confirms, whether a payment looks risky and why, in Bangla and English.
 
@@ -36,6 +37,7 @@ pytest                         # uses a separate vigil_test database
 | `IDENTITY_KEY` | Protects faces and PINs: 32 random bytes in base64. The server won't start without it. **If it is lost or changed, everyone must sign up again** |
 | `VIGIL_ADMIN_KEY` | For analysts. Never put it in the app |
 | `VIGIL_SEED_DEMO` | `1` loads fictional demo accounts into an empty database |
+| `PUBLIC_URL` | Optional. The server's own address, for the links it gives AI apps. Without it, the address each request came to |
 
 ## How a payment is judged
 
@@ -56,12 +58,50 @@ Safeguards:
 
 `POST /v1/payments` (`vigil/wallet.py`) takes the id of a fraud check, not an amount or a number, so what is paid is always what was checked. It refuses unless:
 - the check is less than 5 minutes old, belongs to this person and isn't "blocked" (for "danger", the app must also say that the person accepted the risk);
+- for sending money, the receiver has an OmniPay account (`not_omnipay`). `POST /v1/assess` says so already, before the user confirms. Recharges and QR payments go to any number;
 - the person proved who they are **for this payment**. From `strong_taka` (৳5,000), a face isn't enough;
 - the amount is within the limits and the balance.
 
 The balance, both people's histories and notifications, and the fraud records change together or not at all. Repeating a request returns the first result.
 
 A login lasts 24 hours (`login_hours`). After that, or after logging out, the person has to prove who they are again.
+
+The demo account lives among the sample people (`WORLD` in `vigil/seed.py`): it can send to them, and only to them, and its money never reaches a real account.
+
+## Contacts
+
+A real account's `contacts` in `GET /v1/me` is empty: the app reads the phone's own contacts. `POST /v1/people/lookup` with `{"phones": [...]}` (up to 1,000) answers `{"on_omnipay": [...]}`, the ones that have an account, so the app offers to send only to them. Numbers that aren't `01XXXXXXXXX` are skipped, and none are kept. For the demo account, the sample people count as having accounts.
+
+## AI agents
+
+An AI app (Claude, Claude Code, MCP Inspector, …) connects to `<server>/mcp` and acts for one account. A guide for people: [`docs/agents.md`](../docs/agents.md).
+
+**Connecting** (`vigil/oauth.py`) is OAuth 2.1 as the MCP spec asks, so the app needs only the address. It finds the rest at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, registers itself (`POST /oauth/register`, no secret) and must use PKCE (S256). Its sign-in page asks for the OmniPay number and shows a 4-digit code. The owner gets the request in the app, checks that the code matches, and approves with their face or fingerprint. The page then sends the browser back to the AI app with a code, which `POST /oauth/token` turns into an access token (1 hour) and a refresh token (30 days, replaced each time it is used). Only hashes of codes and tokens are kept.
+
+**Acting** (`vigil/mcp_server.py`): `POST /mcp`, Streamable HTTP, stateless, JSON answers. It speaks every MCP version up to 2026-07-28. The owner chooses what each agent may do:
+
+| Scope | Tools |
+|---|---|
+| any | `check_number`: does a number have OmniPay, and what the fraud records say |
+| `balance` | `get_balance` |
+| `history` | `list_transactions` |
+| `payments` | `send_money`, `mobile_recharge`, `get_request_status`, `cancel_request` |
+
+**Approving** (`vigil/agents.py`): a payment an agent asks for gets the same fraud check and rules as the app's own, and is refused at once if it would fail (no OmniPay account, blocked, over a limit, your own number, not enough balance). Otherwise it waits for the owner:
+1. The app sees it in `agent_requests` of `GET /v1/me`, or `GET /v1/me/agent-requests` (polled while open), with the amount, receiver and risk.
+2. The owner proves who they are with `POST /v1/verify` and `agent_request_id`. **Only a face or fingerprint counts, never the PIN**, and from ৳5,000 only the fingerprint.
+3. `POST /v1/me/agent-requests/{id}` with `{"approve": true}` makes the payment through the same code as `POST /v1/payments`, within 2 minutes of that proof. A danger warning shown on the approval card counts as accepted. `{"approve": false}` declines.
+
+The agent's call waits up to 45 seconds for this, then answers "pending" and asks again with `get_request_status`.
+
+Safeguards:
+- Nothing moves without the owner's face or fingerprint in the app. A request expires after 5 minutes.
+- An agent can have 3 requests waiting at once. An account gets at most 5 connection requests an hour.
+- The agent names itself, so the app shows its name but the owner checks the 4-digit code.
+- `DELETE /v1/me/agents/{id}` disconnects an agent: its tokens stop working at once. Deleting the account removes its agents. Starting over (`/v1/me/reset`) keeps them.
+- At most 10 calls wait for an answer at once; the rest answer "pending" straight away, so waiting agents can't hold up the app.
+
+The numbers are under `agents:` in `thresholds.yaml`.
 
 ## The assistant
 
@@ -78,17 +118,29 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/assistant` | One turn of the voice assistant |
 | `POST /v1/assess` | Judge a payment before it happens. Moves no money |
 | `POST /v1/payments` | Make the payment that was judged. Safe to repeat |
-| `GET /v1/me` | Balance, history, contacts, notifications and connected agents |
-| `PUT /v1/me/name`, `PUT`, `DELETE` `/v1/me/agents/{agent}` | Change the name, connect or disconnect an AI agent |
+| `GET /v1/me` | Balance, history, contacts (demo only), notifications, connected agents and what they are asking for |
+| `PUT /v1/me/name` | Change the name |
+| `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
+| `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |
+| `DELETE /v1/me/agents/{id}` | Disconnect an AI agent |
 | `POST /v1/me/notices/read`, `/v1/me/reset`, `/v1/me/logout` | Mark as read, go back to the sample data, log out |
 | `POST /v1/demo` | Open this install's demo account (debug builds) |
 | `POST /v1/reports` | Report a number |
 | `GET /v1/accounts/{phone}` | What is known about a number |
 | `GET /v1/people/{phone}` | Whether the number has an account |
+| `POST /v1/people/lookup` | Which of these numbers have an account |
 | `POST /v1/people` | Sign up |
 | `POST /v1/verify` | Prove who you are by face, fingerprint or PIN. Also logs this phone in |
 | `POST /v1/challenge` | One-time text for the fingerprint key to sign |
 | `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a proof from the last 10 minutes |
+
+| For AI apps | |
+|---|---|
+| `GET /.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | How to connect |
+| `POST /oauth/register` | Register an app (RFC 7591), no secret |
+| `GET`, `POST /oauth/authorize` | The page where the owner types their number. It waits for the approval in the app |
+| `POST /oauth/token`, `/oauth/revoke` | Codes and refresh tokens for tokens; give a token back |
+| `POST /mcp` | MCP, with `Authorization: Bearer <access token>` |
 
 Checks, payments and reports always count for the account this phone is logged in to. The app can't name another sender. How identity works: [`docs/identity.md`](../docs/identity.md).
 
@@ -131,6 +183,7 @@ Good to know:
 - **It sleeps.** Render's free plan stops the service after 15 minutes without traffic and takes about half a minute to start again. The app wakes it on launch. Until it's up, nobody can sign up or log in, and nobody can pay. An uptime monitor calling `/health` every 10 minutes prevents this (the team's copy has one), and also stops Supabase from pausing the database after a quiet week.
 - **The tables are locked.** Supabase exposes tables through its own web API, so row-level security is on for all of them with no policies. Keep it on for any table you add (`TABLES` in `vigil/db.py`).
 - **The demo account is partly shared.** Each install has its own balance and history for it, deleted after 30 days. In the fraud records everyone is 01710000000, so they share its habits and its limit of 5 reports a day. People who sign up have their own.
+- **Links for AI apps say https** because uvicorn trusts the proxy's `X-Forwarded-Proto` (`--forwarded-allow-ips='*'` in the Dockerfile). That is safe only when a proxy is the one thing in front, as on Render. Elsewhere, set `PUBLIC_URL`.
 - **Run one instance.** The per-minute limits are kept in memory. On Render they use Cloudflare's `CF-Connecting-IP` header; on another host behind a proxy, change `_address` in `vigil/main.py`, or all users will share one limit. The service needs about 150 MB of memory.
 
 Any other host that runs a Dockerfile and offers Postgres works too. The container listens on `$PORT`.

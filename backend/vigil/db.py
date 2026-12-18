@@ -82,11 +82,36 @@ CREATE TABLE IF NOT EXISTS notices (
   read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notices_recent ON notices (owner, created_at DESC);
-CREATE TABLE IF NOT EXISTS agents (
-  owner TEXT NOT NULL REFERENCES wallets ON DELETE CASCADE, agent TEXT NOT NULL, permissions TEXT[] NOT NULL, PRIMARY KEY (owner, agent)
+DROP TABLE IF EXISTS agents;  -- the old placeholder for AI agents
+CREATE TABLE IF NOT EXISTS agent_clients (  -- AI apps that registered themselves for OAuth. Public clients: no secret
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT[] NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS agent_links (  -- an AI agent the owner connected, and what it may do: agents.py
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), owner TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
+  client_id TEXT NOT NULL REFERENCES agent_clients, name TEXT NOT NULL, scopes TEXT[] NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_used_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS agent_links_owner ON agent_links (owner);
+CREATE TABLE IF NOT EXISTS agent_tokens (  -- OAuth codes and tokens, only their hashes
+  hash TEXT PRIMARY KEY, link_id UUID NOT NULL REFERENCES agent_links ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('code', 'access', 'refresh')), challenge TEXT, redirect_uri TEXT, expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_tokens_link ON agent_tokens (link_id);
+CREATE TABLE IF NOT EXISTS agent_requests (  -- what an agent asked for. Nothing happens until the owner approves it in the app
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), owner TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('link', 'send', 'recharge')), agent TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'done', 'declined', 'failed', 'expired', 'cancelled')),
+  client_id TEXT REFERENCES agent_clients, link_id UUID REFERENCES agent_links ON DELETE CASCADE,
+  code TEXT, scopes TEXT[], ticket_hash TEXT UNIQUE, redirect_uri TEXT, challenge TEXT, state TEXT,  -- a link: the browser waiting for it
+  assessment_id UUID REFERENCES assessments, amount_poisha BIGINT, receiver TEXT, note TEXT, receiver_name TEXT, risk JSONB,  -- a payment
+  verified_at TIMESTAMPTZ, verified_by TEXT, reason TEXT, transaction_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_requests_owner ON agent_requests (owner, created_at);
+CREATE INDEX IF NOT EXISTS agent_requests_link ON agent_requests (link_id);
 """
-TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices", "agents")
+TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices",
+          "agent_clients", "agent_links", "agent_tokens", "agent_requests")
 
 
 def open_pool(url: str) -> ConnectionPool:

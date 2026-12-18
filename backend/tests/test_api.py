@@ -1,9 +1,10 @@
-from conftest import ADMIN, APP, logged_in, sql
+from conftest import ADMIN, APP, logged_in, on_omnipay, sql
 
 from vigil import db
 from vigil.seed import COLLECTOR, CONTACTS, FROZEN, ME, REPORTED, SCAMMER, SHOPS
 
-STRANGER = "01799999999"
+STRANGER = "01799999999"  # has no OmniPay account unless a test gives it one
+NEW = CONTACTS[7]  # in the demo account's world, but it never paid them
 
 
 def assess(client, receiver, taka=500, kind="send", headers=APP, device="phone-1"):
@@ -29,7 +30,7 @@ def pay(client, assessment, headers=APP, **extra):
 
 
 def test_everyday_payments_are_silent(client):
-    for receiver, taka, kind in ((CONTACTS[1], 500, "send"), (CONTACTS[5], 2000, "send"), (SHOPS[0], 900, "payment"), (ME, 100, "recharge"), (STRANGER, 500, "send")):
+    for receiver, taka, kind in ((CONTACTS[1], 500, "send"), (CONTACTS[5], 2000, "send"), (SHOPS[0], 900, "payment"), (ME, 100, "recharge"), (NEW, 500, "send"), (STRANGER, 50, "recharge")):
         a = assess(client, receiver, taka, kind)
         assert (a["level"], a["message"]["bn"]) == ("safe", ""), (receiver, a)
 
@@ -43,26 +44,27 @@ def test_each_kind_of_record_gives_its_own_warning(client):
 
 
 def test_unusual_payment_is_explained_without_any_reports(client):
-    a = assess(client, STRANGER, 10_000)
+    sql(client, "UPDATE accounts SET first_seen = now() WHERE phone = %s", NEW)  # an account opened today
+    a = assess(client, NEW, 10_000)
     assert a["level"] in ("caution", "danger")
     assert {"LARGE_AMOUNT", "NEW_RECEIVER"} <= set(codes(a))
 
 
 def test_reports_build_up_and_one_person_cannot_condemn_a_number(client):
-    assert report(client, CONTACTS[0], STRANGER).json() == {"recorded": True}
-    assert report(client, CONTACTS[0], STRANGER).json() == {"recorded": False}
-    assert assess(client, STRANGER)["level"] == "safe"
-    report(client, CONTACTS[1], STRANGER)
-    assert assess(client, STRANGER)["level"] == "caution"
+    assert report(client, CONTACTS[0], NEW).json() == {"recorded": True}
+    assert report(client, CONTACTS[0], NEW).json() == {"recorded": False}
+    assert assess(client, NEW)["level"] == "safe"
+    report(client, CONTACTS[1], NEW)
+    assert assess(client, NEW)["level"] == "caution"
     for c in CONTACTS[2:5]:
-        report(client, c, STRANGER)
-    assert assess(client, STRANGER)["level"] == "danger"
+        report(client, c, NEW)
+    assert assess(client, NEW)["level"] == "danger"
 
 
 def test_reports_alone_never_block(client):
     for n in range(40):
-        report(client, f"0166000{n:04d}", STRANGER)
-    assert assess(client, STRANGER)["level"] == "danger"
+        report(client, f"0166000{n:04d}", NEW)
+    assert assess(client, NEW)["level"] == "danger"
 
 
 def test_report_limits(client):
@@ -71,9 +73,9 @@ def test_report_limits(client):
 
 
 def test_analyst_decision_applies_at_once_and_is_audited(client):
-    assert decide(client, STRANGER, "frozen").status_code == 200
-    assert assess(client, STRANGER)["level"] == "blocked"
-    assert client.get(f"/admin/accounts/{STRANGER}", headers=ADMIN).json()["decisions"][0]["analyst"] == "tester"
+    assert decide(client, NEW, "frozen").status_code == 200
+    assert assess(client, NEW)["level"] == "blocked"
+    assert client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["decisions"][0]["analyst"] == "tester"
 
 
 def test_clearing_an_account_discards_old_reports_but_not_new_ones(client):
@@ -91,27 +93,29 @@ def test_a_frozen_sender_cannot_pay_anyone(client):
 
 
 def test_victims_of_a_scammer_are_not_suspects(client):
-    assert assess(client, "01550000001")["level"] == "safe"  # sent money to flagged accounts
+    victim = "01550000001"  # sent money to flagged accounts
+    on_omnipay(client, victim)
+    assert assess(client, victim, headers=logged_in(client, "01711111111"))["level"] == "safe"
 
 
 def test_shops_may_have_many_customers_but_a_personal_number_is_questioned(client):
     for n in range(9):
-        for receiver in (SHOPS[0], STRANGER):
+        for receiver in (SHOPS[0], NEW):
             sender = f"0166000{n:04d}"
             sql(client, "INSERT INTO accounts (phone) VALUES (%s), (%s) ON CONFLICT DO NOTHING", sender, receiver)
             sql(client, "INSERT INTO transactions (id, sender, receiver, amount_poisha, kind) VALUES (%s, %s, %s, 50000, 'send')", f"T-{n}-{receiver}", sender, receiver)
-    assert "MANY_SENDERS" in codes(assess(client, STRANGER))
+    assert "MANY_SENDERS" in codes(assess(client, NEW))
     assert "MANY_SENDERS" not in codes(assess(client, SHOPS[0]))
 
 
 def test_checking_changes_nothing_but_completed_payments_do(client):
     for _ in range(5):
-        assess(client, STRANGER)
-    assert client.get(f"/v1/accounts/{STRANGER}", headers=APP).json()["level"] == "safe"
-    assert client.get(f"/admin/accounts/{STRANGER}", headers=ADMIN).json()["transactions"] == []
-    a = assess(client, STRANGER)
+        assess(client, NEW)
+    assert client.get(f"/v1/accounts/{NEW}", headers=APP).json()["level"] == "safe"
+    assert client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["transactions"] == []
+    a = assess(client, NEW)
     assert [pay(client, a).status_code for _ in range(2)] == [201, 201]
-    assert len(client.get(f"/admin/accounts/{STRANGER}", headers=ADMIN).json()["transactions"]) == 1
+    assert len(client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["transactions"]) == 1
 
 
 def test_look_up_never_reveals_reporters(client):
@@ -173,6 +177,7 @@ def test_other_database_roles_see_nothing(client, url):
 
 def test_a_new_user_is_not_warned_about_every_first_payment(client):
     new = logged_in(client, "01711111111")
+    on_omnipay(client, STRANGER, SCAMMER)
     assert assess(client, STRANGER, 500, headers=new)["level"] == "safe"
     assert assess(client, STRANGER, 9000, headers=new)["level"] == "caution"
     assert assess(client, SCAMMER, 500, headers=new)["level"] == "danger"  # the receiver's record still counts

@@ -11,4 +11,5 @@ RUN python -m vigil.train
 RUN useradd --system vigil
 USER vigil
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn vigil.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+# Render's proxy is the only thing in front, so its X-Forwarded-Proto can be trusted: links the server gives AI apps then say https.
+CMD ["sh", "-c", "exec uvicorn vigil.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

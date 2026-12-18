@@ -12,6 +12,8 @@ ME = "01710000000"
 CONTACTS = ["01710000101", "01810000102", "01910000103", "01610000104", "01510000105", "01310000106", "01410000107", "01720000108"]
 SHOPS = ["01730000201", "01830000202", "01930000203"]
 REPORTED, SCAMMER, FROZEN, COLLECTOR = "01740000301", "01840000302", "01940000303", "01640000304"
+# The demo account's world: it can pay these, and only these, as if they had OmniPay accounts.
+WORLD = frozenset([*CONTACTS, *SHOPS, REPORTED, SCAMMER, FROZEN, COLLECTOR])
 
 NAMES = dict(zip(CONTACTS + SHOPS, [
     ("রহিম", "Rahim"), ("রহিম উদ্দিন", "Rahim Uddin"), ("করিম", "Karim"), ("ফাতেমা", "Fatema"), ("সুমি", "Sumi"), ("আম্মু", "Ammu"), ("আব্বু", "Abbu"),
