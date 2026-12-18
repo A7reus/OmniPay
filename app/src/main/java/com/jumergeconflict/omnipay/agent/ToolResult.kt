@@ -65,6 +65,8 @@ sealed interface PendingAction {
     data class Report(val phone: String, val nameBn: String, val nameEn: String) : PendingAction
     data object DeleteAccount : PendingAction
     data object ResetDemo : PendingAction
+    /** Turning the voice off by voice is asked about first: misheard, it would silence the app for someone who can't see it. */
+    data object VoiceOff : PendingAction
 }
 
 class PendingActions {

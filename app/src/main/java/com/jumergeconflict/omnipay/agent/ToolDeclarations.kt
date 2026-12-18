@@ -23,7 +23,7 @@ object ToolDeclarations {
             fn("navigate_to", "Open a screen of the app.", "screen!" to enum(Screen.entries.filter { it.forAssistant }.map { it.key })),
             fn("go_back", "Go back to the previous screen."),
             fn("open_more_menu", "Open or close the home screen's More menu (recharge, bill payment, my QR).", "open" to prop("boolean", "Default true")),
-            fn("close_assistant", "Close the assistant and show the screen behind it."),
+            fn("close_assistant", "Close the assistant and show the screen behind it. This is what \"turn off the assistant\" (অ্যাসিস্ট্যান্ট বন্ধ করো) means."),
             fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
             // Voice
             fn("start_voice_listening", "Start listening to the user again after this reply."),
@@ -75,7 +75,7 @@ object ToolDeclarations {
             fn("request_biometric_verification", "Ask the user to prove who they are by face, fingerprint or PIN. Not needed for payments, which do it themselves.", "method!" to enum(METHODS), "purpose!" to str("Short reason")),
             fn("get_biometric_status", "Check which ways of proving who they are the user has set up."),
             fn("set_biometric_method", "Choose what is tried first, face or fingerprint. The PIN is always the last resort.", "method!" to enum(METHODS)),
-            fn("set_face_unlock", "Turn recognising the user's face on or off. On also scans the face again if it is already on. Off deletes the face data. The app checks who it is first.", "enabled!" to prop("boolean")),
+            fn("set_face_unlock", "Turn recognising the user's face (মুখ) on or off, including opening the app with the face (মুখ দিয়ে খোলা). On also scans the face again if it is already on. Off deletes the face data. The app checks who it is first.", "enabled!" to prop("boolean")),
             fn("set_fingerprint", "Turn the fingerprint on or off for this phone. The app checks who it is first.", "enabled!" to prop("boolean")),
             fn("change_pin", "Open the keypad for choosing a new OmniPay PIN. The app checks who it is first. Never ask for the PIN itself."),
             // AI agents
@@ -92,7 +92,7 @@ object ToolDeclarations {
             fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
             // Settings
             fn("get_settings", "Get the app settings and version."),
-            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches (voice_assistant off makes the app silent and turns off spoken help), 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches (voice_assistant is this assistant's spoken voice: off only when the user plainly asks the app to stop talking or turn the voice off, never for the face), 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
             fn("reset_demo_data", "Put the demo account's sample balance and history back to how they started. The app asks the user to confirm."),

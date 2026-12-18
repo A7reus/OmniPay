@@ -122,6 +122,7 @@ class AgentOrchestrator(
             is PendingAction.Report -> if (yes) tools.sendReport(action) else tools.cancelReport(action)
             PendingAction.DeleteAccount -> if (yes) tools.deleteAccount() else tools.leaveAsIs(action)
             PendingAction.ResetDemo -> if (yes) tools.resetDemo() else tools.leaveAsIs(action)
+            PendingAction.VoiceOff -> if (yes) tools.setVoice(false) else tools.leaveAsIs(action)
         }
         result.card?.let(onCard)
         val text = result.say.orEmpty()

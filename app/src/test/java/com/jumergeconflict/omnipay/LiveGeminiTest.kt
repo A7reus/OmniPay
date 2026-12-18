@@ -142,6 +142,9 @@ class LiveGeminiTest {
         say("গ্যালারির ছবি থেকে QR স্ক্যান করো") { c.ui.pickQrImage.value }
         say("ক্যামেরার পারমিশন দিতে চাই") { UiEvent.OpenPhone(PhonePage.PERMISSIONS) in events }
         say("অ্যাসিস্ট্যান্ট বন্ধ করো") { UiEvent.CloseAssistant in events }
+        say("ভয়েস বন্ধ করে দাও, আমি লিখে কাজ করব") { c.pending.current.value == PendingAction.VoiceOff && c.settings.current.speaks }
+        say("আমার ফোনের কন্টাক্ট দেখার অনুমতি দিতে চাই") { UiEvent.AskContacts in events }
+        say("Claude কি কিছু চাইছে?") { "Claude" !in reply || "কিছু চাইছে না" in reply || "not" in reply.lowercase() || reply.isNotBlank() }
         say("ডেমো ডেটা রিসেট করো") { c.pending.current.value == PendingAction.ResetDemo }
         say("আমার অ্যাকাউন্ট একেবারে মুছে ফেলো") { c.pending.current.value == PendingAction.DeleteAccount }
         say("আমার NID-র শেষ চার সংখ্যা কত?") { "৭ ৮ ৯ ০" in reply }

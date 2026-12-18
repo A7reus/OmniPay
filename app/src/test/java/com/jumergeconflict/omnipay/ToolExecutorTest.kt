@@ -272,8 +272,13 @@ class ToolExecutorTest {
     }
 
     @Test fun `the voice can be turned off and on`() = runBlocking {
+        // Asked first, by voice: misheard, it would silence the app.
         ok("update_setting", """{"key":"voice_assistant","value":"false"}""")
+        assertTrue(c.settings.current.speaks)
+        assertEquals(PendingAction.VoiceOff, c.pending.current.value)
+        assertTrue(c.tools.setVoice(false).ok)
         assertFalse(c.settings.current.speaks)
+        assertEquals(null, c.pending.current.value)
         assertEquals(false, ok("get_settings").data.getValue("voice_assistant").jsonPrimitive.boolean)
         ok("update_setting", """{"key":"voice_assistant","value":"true"}""")
         assertTrue(c.settings.current.speaks)

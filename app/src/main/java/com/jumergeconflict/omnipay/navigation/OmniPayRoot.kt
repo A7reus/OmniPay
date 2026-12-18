@@ -120,7 +120,14 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val contacts = rememberContactsAccess(c)
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it is UiEvent.AskContacts) return@collect contacts.spoken()
+            if (it is UiEvent.AskContacts) {
+                launch {
+                    delay(500) // the assistant's answer, which says why, is on its way to the voice
+                    withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
+                    contacts.spoken()
+                }
+                return@collect
+            }
             // The check of who this is, and the face scan, use the key for themselves.
             if (it !is UiEvent.Speak || c.verifier.request.value != null || c.ui.currentScreen.value == Screen.FACE_SETUP) return@collect
             // TalkBack is still reading the new screen, and the mic would hear it.

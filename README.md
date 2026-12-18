@@ -77,7 +77,7 @@ Nobody has to find a button, or read a message, before the voice works.
 
 Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap.
 
-**Not everyone wants a talking app.** Sign-up asks "Do you want the voice assistant?", by voice and on screen. With it off, OmniPay stays silent, the mic button becomes an **Ask** button for typing, and nothing opens the mic by itself. Turn it back on in Settings → *Voice assistant*, by asking the assistant, or by **holding volume-up**, which works even with the voice off, so a blind user is never locked out. Accessibility mode always keeps the voice on.
+**Not everyone wants a talking app.** Sign-up asks "Do you want the voice assistant?", by voice and on screen. With it off, OmniPay stays silent, the mic button becomes an **Ask** button for typing, and nothing opens the mic by itself. Asked by voice, the assistant checks with a yes or no before going quiet. Turn it back on in Settings → *Voice assistant*, by asking the assistant, or by **holding volume-up**, which works even with the voice off, so a blind user is never locked out. Accessibility mode always keeps the voice on.
 
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.

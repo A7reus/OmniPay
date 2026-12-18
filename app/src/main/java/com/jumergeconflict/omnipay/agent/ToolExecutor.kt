@@ -37,6 +37,7 @@ import com.jumergeconflict.omnipay.security.PayResult
 import com.jumergeconflict.omnipay.security.SensorState
 import com.jumergeconflict.omnipay.security.ReportResult
 import com.jumergeconflict.omnipay.security.RiskLevel
+import com.jumergeconflict.omnipay.ui.components.CONTACTS_REASON
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
@@ -156,7 +157,11 @@ class ToolExecutor(
         "get_saved_contacts" to { _, _ -> contactsResult(contacts.all(), listing = true) },
         "allow_contacts" to { _, _ ->
             if (contacts.allowed()) { contacts.sync(0); done(lang.pick("আপনার কন্টাক্ট আগে থেকেই দেখা যাচ্ছে।", "I can already see your contacts.")) }
-            else { ui.send(UiEvent.AskContacts); ok(say = null, final = true) { put("status", "asking_the_phone") } }
+            else {
+                // The screen says where to tap once this has been said; nothing is allowed until the user taps.
+                ui.send(UiEvent.AskContacts)
+                done(lang.pick(CONTACTS_REASON.first, CONTACTS_REASON.second), final = true)
+            }
         },
         "prepare_send_money" to { a, turn -> prepareSend(a, turn) },
         "confirm_transaction" to { a, turn ->
@@ -647,7 +652,14 @@ class ToolExecutor(
         "voice_language" -> a.lang("value")?.let { setVoiceLanguage(it) }
         "speech_rate" -> a.num("value")?.let { setSpeechRate(it) }
         "accessibility_mode" -> a.bool("value")?.let { setAccessibility(it) }
-        "voice_assistant" -> a.bool("value")?.let { setVoice(it) }
+        "voice_assistant" -> a.bool("value")?.let { on ->
+            if (on || !settings.current.speaks) setVoice(on)
+            else askFirst(
+                PendingAction.VoiceOff, "ভয়েস বন্ধ করবেন?" to "Turn the voice off?",
+                "আমি চুপ থাকব, মাইকও নিজে থেকে চালু হবে না। আবার চালু করতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।" to "I'll stay quiet, and the mic won't open by itself. To turn it back on, hold the volume-up button.",
+                "বন্ধ করুন" to "Turn off",
+            )
+        }
         "biometric_method" -> setBiometricMethod(a.str("value"))
         "contrast" -> Contrast.entries.firstOrNull { it.name.equals(a.str("value"), ignoreCase = true) }?.let { v ->
             settings.update { it.copy(contrast = v) }
@@ -688,6 +700,7 @@ class ToolExecutor(
 
     /** Off says how to turn it back on first, while it can still be heard. Accessibility mode needs the voice, so it goes off too. */
     suspend fun setVoice(on: Boolean): ToolResult {
+        pending.clear(PendingAction.VoiceOff)
         val text = if (on) lang.pick("ভয়েস অ্যাসিস্ট্যান্ট চালু করেছি।", "The voice assistant is on.")
             else lang.pick("ভয়েস অ্যাসিস্ট্যান্ট বন্ধ করছি। আবার চালু করতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Turning the voice assistant off. To turn it back on, hold the volume-up button.")
         if (!on && settings.current.speaks) speak(text)
