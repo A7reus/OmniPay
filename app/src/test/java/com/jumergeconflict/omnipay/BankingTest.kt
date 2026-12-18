@@ -109,6 +109,10 @@ class BankingTest {
         assertEquals("NO_ROOM_FOR_FEE", error("cash_out", """{"agent":"Bondhu Store","amount":12400}"""))
         CashAgent.hourNow = { 23 }
         assertEquals("AGENT_CLOSED", error("cash_out", """{"agent":"Bondhu","amount":100}"""))
+        // Late at night the nearest open one may be far away, but one is open day and night.
+        place.spot = Spot(23.80, 90.37)
+        val r = ok("cash_out", """{"agent":"nearest","amount":100}""")
+        assertEquals("01594000809", c.drafts.get(r.draft())!!.phone)
     }
 
     @Test fun `without the location, agents are listed and the location is offered`() {

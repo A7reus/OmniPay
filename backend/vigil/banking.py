@@ -52,7 +52,7 @@ class Agent:
     area_en: str
     lat: float
     lng: float
-    opens: int = 8  # hour, Bangladesh time
+    opens: int = 8  # hour, Bangladesh time; 0 to 24 is open day and night
     closes: int = 22
 
 
@@ -63,9 +63,9 @@ AGENTS = (
     Agent("a04", "01594000804", "তিন রাস্তা স্টোর", "Tin Rasta Store", "মহাখালী", "Mohakhali", 23.7779, 90.4052),
     Agent("a05", "01594000805", "মতিঝিল মানি কর্নার", "Motijheel Money Corner", "মতিঝিল", "Motijheel", 23.7330, 90.4172, 9, 20),
     Agent("a06", "01594000806", "উত্তরা ডিজিটাল সেবা", "Uttara Digital Sheba", "উত্তরা ৭", "Uttara Sector 7", 23.8701, 90.3990),
-    Agent("a07", "01594000807", "ফার্মগেট ফোন হাউস", "Farmgate Phone House", "ফার্মগেট", "Farmgate", 23.7577, 90.3895, 8, 23),
+    Agent("a07", "01594000807", "ফার্মগেট ফোন হাউস", "Farmgate Phone House", "ফার্মগেট", "Farmgate", 23.7577, 90.3895, 0, 24),  # open day and night
     Agent("a08", "01594000808", "ঘাটপাড় স্টোর", "Ghatpar Store", "সদরঘাট", "Sadarghat", 23.7055, 90.4110, 7, 21),
-    Agent("a09", "01594000809", "জিইসি মোড় টেলিকম", "GEC Mor Telecom", "চট্টগ্রাম", "Chattogram", 22.3590, 91.8217),
+    Agent("a09", "01594000809", "জিইসি মোড় টেলিকম", "GEC Mor Telecom", "চট্টগ্রাম", "Chattogram", 22.3590, 91.8217, 0, 24),
     Agent("a10", "01594000810", "সুরমা পাড় স্টোর", "Surma Par Store", "সিলেট", "Sylhet", 24.8960, 91.8687),
 )
 AGENT_BY_PHONE = {a.phone: a for a in AGENTS}
@@ -193,6 +193,8 @@ def check(c: db.Connection, owner: str, kind: str, receiver: str, amount: int, s
         return "bank:account"
     if kind == "cash_out" and receiver not in AGENT_BY_PHONE:
         raise HTTPException(409, {"reason": "not_agent"})
+    if kind == "cash_out" and not is_open(AGENT_BY_PHONE[receiver]):
+        raise HTTPException(409, {"reason": "agent_closed"})
     db.ensure_account(c, receiver, SINCE, kind="merchant")  # a long-standing bank or agent shop, not a suspicious new account
     return None
 
@@ -226,6 +228,8 @@ def cash_in(r: CashIn, request: Request, c: Conn, my: Mine):
     a = AGENT_BY_PHONE.get(r.agent)
     if not a:
         raise HTTPException(409, {"reason": "not_agent"})
+    if not is_open(a):
+        raise HTTPException(409, {"reason": "agent_closed"})
     if r.amount_poisha < RULE["cash_in_min_taka"] * 100:
         raise HTTPException(409, {"reason": "cash_in_min"})
     if r.amount_poisha > RULES["payments"]["max_taka"] * 100:

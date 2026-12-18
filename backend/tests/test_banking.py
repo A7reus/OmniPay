@@ -8,7 +8,7 @@ from vigil.config import RULES
 from vigil.seed import CONTACTS, START_POISHA
 
 BANK = banking.BANK.phone
-AGENT = banking.AGENTS[0]
+AGENT = next(a for a in banking.AGENTS if a.closes - a.opens == 24)  # open whenever the tests run
 BANK_START = RULES["banking"]["bank_start_taka"] * 100
 
 
@@ -109,3 +109,12 @@ def test_money_in_shows_in_the_statement_and_a_fresh_start_forgets_the_bank(clie
     assert client.post("/v1/me/reset", headers=APP).status_code == 200
     assert me(client)["bank"]["balance"] == BANK_START
     assess(client, BANK, 10, "add_money", source="account")  # still works after the reset
+
+
+def test_a_closed_agent_can_t_be_used(client, monkeypatch):
+    monkeypatch.setattr(banking, "is_open", lambda a, now=None: a.closes - a.opens == 24)  # late at night
+    shut = banking.AGENTS[0]
+    assert reason(money(client, "cash_out", 100, receiver=shut.phone)) == "agent_closed"
+    assert reason(client.post("/v1/cash-in", headers=APP, json={"agent": shut.phone, "amount_poisha": 100_00})) == "agent_closed"
+    assert money(client, "cash_out", 100, receiver=AGENT.phone).status_code == 200
+    assert [a["open_now"] for a in client.get("/v1/banking", headers=APP).json()["agents"]].count(True) == 2

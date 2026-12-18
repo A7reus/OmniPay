@@ -160,6 +160,7 @@ class PaymentFlowViewModel(
 
     /** Cash out at [agent]. Any other number isn't an agent, and the server would say so. */
     fun pickAgent(agent: CashAgent) {
+        if (!agent.openNow) return fail(Errors.agentClosed(agent))
         _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(agent.phone, agent.nameBn, agent.nameEn, agent.phone), agent = agent, error = null) }
     }
 

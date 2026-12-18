@@ -304,8 +304,9 @@ data class CashAgent(
     fun openAt(hour: Int) = hour in opens until closes
     val openNow get() = openAt(hourNow())
 
-    /** "8 AM to 10 PM", "সকাল ৮টা থেকে রাত ১০টা". */
+    /** "8 AM to 10 PM", "সকাল ৮টা থেকে রাত ১০টা", or "open day and night". */
     fun hours(lang: Lang): String {
+        if (closes - opens >= 24) return lang.pick("দিনরাত খোলা", "open day and night")
         fun at(h: Int) = if (lang == Lang.BN) {
             val part = when (h) { in 4..11 -> "সকাল"; in 12..15 -> "দুপুর"; in 16..17 -> "বিকেল"; in 18..19 -> "সন্ধ্যা"; else -> "রাত" }
             "$part ${com.jumergeconflict.omnipay.util.BanglaFormat.toBangla("${(h + 11) % 12 + 1}")}টা"

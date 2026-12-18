@@ -317,7 +317,10 @@ class CashInViewModel(private val c: AppContainer) : ViewModel(), PickFlow {
     private val lang get() = c.settings.current.language
     private var agent: CashAgent? = null
 
-    fun pickAgent(a: CashAgent) { agent = a; pick(Contact(a.phone, a.nameBn, a.nameEn, a.phone)) }
+    fun pickAgent(a: CashAgent) {
+        if (!a.openNow) return fail(Errors.agentClosed(a))
+        agent = a; pick(Contact(a.phone, a.nameBn, a.nameEn, a.phone))
+    }
     override fun pick(contact: Contact) = _state.update { it.copy(step = PayStep.AMOUNT, recipient = contact, error = null) }
     override fun pickNumber(raw: String) = Unit
     override fun setAmount(text: String) {
@@ -388,6 +391,7 @@ fun CashInScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
                             Explainer(tr("আসলে এজেন্টকে নগদ দিলে তিনি পাঠান। এই ডেমোতে নমুনা এজেন্টকে নিজেই বলতে পারেন। টাকা ডেমো।", "Really, you hand an agent cash and they send it. In this demo you can ask a sample agent yourself. The money is demo money."))
                             AllowLocation(c)
                             AgentList(agents) { vm.pickAgent(it) }
+                            ErrorText(state.error?.text(lang))
                         }
                     }
                 }

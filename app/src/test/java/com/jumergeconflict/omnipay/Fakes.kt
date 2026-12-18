@@ -367,7 +367,7 @@ val BANKING = Banking(
     listOf(
         CashAgent("a01", "01594000801", "নিউ সততা টেলিকম", "New Shototha Telecom", "মিরপুর ১০", "Mirpur 10", 23.8069, 90.3687, 8, 22),
         CashAgent("a02", "01594000802", "বন্ধু স্টোর", "Bondhu Store", "ধানমন্ডি ২৭", "Dhanmondi 27", 23.7561, 90.3747, 9, 21),
-        CashAgent("a09", "01594000809", "জিইসি মোড় টেলিকম", "GEC Mor Telecom", "চট্টগ্রাম", "Chattogram", 22.3590, 91.8217, 8, 22),
+        CashAgent("a09", "01594000809", "জিইসি মোড় টেলিকম", "GEC Mor Telecom", "চট্টগ্রাম", "Chattogram", 22.3590, 91.8217, 0, 24),
     ),
     listOf(RemitPartner("morupoth", "মরুপথ রেমিট", "Morupoth Remit", "দুবাই", "Dubai", "AED", 33.10, 500, 16_550_00, 413_75)),
     15, 50_00, 25,

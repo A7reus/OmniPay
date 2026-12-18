@@ -1,6 +1,5 @@
 package com.jumergeconflict.omnipay.agent
 
-import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.BankingRepo
@@ -15,7 +14,6 @@ import com.jumergeconflict.omnipay.ui.components.LOCATION_REASON
 import com.jumergeconflict.omnipay.ui.screens.banking.describe
 import com.jumergeconflict.omnipay.ui.screens.banking.rate
 import com.jumergeconflict.omnipay.util.BanglaFormat
-import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -117,7 +115,7 @@ class BankingTools internal constructor(
         val (agent, all) = agent(a.str("agent"))
         if (all.isEmpty()) return t.fail(Errors.NO_SERVER)
         agent ?: return whichAgent(all)
-        if (!agent.openNow) return t.fail(closed(agent))
+        if (!agent.openNow) return t.fail(Errors.agentClosed(agent))
         val amount = a.money("amount") ?: return t.done(lang.pick("${agent.nameBn} থেকে কত টাকা ক্যাশ আউট করবেন?", "How much would you like to cash out at ${agent.nameEn}?"))
         return t.drafted(drafts.create(DraftKind.CASH_OUT, agent.nameBn, agent.nameEn, agent.phone, amount, agent = agent), turn)
     }
@@ -126,7 +124,7 @@ class BankingTools internal constructor(
         val (agent, all) = agent(a.str("agent"))
         if (all.isEmpty()) return t.fail(Errors.NO_SERVER)
         agent ?: return whichAgent(all)
-        if (!agent.openNow) return t.fail(closed(agent))
+        if (!agent.openNow) return t.fail(Errors.agentClosed(agent))
         val amount = a.money("amount") ?: return t.done(lang.pick("কত টাকা ক্যাশ ইন করবেন?", "How much would you like to cash in?"))
         val answer = banking.cashIn(agent.phone, amount)
         answer.error()?.let { return t.fail(it) }
@@ -151,9 +149,4 @@ class BankingTools internal constructor(
         )
         return t.ok(AssistantCard.Success(txn, ok.now.account.balance), say, final = true) { put("status", "success"); with(t) { amount("new_balance", ok.now.account.balance) } }
     }
-
-    private fun closed(a: CashAgent) = AppError(
-        "AGENT_CLOSED", "${a.nameBn} এখন বন্ধ। খোলা থাকে ${a.hours(Lang.BN)}। অন্য এজেন্ট খুঁজতে বলুন \"কাছের এজেন্ট\"।",
-        "${a.nameEn} is closed now. It's open ${a.hours(Lang.EN)}. To find another, say \"nearest agent\".",
-    )
 }

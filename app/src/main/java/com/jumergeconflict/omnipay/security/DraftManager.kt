@@ -338,6 +338,7 @@ object Errors {
         "not_agent" -> NOT_AGENT
         "cash_in_min" -> CASH_IN_MIN
         "remit_today" -> REMIT_TODAY
+        "agent_closed" -> AGENT_CLOSED
         else -> REFUSED
     }
 
@@ -393,6 +394,12 @@ object Errors {
     val BANK_CHANGED = AppError("BANK_CHANGED", "ব্যাংকের তথ্য বদলে গেছে। আবার শুরু করুন।", "The bank details have changed. Please start again.")
     val NOT_AGENT = AppError("NOT_AGENT", "এই নম্বরটা OmniPay-র কোনো এজেন্টের নয়। কাছের এজেন্ট খুঁজতে বলুন \"কাছের এজেন্ট\"।", "That number isn't an OmniPay agent. To find one, say \"nearest agent\".")
     val NO_ROOM_FOR_FEE = AppError("NO_ROOM_FOR_FEE", "চার্জসহ এত টাকা আপনার ব্যালান্সে নেই। একটু কম টাকা ক্যাশ আউট করুন।", "Your balance doesn't cover this and the charge. Cash out a little less.")
+    val AGENT_CLOSED = AppError("AGENT_CLOSED", "এই এজেন্ট এখন বন্ধ। অন্য এজেন্ট খুঁজতে বলুন \"কাছের এজেন্ট\"।", "That agent is closed now. To find another, say \"nearest agent\".")
+    /** The same, naming the shop and its hours. */
+    fun agentClosed(a: com.jumergeconflict.omnipay.data.CashAgent) = AppError(
+        "AGENT_CLOSED", "${a.nameBn} এখন বন্ধ। খোলা থাকে ${a.hours(Lang.BN)}। অন্য এজেন্ট খুঁজতে বলুন \"কাছের এজেন্ট\"।",
+        "${a.nameEn} is closed now. It's open ${a.hours(Lang.EN)}. To find another, say \"nearest agent\".",
+    )
     val CASH_IN_MIN = AppError("CASH_IN_MIN", "কমপক্ষে ৳৫০ ক্যাশ ইন করা যায়।", "The smallest cash in is ৳50.")
     val REMIT_TODAY = AppError("REMIT_TODAY", "আজকের নমুনা রেমিট্যান্স আগেই এসেছে। কাল আবার চেষ্টা করুন।", "Today's sample remittance has already arrived. Try again tomorrow.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
