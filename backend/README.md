@@ -62,7 +62,7 @@ Safeguards:
 
 `POST /v1/payments` (`vigil/wallet.py`) takes the id of a fraud check, not an amount or a number, so what is paid is always what was checked. It refuses unless:
 - the check is less than 5 minutes old, belongs to this person and isn't "blocked" (for "danger", the app must also say that the person accepted the risk);
-- for sending money, the receiver has an OmniPay account (`not_omnipay`). `POST /v1/assess` says so already, before the user confirms. Recharges and QR payments go to any number;
+- a payment of a request or a bill matches it exactly (below);
 - the person proved who they are **for this payment**. From `strong_taka` (৳5,000), a face isn't enough;
 - the amount is within the limits and the balance.
 
@@ -70,7 +70,19 @@ The balance, both people's histories and notifications, and the fraud records ch
 
 A login lasts 24 hours (`login_hours`). After that, or after logging out, the person has to prove who they are again.
 
-The demo account lives among the sample people (`WORLD` in `vigil/seed.py`): it can send to them, and only to them, and its money never reaches a real account.
+The demo account lives among the sample people (`WORLD` in `vigil/seed.py`). Money it sends to anyone else waits like money to a number without OmniPay (below), but nobody can collect it: it never reaches a real account.
+
+### Money to a number without OmniPay
+
+Money can be sent to any number. If the number has no account, the money leaves the sender and **waits** (`held`, status `held` in both histories) for 7 days. `POST /v1/assess` already answers `"held": true, "held_days": 7`, so the app says so before the user confirms. When someone signs up with that number, everything waiting for it is credited to them at once, and each sender gets a notice and a push. After 7 days, money nobody collected goes back to the sender (status `returned`); this happens the next time the sender's account is read. One sender can have 10 payments waiting at once (`too_many_held`). AI agents may still only pay OmniPay accounts (`not_omnipay`). Limits are under `held:` in `thresholds.yaml`.
+
+### Requests for money
+
+`POST /v1/money-requests` with `{"phone", "amount_poisha", "note", "name_bn", "name_en"}` asks an OmniPay account for money. Nothing moves. The other person sees it in `money_requests` of `GET /v1/me` (`direction: "in"`), with a notice and a push. To pay it, the app sends `request_id` with an ordinary `POST /v1/assess`; the check refuses unless the receiver and amount are exactly the request's (`request_changed`), and the payment closes the request (`no_request` if it was already paid, declined, withdrawn or expired). `POST /v1/money-requests/{id}/decline` declines one, telling the asker; `DELETE /v1/money-requests/{id}` withdraws your own. Requests expire after 7 days; one account can ask 20 times a day (`too_many`), never itself or a number without OmniPay. The demo account starts with one from আম্মু for ৳1,500. Limits are under `requests:` in `thresholds.yaml`.
+
+### Bills
+
+`vigil/bills.py` has four sample companies (fictional: নদী বিদ্যুৎ, শাপলা গ্যাস, মেঘ পানি, তারা নেট), each an OmniPay account. `POST /v1/bills/lookup` with `{"biller", "account"}` (6–12 digits) answers last month's bill: the customer's name and the amount are made up from the account number, the same every time, and whether it is paid. To pay, the app sends `"kind": "bill"` and `"bill": {"biller", "account"}` to `POST /v1/assess`; the server works out the company and amount itself (`bill_changed` if the app's differ) and pays each month's bill of an account once (`bill_paid`). The demo account's bills are its own, apart from real accounts'. `bill_accounts` in `GET /v1/me` is the last account paid with each company, so the app can offer it next time.
 
 ## Contacts
 
@@ -113,7 +125,7 @@ The numbers are under `agents:` in `thresholds.yaml`.
 
 `vigil/push.py` sends Firebase Cloud Messaging messages (HTTP v1, signed with the service account) when:
 - an AI app asks to connect, send money or recharge (high priority, expires with the request), and
-- money arrives in an account (expires after a day).
+- money arrives in an account, someone asks for money or declines a request, or someone collects money that was waiting for them (expires after a day).
 
 Messages carry data only, with the text in Bangla and English; the app shows it in the owner's language. They are sent from a background thread a second after the request, so they never slow an answer, and a failure is only logged. They only say what is waiting: approving still needs the app and the owner's face or fingerprint.
 
@@ -134,7 +146,10 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/assistant` | One turn of the voice assistant |
 | `POST /v1/assess` | Judge a payment before it happens. Moves no money |
 | `POST /v1/payments` | Make the payment that was judged. Safe to repeat |
-| `GET /v1/me` | Balance, history, contacts (demo only), notifications, connected agents and what they are asking for |
+| `POST /v1/money-requests` | Ask an OmniPay account for money |
+| `POST /v1/money-requests/{id}/decline`, `DELETE /v1/money-requests/{id}` | Decline a request to you, or withdraw your own |
+| `POST /v1/bills/lookup` | Last month's bill of an account with a sample company |
+| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, connected agents and what they are asking for |
 | `PUT /v1/me/name` | Change the name |
 | `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
 | `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |

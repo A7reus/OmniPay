@@ -13,6 +13,7 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     ACCOUNT_HEALTH("account_health", "অ্যাকাউন্ট হেলথ", "Account health"),
     AI_AGENT("ai_agent", "AI এজেন্ট", "AI agent"),
     SEND_MONEY("send_money", "টাকা পাঠান", "Send money"),
+    REQUEST_MONEY("request_money", "টাকার অনুরোধ", "Request money"),
     MOBILE_RECHARGE("mobile_recharge", "মোবাইল রিচার্জ", "Mobile recharge"),
     MY_QR("my_qr", "আমার QR", "My QR"),
     QR_PAY("qr_pay", "QR পেমেন্ট", "QR payment", forAssistant = false),
@@ -23,7 +24,7 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data");
 
     /** Not built yet: the screen only says what it will do. */
-    val isComingSoon get() = this == CREDIT || this == ACCOUNT_HEALTH || this == BILL_PAYMENT || this == IMPORT_CREDIT
+    val isComingSoon get() = this == CREDIT || this == ACCOUNT_HEALTH || this == IMPORT_CREDIT
 
     fun title(lang: Lang) = lang.pick(bn, en)
 

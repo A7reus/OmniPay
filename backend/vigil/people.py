@@ -211,6 +211,7 @@ def sign_up(s: SignUp, request: Request, c: Conn):
     if not new:
         return _refuse("exists", 409)
     _log_in(c, request, s.phone)
+    wallet.claim(c, s.phone)  # money people sent before this number had OmniPay
     return _profile(c, request, s.phone)
 
 

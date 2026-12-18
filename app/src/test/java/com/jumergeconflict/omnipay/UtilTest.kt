@@ -108,6 +108,8 @@ class UtilTest {
         assertEquals("navigate_to", KeywordFallback.match("রহিমকে ৫০০ টাকা পাঠাও")?.tool)
         assertEquals("open_qr_scanner", KeywordFallback.match("স্ক্যান QR খোলো")?.tool)
         assertEquals("set_app_language", KeywordFallback.match("ইংরেজিতে কথা বলো")?.tool)
+        assertEquals("list_money_requests", KeywordFallback.match("কে কে টাকা চাইছে?")?.tool)
+        assertEquals("""{"screen":"bill_payment"}""", KeywordFallback.match("বিদ্যুৎ বিল দেব")?.args.toString())
         assertNull(KeywordFallback.match("আজকে আবহাওয়া কেমন"))
     }
 }

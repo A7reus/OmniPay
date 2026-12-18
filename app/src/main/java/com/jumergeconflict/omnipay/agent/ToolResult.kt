@@ -4,6 +4,7 @@ import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.security.Draft
@@ -26,6 +27,7 @@ sealed interface AssistantCard {
     data class Ask(val action: PendingAction, val title: String, val text: String, val yes: String) : AssistantCard
     data class Agents(val items: List<AgentLink>) : AssistantCard
     data class Notices(val items: List<Notice>) : AssistantCard
+    data class MoneyRequests(val items: List<MoneyRequest>) : AssistantCard
 }
 
 /**
@@ -63,6 +65,10 @@ sealed interface PendingAction {
     /** An AI agent's request. Yes still needs the owner's face or fingerprint. */
     data class ApproveAgent(val id: String) : PendingAction
     data class Report(val phone: String, val nameBn: String, val nameEn: String) : PendingAction
+    /** Asking someone for money. Nothing moves, but it reaches another person, so it is read back first. */
+    data class AskMoney(val phone: String, val nameBn: String, val nameEn: String, val amount: Long, val note: String?) : PendingAction
+    /** "Pay it now?" about someone's request for money. Yes makes a payment draft, which is read back and confirmed like any other. */
+    data class PayRequest(val id: String) : PendingAction
     data object DeleteAccount : PendingAction
     data object ResetDemo : PendingAction
     /** Turning the voice off by voice is asked about first: misheard, it would silence the app for someone who can't see it. */

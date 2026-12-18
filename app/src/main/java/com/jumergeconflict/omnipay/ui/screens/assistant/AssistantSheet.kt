@@ -265,6 +265,24 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
         is AssistantCard.Agents -> ListGroup(card.items.map { a ->
             { shapes -> ListRow(shapes, a.name, supporting = a.scopes.joinToString(", ") { lang.pick(it.bn, it.en) }, leading = { AgentBadge() }) }
         })
+        is AssistantCard.MoneyRequests -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The oldest one asking the owner can be paid from here; "yes" says the same.
+            val action = (pending as? PendingAction.PayRequest)?.takeIf { p -> card.items.any { it.id == p.id } }
+            ListGroup(card.items.map { r ->
+                { shapes ->
+                    ListRow(
+                        shapes, BanglaFormat.digits(r.name(lang), lang),
+                        supporting = listOfNotNull(
+                            BanglaFormat.money(r.amount, lang),
+                            if (r.incoming) tr("আপনার কাছে চেয়েছেন", "asking you") else lang.pick(r.status.bn, r.status.en),
+                            r.note,
+                        ).joinToString(" · "),
+                        leading = { Avatar(r.name(lang)) },
+                    )
+                }
+            })
+            if (action != null) YesNo(tr("দিন", "Pay"), { onResolve(action, true) }, tr("এখন না", "Not now"), { onResolve(action, false) }, enabled = true, loading = busy)
+        }
         is AssistantCard.Notices -> ListGroup(card.items.map { n ->
             { shapes -> ListRow(shapes, lang.pick(n.titleBn, n.titleEn), supporting = lang.pick(n.bodyBn, n.bodyEn), leading = { IconBadge(Icons.Rounded.Notifications) }) }
         })

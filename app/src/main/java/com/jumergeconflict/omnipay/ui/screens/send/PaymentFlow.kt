@@ -25,7 +25,11 @@ import androidx.lifecycle.viewModelScope
 import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.DraftManager
@@ -36,6 +40,7 @@ import com.jumergeconflict.omnipay.ui.components.ConfirmCard
 import com.jumergeconflict.omnipay.ui.components.ErrorText
 import com.jumergeconflict.omnipay.ui.components.Keypad
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
+import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.components.SuccessCard
 import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.tr
@@ -44,6 +49,7 @@ import com.jumergeconflict.omnipay.util.PhoneNumber
 import com.jumergeconflict.omnipay.util.PhoneOperator
 import com.jumergeconflict.omnipay.util.QrPayload
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,12 +65,28 @@ data class PayFlowState(
     val busy: Boolean = false,
     val error: AppError? = null,
     val success: PayResult.Success? = null,
+    /** The bill found for the account typed in, before it is paid. */
+    val bill: Bill? = null,
 )
 
-/** The manual send, recharge and QR flows. Same DraftManager, same rules as the voice flow. */
-class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftKind, qr: QrPayload? = null) : ViewModel() {
-    private val _state = MutableStateFlow(PayFlowState(if (qr == null) PayStep.RECIPIENT else PayStep.AMOUNT))
-    val state = _state.asStateFlow()
+/** What the recipient and amount steps need. Paying and asking for money both use them. */
+interface PickFlow {
+    val state: StateFlow<PayFlowState>
+    fun pick(contact: Contact)
+    fun pickNumber(raw: String)
+    fun setAmount(text: String)
+    fun toConfirm()
+}
+
+/**
+ * The manual send, recharge, QR, bill and request-paying flows. Same DraftManager, same rules as the voice flow.
+ * [request]: pay what someone asked for, straight to the read-back.
+ */
+class PaymentFlowViewModel(
+    private val c: AppContainer, private val kind: DraftKind, qr: QrPayload? = null, request: MoneyRequest? = null,
+) : ViewModel(), PickFlow {
+    private val _state = MutableStateFlow(PayFlowState(if (qr == null && request == null) PayStep.RECIPIENT else PayStep.AMOUNT))
+    override val state = _state.asStateFlow()
     private val lang get() = c.settings.current.language
 
     init {
@@ -73,6 +95,10 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
             c.drafts.completed.collect { (id, result) ->
                 if (id == state.value.draft?.id) _state.update { it.copy(step = PayStep.SUCCESS, success = result, busy = false, error = null) }
             }
+        }
+        if (request != null) viewModelScope.launch {
+            _state.update { it.copy(recipient = Contact(request.phone, request.nameBn, request.nameEn, request.phone)) }
+            prepare(request.amount, requestId = request.id)
         }
         if (qr != null) viewModelScope.launch {
             val known = c.contacts.find(qr.to).firstOrNull()
@@ -87,27 +113,47 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         }
     }
 
-    /** Money only goes to OmniPay accounts. Saying so now is kinder than after the amount is typed. */
-    fun pick(contact: Contact) {
-        if (kind == DraftKind.SEND && contact.onOmniPay == false) return fail(Errors.NOT_ON_OMNIPAY)
+    /** Any number can be paid. To one without OmniPay the money waits, and the read-back says so. */
+    override fun pick(contact: Contact) {
         _state.update { it.copy(step = PayStep.AMOUNT, recipient = contact, error = null) }
     }
 
-    fun pickNumber(raw: String) {
+    override fun pickNumber(raw: String) {
         viewModelScope.launch {
             val phone = PhoneNumber.normalize(raw) ?: return@launch fail(Errors.INVALID_NUMBER)
             if (phone == c.account.get().phone) return@launch fail(Errors.SELF_TRANSFER)
-            val known = c.contacts.find(phone).firstOrNull()
-            val onOmniPay = known?.onOmniPay ?: if (kind == DraftKind.SEND) c.contacts.hasOmniPay(phone) else null
-            pick((known ?: Contact(phone, phone, phone, phone)).copy(onOmniPay = onOmniPay))
+            pick(c.contacts.find(phone).firstOrNull() ?: Contact(phone, phone, phone, phone))
         }
     }
 
-    fun setAmount(text: String) {
+    /** Finds last month's bill of [account]. Paying it is a separate step, after the user has seen and heard it. */
+    fun lookUp(biller: Biller, account: String) {
+        if (state.value.busy) return
+        if (!Biller.validAccount(account)) return fail(AppError("INVALID_ACCOUNT", "${biller.numberBn} ৬ থেকে ১২ সংখ্যার হয়।", "A ${biller.numberEn.lowercase()} has 6 to 12 digits."))
+        _state.update { it.copy(busy = true, error = null, bill = null) }
+        viewModelScope.launch {
+            val bill = c.account.bill(biller, account) ?: return@launch fail(Errors.NO_SERVER)
+            if (bill.paid) return@launch fail(AppError("BILL_PAID", "এই হিসাবের ${bill.monthBn} মাসের বিল আগেই দেওয়া হয়েছে।", "The ${bill.monthEn} bill of this account is already paid."))
+            _state.update { it.copy(busy = false, bill = bill) }
+            c.say(lang.pick("${biller.bn}, ${bill.customerBn}। ${bill.monthBn} মাসের বিল ${BanglaFormat.money(bill.amount, lang)}।",
+                "${biller.en}, ${bill.customerEn}. The ${bill.monthEn} bill is ${BanglaFormat.money(bill.amount, lang)}."))
+        }
+    }
+
+    /** Another biller or account was chosen. */
+    fun forgetBill() = _state.update { it.copy(bill = null, error = null) }
+
+    fun payBill() {
+        val bill = state.value.bill ?: return
+        _state.update { it.copy(recipient = Contact(bill.phone, bill.biller.bn, bill.biller.en, bill.phone)) }
+        viewModelScope.launch { prepare(bill.amount, bill = bill) }
+    }
+
+    override fun setAmount(text: String) {
         if (text.isEmpty() || Regex("""\d{1,6}(\.\d{0,2})?""").matches(text)) _state.update { it.copy(amount = text.trimStart('0').let { t -> if (t.startsWith(".")) "0$t" else t }, error = null) }
     }
 
-    fun toConfirm() {
+    override fun toConfirm() {
         val amount = BanglaFormat.parseAmount(state.value.amount) ?: return fail(Errors.INVALID_AMOUNT)
         viewModelScope.launch { prepare(amount) }
     }
@@ -121,12 +167,12 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         }
     }
 
-    private suspend fun prepare(amount: Long, operator: PhoneOperator? = null) {
+    private suspend fun prepare(amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null) {
         val r = state.value.recipient ?: return
         if (state.value.busy) return
         val step = state.value.step
         _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
-        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, operator = operator)) {
+        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account, operator = operator, requestId = requestId, bill = bill)) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
                 // The user went back while the check was running.
@@ -155,7 +201,7 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         val s = state.value
         s.draft?.let { if (s.step == PayStep.CONFIRM) c.tools.cancelPayment(it.id) }
         val previous = when {
-            s.step == PayStep.CONFIRM && kind == DraftKind.RECHARGE -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && (kind == DraftKind.RECHARGE || kind == DraftKind.BILL) -> PayStep.RECIPIENT
             s.step == PayStep.CONFIRM && kind == DraftKind.SEND -> PayStep.AMOUNT
             s.step == PayStep.AMOUNT && kind == DraftKind.SEND -> PayStep.RECIPIENT
             else -> return false
@@ -190,16 +236,18 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 }
 
 @Composable
-fun SuccessStep(state: PayFlowState, ui: UiController, onDone: () -> Unit) {
+fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
     val success = state.success ?: return
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
         SuccessCard(success.txn, success.newBalance)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
+        // They don't know yet that money is waiting for them. The owner tells them from their own phone.
+        if (success.txn.status == TxnStatus.HELD) SecondaryButton(tr("মেসেজ দিয়ে ওনাকে জানান", "Tell them by SMS"), { c.ui.send(UiEvent.Invite(success.txn.phone, c.tools.inviteText(success.txn))) })
     }
 }
 
 @Composable
-fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?, ui: UiController) {
+fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next")) {
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
@@ -213,7 +261,7 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?, ui
         balance?.let { BalanceLine(it) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
-        PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
+        PrimaryButton(next, vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
         Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(DraftManager.MAX_TXN, lang)}", "At most ${BanglaFormat.money(DraftManager.MAX_TXN, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.net.toUri
 import com.jumergeconflict.omnipay.agent.ToolExecutor
 import com.jumergeconflict.omnipay.navigation.PhonePage
 import com.jumergeconflict.omnipay.security.KeystoreFingerprint
@@ -16,8 +17,14 @@ fun Context.open(page: PhonePage) {
         PhonePage.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         PhonePage.VOICE -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
         PhonePage.FINGERPRINT -> KeystoreFingerprint.settings()
-        PhonePage.CALL_SUPPORT -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${ToolExecutor.HOTLINE}"))
+        PhonePage.CALL_SUPPORT -> Intent(Intent.ACTION_DIAL, "tel:${ToolExecutor.HOTLINE}".toUri())
     }
     try { startActivity(intent) }
     catch (_: ActivityNotFoundException) { if (page != PhonePage.CALL_SUPPORT) runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+}
+
+/** The phone's messages app, with [body] ready to send to [phone]. The user sends it, from their own SIM; OmniPay sends nothing. */
+fun Context.text(phone: String, body: String) {
+    try { startActivity(Intent(Intent.ACTION_SENDTO, "smsto:$phone".toUri()).putExtra("sms_body", body)) }
+    catch (_: ActivityNotFoundException) { }
 }

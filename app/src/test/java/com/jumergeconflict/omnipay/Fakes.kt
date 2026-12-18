@@ -19,6 +19,11 @@ import com.jumergeconflict.omnipay.data.PhoneBook
 import com.jumergeconflict.omnipay.data.PhoneEntry
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.data.TxnStatus
+import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.RequestStatus
+import com.jumergeconflict.omnipay.data.Biller
+import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.net.Snapshot
 import com.jumergeconflict.omnipay.net.Wallet
@@ -177,12 +182,17 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     val accounts = mutableSetOf<String>()
     var lookups = 0
     private val done = mutableMapOf<String, Txn>()
+    /** Requests for money, both ways. */
+    val asks = mutableListOf<MoneyRequest>()
+    /** Bills paid, as "biller:account". */
+    val paidBills = mutableSetOf<String>()
 
     private fun now(): Snapshot {
         val me = identity.here
         val phone = identity.people.entries.firstOrNull { it.value === me }?.key ?: SeedData.account.phone
-        return Snapshot(Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, SeedData.contacts, agents, requests.toList())
+        return Snapshot(Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, SeedData.contacts, agents, requests.toList(), asks.toList())
     }
+    private fun onOmniPay(phone: String) = phone in accounts || SeedData.contacts.any { it.phone == phone && it.onOmniPay != false }
     private fun answer(paid: Txn? = null, change: () -> Unit = {}): Answer { asked++; if (!online) return Answer.Unreachable; change(); return Answer.Ok(now(), paid) }
 
     override suspend fun load() = answer()
@@ -193,8 +203,15 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             if (draft.amount > balance) return Answer.Refused("balance")
             balance -= draft.amount
             paid += draft
-            val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT }
-            Txn("TXNFAKE${paid.size}", type, draft.nameBn, draft.nameEn, draft.phone, draft.amount, System.currentTimeMillis(), note = draft.note).also { txns = listOf(it) + txns }
+            val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT; DraftKind.BILL -> TxnType.BILL }
+            draft.requestId?.let { id -> asks.replaceAll { if (it.id == id) it.copy(status = RequestStatus.PAID) else it } }
+            draft.bill?.let { paidBills += "${it.biller.key}:${it.account}" }
+            val now = System.currentTimeMillis()
+            val held = draft.risk.held
+            Txn(
+                "TXNFAKE${paid.size}", type, draft.nameBn, draft.nameEn, draft.phone, draft.amount, now, note = draft.note,
+                status = if (held) TxnStatus.HELD else TxnStatus.SUCCESS, heldUntil = if (held) now + draft.risk.heldDays * 86_400_000L else null,
+            ).also { txns = listOf(it) + txns }
         }
         if (lostAnswers > 0) { lostAnswers--; return Answer.Unreachable }
         return Answer.Ok(now(), txn)
@@ -224,6 +241,18 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         return Answer.Ok(now(), txn)
     }
     override suspend fun disconnect(agent: String) = answer { agents = agents.filter { it.id != agent } }
+    override suspend fun requestMoney(phone: String, amount: Long, note: String?, nameBn: String, nameEn: String): Answer {
+        if (online && !onOmniPay(phone)) { asked++; return Answer.Refused("not_omnipay") }
+        return answer { val now = System.currentTimeMillis(); asks += MoneyRequest("ask${asks.size + 1}", false, phone, nameBn, nameEn, amount, note, createdAt = now, expiresAt = now + 7 * 86_400_000L) }
+    }
+    private fun close(request: String, status: RequestStatus): Answer {
+        if (online && asks.none { it.id == request && it.status == RequestStatus.PENDING }) { asked++; return Answer.Refused("no_request") }
+        return answer { asks.replaceAll { if (it.id == request) it.copy(status = status) else it } }
+    }
+    override suspend fun decline(request: String) = close(request, RequestStatus.DECLINED)
+    override suspend fun withdraw(request: String) = close(request, RequestStatus.CANCELLED)
+    override suspend fun bill(biller: Biller, account: String): Bill? = if (!online) null else
+        Bill(biller, "0179000040${biller.ordinal + 1}", account, "করিম", "Karim", "নভেম্বর ২০২৬", "November 2026", 1_250_00, "${biller.key}:$account" in paidBills)
     override suspend fun rename(name: String) = answer { identity.here?.name = name }
     override suspend fun reset() = answer { balance = SeedData.account.balance; txns = SeedData.transactions(System.currentTimeMillis()) }
     override suspend fun logOut() { identity.here = null }
@@ -232,7 +261,14 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
 
 class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : FraudShield {
     val reported = mutableListOf<String>()
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long) = risk
+    /** Numbers without OmniPay: money sent to them waits a week. */
+    var held = emptySet<String>()
+    var lastRequest: String? = null
+    var lastBill: Bill? = null
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?): Risk? {
+        lastRequest = requestId; lastBill = bill
+        return risk?.let { if (kind == DraftKind.SEND && phone in held) it.copy(heldDays = 7) else it }
+    }
     override suspend fun lookUp(phone: String) = risk
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
 }

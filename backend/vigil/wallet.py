@@ -3,6 +3,9 @@
 The app only shows what this returns. It can't change a balance itself: it asks for a payment that was checked for fraud and
 approved by its owner, both here, and the money moves in one database transaction or not at all.
 The money isn't real. Every new account starts with the same sample balance and history (seed.py).
+
+Money sent to a number without OmniPay is held here until that number signs up, and goes back to the sender if it doesn't
+within a week (thresholds.yaml). Requests for money are in asks.py, bills in bills.py.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ from vigil.features import compute
 from vigil.seed import CONTACTS, ME, NAMES, STARTER, START_POISHA, WORLD
 
 router = APIRouter()
-RULE = RULES["payments"]
+RULE, HELD = RULES["payments"], RULES["held"]
 _BN = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 
 
@@ -63,31 +66,38 @@ def ensure(c: db.Connection, owner: str, phone: str) -> None:
     for n, (days, kind, other, taka, note) in enumerate(reversed(STARTER), 1):
         bn, en = NAMES[other] if other != ME else ("আমার নম্বর", "My number")
         _entry(c, owner, f"TXN7K2M{n:02d}", kind, bn, en, phone if other == ME else other, taka * 100, note, now - timedelta(days=days))
-    _notice(c, owner, "OmniPay-তে স্বাগতম", "Welcome to OmniPay", "এখন কথা বলেই ব্যাংকিং করুন, AI এজেন্টের সাথে।", "Bank by voice, with your AI agent.", now - timedelta(days=29), read=True)
-    _notice(c, owner, "সিকিউরিটি টিপস", "Security tip", "OmniPay-র কেউ কখনো ফোনে বা মেসেজে আপনার PIN বা OTP চাইবে না। কাউকে বলবেন না।",
+    notice(c, owner, "OmniPay-তে স্বাগতম", "Welcome to OmniPay", "এখন কথা বলেই ব্যাংকিং করুন, AI এজেন্টের সাথে।", "Bank by voice, with your AI agent.", now - timedelta(days=29), read=True)
+    notice(c, owner, "সিকিউরিটি টিপস", "Security tip", "OmniPay-র কেউ কখনো ফোনে বা মেসেজে আপনার PIN বা OTP চাইবে না। কাউকে বলবেন না।",
             "Nobody from OmniPay will ever call or message you for your PIN or OTP. Don't share them with anyone.", now - timedelta(days=2))
-    _notice(c, owner, "টাকা পেয়েছেন", "Money received", "আব্বু আপনাকে ৳৩,০০০ পাঠিয়েছেন", "Abbu sent you ৳3,000", now - timedelta(hours=3))
+    notice(c, owner, "টাকা পেয়েছেন", "Money received", "আব্বু আপনাকে ৳৩,০০০ পাঠিয়েছেন", "Abbu sent you ৳3,000", now - timedelta(hours=3))
+    if owner.startswith("demo:"):
+        from vigil import asks  # here, because asks uses this module too
+        asks.sample(c, owner)
 
 
-def _entry(c, owner, ident, kind, bn, en, phone, amount, note, at=None) -> None:
-    c.execute("INSERT INTO entries (owner, id, type, name_bn, name_en, phone, amount, note, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, coalesce(%s, now()))",
-              (owner, ident, kind, bn, en, phone, amount, note, at))
+def _entry(c, owner, ident, kind, bn, en, phone, amount, note, at=None, status="done") -> None:
+    c.execute("INSERT INTO entries (owner, id, type, name_bn, name_en, phone, amount, note, created_at, status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, coalesce(%s, now()), %s)",
+              (owner, ident, kind, bn, en, phone, amount, note, at, status))
 
 
-def _notice(c, owner, title_bn, title_en, body_bn, body_en, at=None, read=False) -> None:
+def notice(c, owner, title_bn, title_en, body_bn, body_en, at=None, read=False) -> None:
     c.execute("INSERT INTO notices (owner, title_bn, title_en, body_bn, body_en, created_at, read) VALUES (%s, %s, %s, %s, %s, coalesce(%s, now()), %s)",
               (owner, title_bn, title_en, body_bn, body_en, at, read))
 
 
 def delete(c: db.Connection, owner: str) -> None:
+    from vigil import asks
     c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries and notices go with it. Connected agents stay
+    c.execute("UPDATE held SET status = 'returned', settled_at = now() WHERE owner = %s AND status = 'held'", (owner,))  # the balance starts again anyway
+    asks.forget(c, owner)
 
 
 def _ms(column: str, name: str | None = None) -> str:
     return f"(extract(epoch FROM {column}) * 1000)::bigint AS {name or column}"
 
 
-_ENTRY = f"id, type, name_bn, name_en, phone, amount, note, {_ms('created_at', 'timestamp')}"
+_ENTRY = (f"id, type, name_bn, name_en, phone, amount, note, status, {_ms('created_at', 'timestamp')}, "
+          "(SELECT (extract(epoch FROM h.expires_at) * 1000)::bigint FROM held h WHERE h.id = entries.id AND h.owner = entries.owner AND entries.status = 'held') AS held_until")
 
 
 def agent_requests(c: db.Connection, owner: str) -> list[dict]:
@@ -100,7 +110,9 @@ def agent_requests(c: db.Connection, owner: str) -> list[dict]:
 
 def snapshot(c: db.Connection, my: Me) -> dict:
     """Everything the app shows about the account, in one answer."""
+    from vigil import asks, bills
     ensure(c, my.owner, my.phone)
+    give_back(c, my.owner)
 
     def rows(sql: str) -> list[dict]:
         return c.execute(sql, (my.owner,)).fetchall()
@@ -113,6 +125,8 @@ def snapshot(c: db.Connection, my: Me) -> dict:
         "agents": rows(f"SELECT id::text, name, scopes, {_ms('created_at')}, {_ms('last_used_at')} FROM agent_links "
                        "WHERE owner = %s AND revoked_at IS NULL ORDER BY created_at"),
         "agent_requests": agent_requests(c, my.owner),
+        "money_requests": asks.listed(c, my.owner),
+        "bill_accounts": bills.accounts(c, my.owner),
     }
 
 
@@ -124,30 +138,32 @@ def needs_strong(amount_poisha: int) -> bool:
 
 
 def on_omnipay(c: db.Connection, my: Me, phone: str) -> bool:
-    """Money can only be sent to an OmniPay account. The demo account lives among the sample people instead."""
+    """Whether the number has an OmniPay account, which can be paid at once and asked for money. The demo account lives among the sample people instead."""
     if my.demo:
         return phone in WORLD
     return bool(c.execute("SELECT 1 FROM people WHERE phone = %s", (phone,)).fetchone())
 
 
-def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_poisha: int, kind: str, device_id: str) -> dict:
-    """Judges a payment before it happens and keeps the check. Nothing here changes anyone's record. A payment needs the id this returns."""
-    features = compute(db.history(c, my.phone, receiver), now=time.time(), amount=amount_poisha / 100, receiver=receiver, kind=kind, device=device_id)
+def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_poisha: int, kind: str, device_id: str, ref: str | None = None) -> dict:
+    """Judges a payment before it happens and keeps the check. Nothing here changes anyone's record. A payment needs the id this returns.
+    [ref] is what it settles: a request for money or a bill. "held" says the receiver has no OmniPay account yet, so the money would wait."""
+    features = compute(db.history(c, my.phone, receiver), now=time.time(), amount=amount_poisha / 100, receiver=receiver,
+                       kind="payment" if kind == "bill" else kind, device=device_id)  # to the model, a bill is a payment to a company
     # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
     if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment') LIMIT 1", (my.owner, receiver)).fetchone():
         features["new_receiver"] = 0.0
     result = risk.assess(db.record(c, my.phone), db.record(c, receiver), features, model)
     ident = db.save_assessment(c, {"owner": my.owner, "sender": my.phone, "receiver": receiver, "amount_poisha": amount_poisha, "kind": kind, "device_id": device_id,
-                                   "level": result["level"], "score": result["score"], "reasons": [r["code"] for r in result["reasons"]], "features": features})
-    return {"assessment_id": ident, "strong": needs_strong(amount_poisha), **{k: result[k] for k in ("level", "reasons", "message")}}
+                                   "level": result["level"], "score": result["score"], "reasons": [r["code"] for r in result["reasons"]], "features": features, "ref": ref})
+    held = kind == "send" and not on_omnipay(c, my, receiver)
+    return {"assessment_id": ident, "strong": needs_strong(amount_poisha), "held": held, **({"held_days": HELD["days"]} if held else {}),
+            **{k: result[k] for k in ("level", "reasons", "message")}}
 
 
 def refusal(c: db.Connection, my: Me, kind: str, other: str, amount: int, level: str) -> str | None:
     """The rules every payment must pass, whoever asks for it. None if it may go ahead."""
     if level == "blocked" or "frozen" in (db.record(c, my.phone)["status"], db.record(c, other)["status"]):
         return "blocked"
-    if kind == "send" and not on_omnipay(c, my, other):
-        return "not_omnipay"
     if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
         return "recharge_limit"
     if amount > RULE["max_taka"] * 100:
@@ -205,7 +221,9 @@ def pay(p: Payment, request: Request, c: Conn, my: Mine):
 
 def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, name_en: str, note: str | None = None,
              accepted_risk: bool = False, agent: str | None = None) -> dict:
-    """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason."""
+    """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason.
+    Money sent to a number without OmniPay waits for it (see give_back and claim). AI agents may only pay OmniPay accounts."""
+    from vigil import asks, bills, push  # here, because they use this module too
     a = c.execute(
         "SELECT *, created_at > now() - interval '5 minutes' AS fresh, coalesce(approved_at > now() - interval '2 minutes', false) AS approved "
         "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
@@ -214,7 +232,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     if done := c.execute("SELECT id FROM transactions WHERE assessment_id = %s", (a["id"],)).fetchone():
         return _paid(c, my, done["id"])
 
-    amount, kind, other = a["amount_poisha"], a["kind"], a["receiver"]
+    amount, kind, other, ref = a["amount_poisha"], a["kind"], a["receiver"], a["ref"]
     if not a["fresh"]:
         raise _no("expired")
     if why := refusal(c, my, kind, other, amount, a["level"]):
@@ -223,9 +241,21 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         raise _no("risk")
     if not my.demo and not a["approved"]:
         raise _no("not_approved")
+    held = kind == "send" and not on_omnipay(c, my, other)
+    if held and agent:
+        raise _no("not_omnipay")
+    if held and c.execute("SELECT count(*) n FROM held WHERE owner = %s AND status = 'held'", (my.owner,)).fetchone()["n"] >= HELD["per_sender"]:
+        raise _no("too_many_held")
+    if kind == "bill" and not (ref or "").startswith("bill:"):
+        raise _no("bill_changed")
+    if (ref or "").startswith("request:"):
+        asks.settle(c, my, ref)
+    bill = bills.settle(c, my.owner, ref) if kind == "bill" else None
+    if bill:  # the company's own name, and the account it was for
+        name_bn, name_en, note = bill[0].name_bn, bill[0].name_en, bill[1]
 
     # Another OmniPay user gets the money. The demo account's money never reaches a real account.
-    payee = None if my.demo or kind == "recharge" else c.execute("SELECT phone FROM people WHERE phone = %s", (other,)).fetchone()
+    payee = not my.demo and not held and kind in ("send", "payment") and on_omnipay(c, my, other)
     owners = {my.owner: my.phone, **({other: other} if payee else {})}
     for owner in sorted(owners):  # always the same order, so two people paying each other can't block one another
         ensure(c, owner, owners[owner])
@@ -242,21 +272,68 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         pass
 
     bn, en = money(amount)
+    number = other.translate(_BN)
     by_bn, by_en = (f"{agent}-এর অনুরোধে ", f", asked by {agent}") if agent else ("", "")
-    _entry(c, my.owner, ident, {"send": "sent"}.get(kind, kind), name_bn, name_en, other, amount, note)
+    _entry(c, my.owner, ident, {"send": "sent"}.get(kind, kind), name_bn, name_en, other, amount, note, status="held" if held else "done")
     if kind == "recharge":
-        _notice(c, my.owner, "রিচার্জ সফল", "Recharge successful", f"{by_bn}{other.translate(_BN)} নম্বরে {bn} রিচার্জ হয়েছে", f"{en} recharged to {other}{by_en}")
+        notice(c, my.owner, "রিচার্জ সফল", "Recharge successful", f"{by_bn}{number} নম্বরে {bn} রিচার্জ হয়েছে", f"{en} recharged to {other}{by_en}")
     elif kind == "payment":
-        _notice(c, my.owner, "পেমেন্ট সফল", "Payment successful", f"{_ke(name_bn)} {bn} পেমেন্ট করা হয়েছে", f"{en} paid to {name_en}")
+        notice(c, my.owner, "পেমেন্ট সফল", "Payment successful", f"{_ke(name_bn)} {bn} পেমেন্ট করা হয়েছে", f"{en} paid to {name_en}")
+    elif bill:
+        month_bn, month_en = bills.month_name(bill[2])
+        notice(c, my.owner, "বিল দেওয়া হয়েছে", "Bill paid", f"{name_bn}-এর {month_bn} মাসের বিল {bn} দেওয়া হয়েছে", f"{en} paid to {name_en} for {month_en}")
+        bills.paid(c, my.owner, ref, ident)
+    elif held:
+        days = HELD["days"]
+        notice(c, my.owner, "টাকা অপেক্ষায় আছে", "Money waiting", f"{_ke(name_bn)} {bn} পাঠানো হয়েছে। {number} নম্বরে এখনো OmniPay নেই। "
+               f"{str(days).translate(_BN)} দিনের মধ্যে খুললে টাকাটা পাবেন, না খুললে আপনার কাছে ফিরে আসবে।",
+               f"{en} sent to {name_en}. {other} has no OmniPay account yet: they get it if they join within {days} days, or it comes back to you.")
+        c.execute("INSERT INTO held (id, owner, sender, sender_bn, sender_en, receiver, amount, note, claimable, expires_at) "
+                  "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(days => %s))",
+                  (ident, my.owner, my.phone, my.name_bn, my.name_en, other, amount, note, not my.demo, days))
     else:
-        _notice(c, my.owner, "টাকা পাঠানো হয়েছে", "Money sent", f"{by_bn}{_ke(name_bn)} {bn} পাঠানো হয়েছে", f"{en} sent to {name_en}{by_en}")
+        notice(c, my.owner, "টাকা পাঠানো হয়েছে", "Money sent", f"{by_bn}{_ke(name_bn)} {bn} পাঠানো হয়েছে", f"{en} sent to {name_en}{by_en}")
     if payee:
         c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (amount, other))
         _entry(c, other, ident, "received", my.name_bn, my.name_en, my.phone, amount, note)
-        _notice(c, other, "টাকা পেয়েছেন", "Money received", f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
-        from vigil import push  # here, because push uses this module too
+        notice(c, other, "টাকা পেয়েছেন", "Money received", f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
         push.money_received(other, f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
+    if (ref or "").startswith("request:"):
+        asks.paid(c, ref, ident)
     return _paid(c, my, ident)
+
+
+def give_back(c: db.Connection, owner: str) -> None:
+    """Money a number didn't sign up for in time goes back to its sender. Done when the sender next looks, which is the first time it matters."""
+    rows = c.execute("UPDATE held SET status = 'returned', settled_at = now() WHERE owner = %s AND status = 'held' AND expires_at <= now() "
+                     "RETURNING id, receiver, amount", (owner,)).fetchall()
+    for r in rows:
+        bn, en = money(r["amount"])
+        days = HELD["days"]
+        c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (r["amount"], owner))
+        c.execute("UPDATE entries SET status = 'returned' WHERE owner = %s AND id = %s", (owner, r["id"]))
+        notice(c, owner, "টাকা ফেরত এসেছে", "Money returned",
+               f"{r['receiver'].translate(_BN)} নম্বরে {str(days).translate(_BN)} দিনে OmniPay খোলা হয়নি, তাই {bn} আপনার কাছে ফিরে এসেছে",
+               f"{r['receiver']} didn't join OmniPay within {days} days, so {en} came back to you")
+
+
+def claim(c: db.Connection, phone: str) -> None:
+    """A number just signed up: money that was waiting for it is now its own, and each sender is told."""
+    from vigil import push
+    rows = c.execute("UPDATE held SET status = 'claimed', settled_at = now() WHERE receiver = %s AND status = 'held' AND claimable AND expires_at > now() "
+                     "RETURNING *", (phone,)).fetchall()
+    if rows:
+        ensure(c, phone, phone)
+    for r in rows:
+        bn, en = money(r["amount"])
+        c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (r["amount"], phone))
+        _entry(c, phone, r["id"], "received", r["sender_bn"], r["sender_en"], r["sender"], r["amount"], r["note"])
+        notice(c, phone, "টাকা পেয়েছেন", "Money received", f"{r['sender_bn']} আপনাকে {bn} পাঠিয়েছিলেন। OmniPay খোলায় টাকাটা এখন আপনার।",
+               f"{r['sender_en']} sent you {en} before you joined. It's yours now.")
+        if c.execute("UPDATE entries SET status = 'done' WHERE owner = %s AND id = %s", (r["owner"], r["id"])).rowcount:
+            body = (f"{phone.translate(_BN)} OmniPay খুলেছেন, আপনার পাঠানো {bn} পেয়ে গেছেন", f"{phone} joined OmniPay and got the {en} you sent")
+            notice(c, r["owner"], "টাকা পৌঁছেছে", "Money delivered", *body)
+            push.news(r["owner"], "টাকা পৌঁছেছে", "Money delivered", *body)
 
 
 # ---- The rest of the account ----

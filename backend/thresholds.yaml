@@ -40,3 +40,9 @@ agents:
   link_requests_per_hour: 5   # requests to connect a new agent, per account, so nobody can flood an owner's phone
   access_minutes: 60          # an agent's access token. It gets a new one with its refresh token
   refresh_days: 30            # an agent unused this long must be connected again
+held:
+  days: 7             # money sent to a number without OmniPay waits this long for it to sign up, then goes back to the sender
+  per_sender: 10      # such payments one account may have waiting at once
+requests:
+  days: 7             # a request for money stays open this long
+  per_day: 20         # requests one account may make a day, so nobody can flood someone with them

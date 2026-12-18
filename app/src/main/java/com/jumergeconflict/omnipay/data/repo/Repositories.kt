@@ -7,8 +7,12 @@ import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.PhoneBook
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
+import com.jumergeconflict.omnipay.data.RequestStatus
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.net.Answer
@@ -58,6 +62,7 @@ class Books(private val db: OmniPayDb, private val wallet: Wallet, private val c
         db.txns().run { clear(); insert(now.txns) }
         db.notices().run { clear(); insert(now.notices) }
         db.agents().run { clear(); insert(now.agents); clearRequests(); insertRequests(now.requests) }
+        db.moneyRequests().run { clear(); insert(now.asks) }
     }
 
     suspend fun forget() = lock.withLock { asked = 0; withContext(Dispatchers.IO) { db.clearAllTables() } }
@@ -90,6 +95,9 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
     suspend fun forget() = books.forget()
 
     override suspend fun balance(): Long { refresh(); return get().balance }
+
+    /** Last month's bill of an account with a sample company. Null when the server can't be reached. */
+    suspend fun bill(biller: Biller, account: String): Bill? = books.quick { bill(biller, account) }
 
     /** Only DraftManager calls this, after its checks. The server checks everything again. */
     override suspend fun execute(draft: Draft): PayResult {
@@ -175,6 +183,23 @@ class AgentRepo(private val db: OmniPayDb, private val books: Books, private val
     /** Approving needs a face or fingerprint proof for this request first. */
     suspend fun answer(request: String, approve: Boolean, name: String? = null, scopes: Set<AgentScope>? = null): Answer = books.ask { answer(request, approve, name, scopes) }
     suspend fun disconnect(agent: String): AppError? = books.ask { disconnect(agent) }.error()
+}
+
+/** People asking the owner for money, and the owner's own requests. Paying one is a payment like any other (DraftManager). */
+class RequestRepo(private val db: OmniPayDb, private val books: Books, private val clock: () -> Long) {
+    val all: Flow<List<MoneyRequest>> = db.moneyRequests().observe()
+    /** Open requests to the owner, oldest first, so they are answered in order. */
+    val waiting: Flow<List<MoneyRequest>> = all.map { it.waiting() }
+
+    suspend fun all(): List<MoneyRequest> = db.moneyRequests().all()
+    suspend fun waiting(): List<MoneyRequest> = all().waiting()
+    suspend fun get(id: String): MoneyRequest? = all().firstOrNull { it.id == id }
+
+    suspend fun ask(phone: String, amount: Long, note: String?, nameBn: String, nameEn: String): AppError? = books.ask { requestMoney(phone, amount, note, nameBn, nameEn) }.error()
+    suspend fun decline(id: String): AppError? = books.ask { decline(id) }.error()
+    suspend fun withdraw(id: String): AppError? = books.ask { withdraw(id) }.error()
+
+    private fun List<MoneyRequest>.waiting() = filter { it.incoming && it.status == RequestStatus.PENDING && it.expiresAt > clock() }.sortedBy { it.createdAt }
 }
 
 /** Fuzzy matching on Bangla and English names, tolerant of the spelling variants STT produces. */

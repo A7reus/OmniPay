@@ -1,6 +1,7 @@
 package com.jumergeconflict.omnipay.agent
 
 import com.jumergeconflict.omnipay.data.repo.ColorVision
+import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.navigation.Screen
@@ -22,7 +23,7 @@ object ToolDeclarations {
             // Navigation
             fn("navigate_to", "Open a screen of the app.", "screen!" to enum(Screen.entries.filter { it.forAssistant }.map { it.key })),
             fn("go_back", "Go back to the previous screen."),
-            fn("open_more_menu", "Open or close the home screen's More menu (recharge, bill payment, my QR).", "open" to prop("boolean", "Default true")),
+            fn("open_more_menu", "Open or close the home screen's More menu (recharge, my QR, account health, credit import).", "open" to prop("boolean", "Default true")),
             fn("close_assistant", "Close the assistant and show the screen behind it. This is what \"turn off the assistant\" (অ্যাসিস্ট্যান্ট বন্ধ করো) means."),
             fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, its notification settings (to turn them off), the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
             // Voice
@@ -49,12 +50,12 @@ object ToolDeclarations {
             fn("get_transaction_details", "Get one transaction.", "transaction_id!" to str("Like TXN7K2M15")),
             fn("read_transactions_aloud", "Read specific transactions to the user in full.", "transaction_ids!" to strings("Transaction IDs")),
             // Send money
-            fn("find_contact", "Find people in the phone's contacts by name (Bangla or English) or number. Returns every match, with on_omnipay: money can only be sent to numbers that have an OmniPay account.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
+            fn("find_contact", "Find people in the phone's contacts by name (Bangla or English) or number. Returns every match, with on_omnipay: only OmniPay accounts can be asked for money, and money sent to other numbers waits for them to join.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
             fn("get_saved_contacts", "List the phone's contacts, OmniPay accounts first."),
             fn("allow_contacts", "Ask the phone to let OmniPay read the contacts, when the user wants names found or listed."),
             fn("allow_notifications", "Ask the phone to let OmniPay show notifications (an AI app waiting for approval, money received) while the app is closed."),
             fn(
-                "prepare_send_money", "Create a send-money draft. Does not move money.",
+                "prepare_send_money", "Create a send-money draft to any Bangladeshi mobile number. Does not move money. To a number without OmniPay, the money waits for it to join and the app says so.",
                 "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional note"),
             ),
             fn("confirm_transaction", "Run a draft after the user said yes to it. OmniPay then checks who is paying, by face, fingerprint or PIN.", "transaction_draft_id!" to str("Draft id")),
@@ -67,6 +68,22 @@ object ToolDeclarations {
                 "prepare_mobile_recharge", "Create a mobile recharge draft. Does not move money.",
                 "phone_number!" to str("11-digit number, or \"me\" for the user's own number"), "amount!" to num("Taka, 20 to 1000"),
                 "operator" to enum(PhoneOperator.entries.map { it.key }),
+            ),
+            // Asking for money
+            fn(
+                "request_money", "Ask someone with an OmniPay account for money. Nothing moves; the app reads it back and asks the user for a yes first.",
+                "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional: what it is for"),
+            ),
+            fn("list_money_requests", "Read out who is asking the user for money, and the user's own open requests. The app then asks whether to pay the first one."),
+            fn(
+                "answer_money_request", "Pay or decline someone's request for money, or cancel one of the user's own. Pay makes a payment draft that the app reads back.",
+                "action!" to enum(listOf("pay", "decline", "cancel")), "request_id" to str("From list_money_requests; may be left out if only one fits"),
+            ),
+            fn("invite_to_omnipay", "Open the phone's messages app with an invitation to OmniPay for someone, mentioning money waiting for them. The user presses send.", "recipient!" to str("A contact's name or id, or an 11-digit number")),
+            // Bills
+            fn(
+                "prepare_bill_payment", "Look up last month's bill with a sample company and create a payment draft. Does not move money.",
+                "biller!" to enum(Biller.entries.map { it.key }), "account_number" to str("Meter, customer or account number, 6-12 digits. Leave out to use the one paid last time"),
             ),
             // QR
             fn("open_qr_scanner", "Open the camera to scan a QR code."),

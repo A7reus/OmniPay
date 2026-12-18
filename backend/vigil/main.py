@@ -9,10 +9,12 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
+from uuid import UUID
+
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, db, mcp_server, oauth, people, push, risk, wallet
+from vigil import agents, asks, bills, db, mcp_server, oauth, people, push, risk, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -42,7 +44,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, agents, oauth, mcp_server, push):
+for module in (people, wallet, asks, bills, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -64,7 +66,7 @@ async def open_to_web_apps(request: Request, call_next):
     return response
 
 
-Kind = Literal["send", "payment", "recharge"]
+Kind = Literal["send", "payment", "recharge", "bill"]
 Status = Literal["normal", "flagged", "frozen"]
 
 
@@ -73,6 +75,8 @@ class Transfer(BaseModel):
     amount_poisha: int = Field(gt=0, le=100_000_00)
     kind: Kind
     device_id: str = Field(min_length=1, max_length=64)
+    request_id: UUID | None = None  # a send that pays someone's request for money (asks.py)
+    bill: bills.BillRef | None = None  # what a bill payment is for (bills.py)
 
 
 class Report(BaseModel):
@@ -136,10 +140,18 @@ async def assistant(request: Request):
 
 @app.post("/v1/assess", dependencies=FOR_APP)
 def assess(t: Transfer, request: Request, c: Conn, my: Mine):
-    """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns."""
-    if t.kind == "send" and not wallet.on_omnipay(c, my, t.receiver):
-        return JSONResponse({"reason": "not_omnipay"}, 409)  # said before the user confirms, not after
-    return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, t.kind, t.device_id)
+    """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns.
+    "held": true means the receiver has no OmniPay account yet, so the money would wait for them. Say so before the user confirms."""
+    ref = None
+    if t.kind == "bill":
+        if not t.bill:
+            raise HTTPException(422, "A bill payment needs the biller and the account")
+        ref = bills.check(c, my.owner, t.receiver, t.amount_poisha, t.bill)
+    elif t.request_id:
+        if t.kind != "send":
+            raise HTTPException(422, "Only a send can pay a request")
+        ref = asks.check(c, my, t.receiver, t.amount_poisha, t.request_id)
+    return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, t.kind, t.device_id, ref)
 
 
 @app.post("/v1/reports", dependencies=FOR_APP, status_code=201)

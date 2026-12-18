@@ -1,6 +1,10 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
 import com.jumergeconflict.omnipay.ui.components.PickChip
+import com.jumergeconflict.omnipay.ui.components.InfoNotice
+import com.jumergeconflict.omnipay.ui.components.waitingText
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,11 +27,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -73,7 +77,7 @@ fun ActivitiesScreen(c: AppContainer) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 val options = listOf(
                     null to tr("সব", "All"), TxnType.SENT to tr("পাঠানো", "Sent"), TxnType.RECEIVED to tr("পাওয়া", "Received"),
-                    TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"),
+                    TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"), TxnType.BILL to tr("বিল", "Bill"),
                 )
                 options.forEach { (type, label) -> PickChip(label, filter == type, { filter = type }) }
             }
@@ -98,8 +102,11 @@ fun ActivitiesScreen(c: AppContainer) {
                 LabelValue(tr("সময়", "Time"), BanglaFormat.dateTime(txn.timestamp, lang))
                 LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
                 LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
-                txn.note?.let { LabelValue(tr("নোট", "Note"), it) }
-                if (txn.type != TxnType.RECHARGE) ReportButton(c, txn)
+                txn.note?.let {
+                    if (txn.type == TxnType.BILL) LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang)) else LabelValue(tr("নোট", "Note"), it)
+                }
+                waitingText(txn)?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
+                if (txn.type != TxnType.RECHARGE && txn.type != TxnType.BILL) ReportButton(c, txn)
             }
         }
     }

@@ -110,9 +110,41 @@ CREATE TABLE IF NOT EXISTS agent_requests (  -- what an agent asked for. Nothing
 );
 CREATE INDEX IF NOT EXISTS agent_requests_owner ON agent_requests (owner, created_at);
 CREATE INDEX IF NOT EXISTS agent_requests_link ON agent_requests (link_id);
+ALTER TABLE entries  -- 'held': waiting for a number without OmniPay to sign up; 'returned': it didn't, so the money came back
+  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('done', 'held', 'returned'));
+ALTER TABLE entries DROP CONSTRAINT IF EXISTS entries_type_check;
+ALTER TABLE entries ADD CONSTRAINT entries_type_check CHECK (type IN ('sent', 'received', 'recharge', 'payment', 'bill'));
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS ref TEXT;  -- what the payment settles: "request:<id>" or "bill:<biller>:<account>:<month>"
+CREATE TABLE IF NOT EXISTS held (  -- money sent to a number without OmniPay, waiting for it to sign up: wallet.py
+  id TEXT PRIMARY KEY,  -- the payment's id
+  owner TEXT NOT NULL, sender TEXT NOT NULL, sender_bn TEXT NOT NULL, sender_en TEXT NOT NULL,
+  receiver TEXT NOT NULL, amount BIGINT NOT NULL CHECK (amount > 0), note TEXT,
+  claimable BOOLEAN NOT NULL,  -- false for the demo account, whose money never reaches a real one
+  status TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held', 'claimed', 'returned')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, settled_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS held_receiver ON held (receiver) WHERE status = 'held';
+CREATE INDEX IF NOT EXISTS held_owner ON held (owner) WHERE status = 'held';
+CREATE TABLE IF NOT EXISTS money_requests (  -- one person asking another for money: asks.py
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner TEXT NOT NULL, phone TEXT NOT NULL, name_bn TEXT NOT NULL, name_en TEXT NOT NULL,  -- who asks, named as their account is
+  payer_owner TEXT NOT NULL, payer TEXT NOT NULL, payer_bn TEXT NOT NULL, payer_en TEXT NOT NULL,  -- who is asked, named as the asker knows them
+  amount BIGINT NOT NULL CHECK (amount > 0), note TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'declined', 'cancelled')),
+  transaction_id TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, answered_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS money_requests_owner ON money_requests (owner, created_at DESC);
+CREATE INDEX IF NOT EXISTS money_requests_payer ON money_requests (payer_owner, created_at DESC);
+CREATE TABLE IF NOT EXISTS bill_payments (  -- each sample bill is paid once: bills.py
+  scope TEXT NOT NULL,  -- 'real', or the demo account that paid it in its own pretend world
+  biller TEXT NOT NULL, account TEXT NOT NULL, month TEXT NOT NULL,
+  owner TEXT NOT NULL, transaction_id TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (scope, biller, account, month)
+);
+CREATE INDEX IF NOT EXISTS bill_payments_owner ON bill_payments (owner, biller, created_at DESC);
 """
 TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices",
-          "agent_clients", "agent_links", "agent_tokens", "agent_requests")
+          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments")
 
 
 def open_pool(url: str) -> ConnectionPool:
@@ -177,6 +209,6 @@ def set_status(c: Connection, phone: str, status: str, reason: str, analyst: str
 
 def save_assessment(c: Connection, a: dict) -> str:
     return str(c.execute(
-        "INSERT INTO assessments (owner, sender, receiver, amount_poisha, kind, device_id, level, score, reasons, features) "
-        "VALUES (%(owner)s, %(sender)s, %(receiver)s, %(amount_poisha)s, %(kind)s, %(device_id)s, %(level)s, %(score)s, %(reasons)s, %(features)s) RETURNING id",
-        {**a, "features": Jsonb(a["features"])}).fetchone()["id"])
+        "INSERT INTO assessments (owner, sender, receiver, amount_poisha, kind, device_id, level, score, reasons, features, ref) "
+        "VALUES (%(owner)s, %(sender)s, %(receiver)s, %(amount_poisha)s, %(kind)s, %(device_id)s, %(level)s, %(score)s, %(reasons)s, %(features)s, %(ref)s) RETURNING id",
+        {"ref": None, **a, "features": Jsonb(a["features"])}).fetchone()["id"])

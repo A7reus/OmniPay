@@ -123,12 +123,14 @@ class AgentOrchestrator(
             PendingAction.DeleteAccount -> if (yes) tools.deleteAccount() else tools.leaveAsIs(action)
             PendingAction.ResetDemo -> if (yes) tools.resetDemo() else tools.leaveAsIs(action)
             PendingAction.VoiceOff -> if (yes) tools.setVoice(false) else tools.leaveAsIs(action)
+            is PendingAction.AskMoney -> if (yes) tools.sendAsk(action) else tools.dropAsk(action)
+            is PendingAction.PayRequest -> tools.answerPayRequest(action.id, yes)
         }
         result.card?.let(onCard)
         val text = result.say.orEmpty()
         remember(listOf(textTurn("user", userText), textTurn("model", text)))
-        // A risky payment asks once more, so keep listening.
-        return AgentReply(text, expectsReply = result.error == Errors.RISK_SECOND_YES)
+        // A risky payment asks once more, and paying a request reads the payment back: keep listening.
+        return AgentReply(text, expectsReply = result.error == Errors.RISK_SECOND_YES || pending.current.value != null)
     }
 
     private suspend fun offline(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply {

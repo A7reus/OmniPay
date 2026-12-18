@@ -6,8 +6,12 @@ import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.BuildConfig
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.RequestStatus
 import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
@@ -15,6 +19,7 @@ import com.jumergeconflict.omnipay.data.repo.BiometricMethod
 import com.jumergeconflict.omnipay.data.repo.ContactRepo
 import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
+import com.jumergeconflict.omnipay.data.repo.RequestRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
@@ -45,6 +50,7 @@ import com.jumergeconflict.omnipay.util.PhoneNumber
 import com.jumergeconflict.omnipay.util.PhoneOperator
 import com.jumergeconflict.omnipay.util.QrPayload
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -57,8 +63,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Runs the tools the model asks for. To add one later (credit, bills): declare it in ToolDeclarations
- * and add a handler to one of the maps below.
+ * Runs the tools the model asks for. To add one: declare it in ToolDeclarations and add a handler to one of the maps below.
  */
 class ToolExecutor(
     private val account: AccountRepo,
@@ -66,6 +71,7 @@ class ToolExecutor(
     private val txns: TxnRepo,
     private val notices: NoticeRepo,
     private val agents: AgentRepo,
+    private val asks: RequestRepo,
     private val settings: SettingsRepo,
     private val session: SessionRepo,
     private val drafts: DraftManager,
@@ -93,7 +99,7 @@ class ToolExecutor(
             ui.moreExpanded.value = on
             ui.navigate(Screen.HOME)
             if (!on) done(lang.pick("আরও মেনু বন্ধ করেছি।", "The More menu is closed."))
-            else done(lang.pick("আরও মেনু খুলেছি: মোবাইল রিচার্জ, বিল পেমেন্ট আর আমার QR।", "The More menu is open: recharge, bill payment and My QR."))
+            else done(lang.pick("আরও মেনু খুলেছি: মোবাইল রিচার্জ, আমার QR, অ্যাকাউন্ট হেলথ আর ক্রেডিট ডেটা ইমপোর্ট।", "The More menu is open: recharge, My QR, account health and credit data import."))
         },
         "close_assistant" to { _, _ -> ui.send(UiEvent.CloseAssistant); done(lang.pick("ঠিক আছে।", "Okay."), final = true) },
         "open_phone_settings" to { a, _ ->
@@ -188,6 +194,15 @@ class ToolExecutor(
     )
 
     private val rechargeTools = handlers("prepare_mobile_recharge" to { a, turn -> prepareRecharge(a, turn) })
+
+    private val requestTools = handlers(
+        "request_money" to { a, _ -> requestMoney(a) },
+        "list_money_requests" to { _, _ -> listAsks() },
+        "answer_money_request" to { a, turn -> answerAsk(a, turn) },
+        "invite_to_omnipay" to { a, _ -> withPerson(a.str("recipient").orEmpty()) { invite(it) } },
+    )
+
+    private val billTools = handlers("prepare_bill_payment" to { a, turn -> prepareBill(a, turn) })
 
     private val qrTools = handlers(
         "open_qr_scanner" to { _, _ ->
@@ -319,9 +334,9 @@ class ToolExecutor(
         "call_support" to { _, _ -> leaveFor(PhonePage.CALL_SUPPORT, lang.pick("হটলাইনের নম্বর বসিয়ে ফোনের ডায়ালার খুলছি। কল করার বোতাম চাপুন।", "Opening the phone's dialer with the hotline number. Press the call button.")) },
     )
 
-    // Future groups go here: creditTools, healthAndBillTools.
+    // Future groups go here: creditTools, healthTools.
     private val all: Map<String, Handler> =
-        navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + qrTools +
+        navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + requestTools + billTools + qrTools +
             biometricTools + agentTools + notificationTools + settingsTools + helpTools
 
     val toolNames: Set<String> get() = all.keys
@@ -345,9 +360,14 @@ class ToolExecutor(
                 pending.clear(PendingAction.Pay(draftId))
                 val t = r.txn
                 val number = BanglaFormat.digits(t.phone, lang)
-                val what = when (t.type) {
-                    TxnType.RECHARGE -> lang.pick("$number নম্বরে ${money(t.amount)} রিচার্জ হয়েছে।", "${money(t.amount)} recharged to $number.")
-                    TxnType.PAYMENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পেমেন্ট হয়েছে।", "Paid ${money(t.amount)} to ${t.name(lang)}.")
+                val what = when {
+                    t.type == TxnType.RECHARGE -> lang.pick("$number নম্বরে ${money(t.amount)} রিচার্জ হয়েছে।", "${money(t.amount)} recharged to $number.")
+                    t.type == TxnType.PAYMENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পেমেন্ট হয়েছে।", "Paid ${money(t.amount)} to ${t.name(lang)}.")
+                    t.type == TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল ${money(t.amount)} দেওয়া হয়েছে।", "Paid the ${money(t.amount)} bill to ${t.name(lang)}.")
+                    t.status == TxnStatus.HELD -> lang.pick(
+                        "${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে। ওনার OmniPay খোলা পর্যন্ত টাকাটা অপেক্ষা করবে। মেসেজ দিয়ে জানাতে চাইলে বলুন \"ওনাকে জানাও\"।",
+                        "Sent ${money(t.amount)} to ${t.name(lang)}. It waits until they join OmniPay. To text them about it, say \"tell them\".",
+                    )
                     else -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে।", "Sent ${money(t.amount)} to ${t.name(lang)}.")
                 }
                 ok(
@@ -452,6 +472,61 @@ class ToolExecutor(
     fun cancelReport(r: PendingAction.Report): ToolResult {
         pending.clear(r)
         return done(lang.pick("ঠিক আছে, অভিযোগ করিনি।", "Okay, nothing was reported."))
+    }
+
+    // ---- Asking for money. The Request money screen uses these too, so both say the same. ----
+
+    fun askQuestion(a: PendingAction.AskMoney): String {
+        val who = if (a.nameBn == a.phone) BanglaFormat.digits(a.phone, lang) else lang.pick("${a.nameBn}, নম্বর ${BanglaFormat.digits(a.phone, lang)}", "${a.nameEn}, number ${a.phone}")
+        val note = a.note?.let { lang.pick(" নোট: $it।", " Note: $it.") }.orEmpty()
+        return lang.pick("$who। ওনার কাছে ${money(a.amount)} চাইবেন?$note \"হ্যাঁ\" বা \"না\" বলুন।", "Ask $who for ${money(a.amount)}?$note Say \"yes\" or \"no\".")
+    }
+
+    /** Every request for money that went out, so the Request money screen notices one that was said yes to by voice. */
+    val asked = MutableSharedFlow<PendingAction.AskMoney>(extraBufferCapacity = 4)
+
+    suspend fun sendAsk(a: PendingAction.AskMoney): ToolResult {
+        pending.clear(a)
+        val error = asks.ask(a.phone, a.amount, a.note, a.nameBn, a.nameEn)
+        if (error == null) asked.emit(a)
+        return result(error, "${a.nameBn}-এর কাছে ${money(a.amount)} চেয়েছি। উনি OmniPay-তে জানতে পারবেন।", "Asked ${a.nameEn} for ${money(a.amount)}. They'll see it in OmniPay.")
+    }
+
+    fun dropAsk(a: PendingAction.AskMoney): ToolResult {
+        pending.clear(a)
+        return done(lang.pick("ঠিক আছে, টাকা চাইনি।", "Okay, nothing was asked."))
+    }
+
+    /** A payment draft for someone's request: exactly what they asked, to them. It is read back and confirmed like any other. */
+    suspend fun payAsk(r: MoneyRequest, turn: TurnContext = TurnContext(userSaidYes = false)): ToolResult {
+        pending.clear(PendingAction.PayRequest(r.id))
+        return drafted(drafts.create(DraftKind.SEND, r.nameBn, r.nameEn, r.phone, r.amount, r.note, requestId = r.id), turn)
+    }
+
+    /** The yes or no to "Pay it now?". */
+    suspend fun answerPayRequest(id: String, yes: Boolean): ToolResult {
+        if (!yes) return keepAsk(id)
+        val r = asks.waiting().firstOrNull { it.id == id } ?: return fail(REQUEST_GONE).copy(final = true)
+        return payAsk(r)
+    }
+
+    fun keepAsk(id: String): ToolResult {
+        pending.clear(PendingAction.PayRequest(id))
+        return done(lang.pick("ঠিক আছে, এখন দিইনি। পরে দিতে বা নাকচ করতে বলবেন।", "Okay, I haven't paid it. You can pay or decline it later."))
+    }
+
+    suspend fun declineAsk(r: MoneyRequest): ToolResult {
+        pending.clear(PendingAction.PayRequest(r.id))
+        return result(asks.decline(r.id), "${r.nameBn}-এর অনুরোধ নাকচ করেছি।", "Declined ${r.nameEn}'s request.")
+    }
+
+    suspend fun withdrawAsk(r: MoneyRequest): ToolResult =
+        result(asks.withdraw(r.id), "${r.nameBn}-এর কাছে চাওয়া ${money(r.amount)} বাতিল করেছি।", "Took back your request to ${r.nameEn} for ${money(r.amount)}.")
+
+    /** "Rahim asks you for ৳500 for rent." */
+    fun describeAsk(r: MoneyRequest): String {
+        val note = r.note?.let { lang.pick(", নোট: $it", ", note: $it") }.orEmpty()
+        return lang.pick("${r.nameBn} আপনার কাছে ${money(r.amount)} চেয়েছেন$note।", "${r.nameEn} asks you for ${money(r.amount)}$note.")
     }
 
     // ---- The account itself. Words and checks are the same whether it is tapped or spoken. ----
@@ -573,11 +648,16 @@ class ToolExecutor(
                 TxnType.RECEIVED -> lang.pick("${t.nameBn} থেকে পেয়েছেন $m।", "Received $m from ${t.nameEn}.")
                 TxnType.RECHARGE -> lang.pick("রিচার্জ করেছেন $m।", "Recharged $m.")
                 TxnType.PAYMENT -> lang.pick("${t.nameBn}-এ পেমেন্ট করেছেন $m।", "Paid $m to ${t.nameEn}.")
+                TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল দিয়েছেন $m।", "Paid a $m bill to ${t.nameEn}.")
+            } + when (t.status) {
+                TxnStatus.HELD -> lang.pick(" টাকাটা ওনার OmniPay খোলার অপেক্ষায়।", " It's waiting for them to join OmniPay.")
+                TxnStatus.RETURNED -> lang.pick(" ওনি OmniPay না খোলায় টাকাটা ফেরত এসেছে।", " They didn't join OmniPay, so it came back.")
+                else -> ""
             } + if (detailed) " ${BanglaFormat.dateTime(t.timestamp, lang)}।" else ""
         }
         return ok(AssistantCard.Transactions(items.take(20)), spoken) {
             put("count", items.size)
-            val (credit, debit) = items.partition { it.type.isCredit }
+            val (credit, debit) = items.filter { it.status != TxnStatus.RETURNED }.partition { it.type.isCredit }
             amount("total_in", credit.sumOf { it.amount })
             amount("total_out", debit.sumOf { it.amount })
             put("transactions", JsonArray(items.take(20).map { it.toJson() }))
@@ -618,10 +698,88 @@ class ToolExecutor(
         val mine = account.get().phone
         return if (PhoneNumber.normalize(a.str("recipient").orEmpty()) == mine) fail(Errors.SELF_TRANSFER)
         else withPerson(a.str("recipient").orEmpty()) { p ->
-            // Money can only go to an OmniPay account. The server checks too; this just says so sooner.
-            if (p.onOmniPay == false || (p.onOmniPay == null && contacts.hasOmniPay(p.phone) == false)) return@withPerson fail(Errors.NOT_ON_OMNIPAY)
+            // To a number without OmniPay the money waits for it to join. The read-back says so, from the server's check.
             drafted(drafts.create(DraftKind.SEND, p.nameBn, p.nameEn, p.phone, amount, a.str("note")?.take(80)), turn)
         }
+    }
+
+    private suspend fun requestMoney(a: Args): ToolResult {
+        val amount = a.money("amount") ?: return fail(Errors.INVALID_AMOUNT)
+        if (amount > DraftManager.MAX_TXN) return fail(Errors.LIMIT_EXCEEDED)
+        return withPerson(a.str("recipient").orEmpty()) { p ->
+            if (p.onOmniPay == false || (p.onOmniPay == null && contacts.hasOmniPay(p.phone) == false)) return@withPerson fail(Errors.NOT_ON_OMNIPAY)
+            val action = PendingAction.AskMoney(p.phone, p.nameBn, p.nameEn, amount, a.str("note")?.take(80))
+            pending.current.value = action
+            val question = askQuestion(action)
+            ok(AssistantCard.Ask(action, lang.pick("টাকা চাওয়া", "Request money"), question, lang.pick("চান", "Ask")), question, final = true) { put("status", "waiting_for_user_yes") }
+        }
+    }
+
+    private suspend fun listAsks(): ToolResult {
+        account.refresh(0)
+        val waiting = asks.waiting()
+        val mine = asks.all().filter { !it.incoming && it.status == RequestStatus.PENDING }
+        val say = when {
+            waiting.isEmpty() && mine.isEmpty() -> lang.pick("কেউ আপনার কাছে টাকা চায়নি, আর আপনার কোনো অনুরোধ খোলা নেই।", "Nobody is asking you for money, and none of your requests are open.")
+            waiting.isEmpty() -> lang.pick("কেউ আপনার কাছে টাকা চায়নি। আপনি চেয়েছেন: ", "Nobody is asking you for money. You asked: ") +
+                mine.joinToString(", ") { lang.pick("${it.nameBn}-এর কাছে ${money(it.amount)}", "${it.nameEn} for ${money(it.amount)}") } + lang.pick("।", ".")
+            else -> {
+                // The oldest comes first, and a bare yes pays it.
+                val first = waiting.first()
+                pending.current.value = PendingAction.PayRequest(first.id)
+                (if (waiting.size > 1) lang.pick("${BanglaFormat.toBangla("${waiting.size}")}টা অনুরোধ আছে। প্রথমটা: ", "${waiting.size} people are asking. First: ") else "") +
+                    describeAsk(first) + lang.pick(" এখন দেবেন? \"হ্যাঁ\" বা \"না\" বলুন।", " Pay it now? Say \"yes\" or \"no\".")
+            }
+        }
+        val shown = waiting + mine
+        return ok(AssistantCard.MoneyRequests(shown).takeIf { shown.isNotEmpty() }, say, final = waiting.isNotEmpty()) {
+            put("asking_you", JsonArray(waiting.map { it.toJson() }))
+            put("you_asked", JsonArray(mine.map { it.toJson() }))
+        }
+    }
+
+    private suspend fun answerAsk(a: Args, turn: TurnContext): ToolResult {
+        val action = a.str("action")
+        val id = a.str("request_id")
+        account.refresh(0)
+        val open = if (action == "cancel") asks.all().filter { !it.incoming && it.status == RequestStatus.PENDING } else asks.waiting()
+        val r = id?.let { i -> open.firstOrNull { it.id == i } } ?: open.singleOrNull().takeIf { id == null }
+            ?: return fail(if (open.size > 1 && id == null) AppError("WHICH_REQUEST", "কোনটা? " + open.joinToString(" নাকি ") { "${it.nameBn}, ${money(it.amount)}" } + "?",
+                "Which one? " + open.joinToString(" or ") { "${it.nameEn}, ${money(it.amount)}" } + "?") else REQUEST_GONE)
+        return when (action) {
+            "pay" -> payAsk(r, turn)
+            "decline" -> declineAsk(r)
+            "cancel" -> withdrawAsk(r)
+            else -> fail(INVALID_ARGUMENT)
+        }
+    }
+
+    private suspend fun invite(p: Contact): ToolResult {
+        val waiting = txns.all().firstOrNull { it.phone == p.phone && it.status == TxnStatus.HELD }
+        ui.send(UiEvent.Invite(p.phone, inviteText(waiting)))
+        return done(lang.pick("মেসেজ অ্যাপ খুলছি, লেখা বসানো আছে। পাঠাতে সেন্ড চাপুন।", "Opening your messages with the text filled in. Press send to send it."), final = true)
+    }
+
+    /** What the owner texts someone without OmniPay. Sent from their own phone, so OmniPay pays for no messages. */
+    fun inviteText(waiting: Txn?): String {
+        val until = waiting?.heldUntil?.let { BanglaFormat.dateTime(it, lang).substringBefore(',') }
+        return if (waiting != null) lang.pick(
+            "আমি OmniPay দিয়ে আপনাকে ${money(waiting.amount)} পাঠিয়েছি। ${until?.let { "$it-এর মধ্যে " }.orEmpty()}এই নম্বরে OmniPay খুললেই টাকাটা পেয়ে যাবেন। $DOWNLOAD_URL",
+            "I sent you ${money(waiting.amount)} with OmniPay. Open OmniPay with this number${until?.let { " by $it" }.orEmpty()} and it's yours. $DOWNLOAD_URL",
+        ) else lang.pick(
+            "OmniPay দিয়ে কথা বলেই টাকা পাঠানো যায়। এই নম্বরে খুলে নিন: $DOWNLOAD_URL",
+            "With OmniPay you can send money just by talking. Get it for this number: $DOWNLOAD_URL",
+        )
+    }
+
+    private suspend fun prepareBill(a: Args, turn: TurnContext): ToolResult {
+        val biller = Biller.fromKey(a.str("biller")) ?: return fail(INVALID_ARGUMENT)
+        val number = a.str("account_number")?.let { BanglaFormat.toLatin(it).filter(Char::isDigit) } ?: account.get().billAccount(biller)
+            ?: return fail(AppError("ACCOUNT_NEEDED", "${biller.bn}-এর ${biller.numberBn} বলুন।", "What's the ${biller.numberEn.lowercase()} for ${biller.en}?"))
+        if (!Biller.validAccount(number)) return fail(AppError("INVALID_ACCOUNT", "${biller.numberBn} ৬ থেকে ১২ সংখ্যার হয়। আবার বলুন।", "A ${biller.numberEn.lowercase()} has 6 to 12 digits. Please say it again."))
+        val bill = account.bill(biller, number) ?: return fail(Errors.NO_SERVER)
+        if (bill.paid) return done(lang.pick("${biller.bn}-এর ${bill.monthBn} মাসের বিল আগেই দেওয়া হয়েছে।", "The ${bill.monthEn} bill for ${biller.en} is already paid."), final = true)
+        return drafted(drafts.create(DraftKind.BILL, biller.bn, biller.en, bill.phone, bill.amount, note = number, bill = bill), turn)
     }
 
     private suspend fun prepareRecharge(a: Args, turn: TurnContext): ToolResult {
@@ -749,6 +907,11 @@ class ToolExecutor(
         put("time", BanglaFormat.dateTime(timestamp, lang)); put("status", status.name.lowercase()); note?.let { put("note", it) }
     }
 
+    private fun MoneyRequest.toJson() = buildJsonObject {
+        put("request_id", id); put("name", name(lang)); put("phone", phone); amount("amount", amount)
+        note?.let { put("note", it) }; put("status", status.key)
+    }
+
     private fun AgentLink.toJson() = buildJsonObject {
         put("id", id); put("name", name)
         put("permissions", JsonArray(scopes.map { JsonPrimitive(it.key) }))
@@ -775,6 +938,9 @@ class ToolExecutor(
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
         private val AGENT_REQUEST_GONE = Errors.AGENT_REQUEST_GONE
         private val TXN_NOT_FOUND = AppError("TRANSACTION_NOT_FOUND", "লেনদেনটা পাওয়া যায়নি।", "I couldn't find that transaction.")
+        private val REQUEST_GONE = AppError("REQUEST_NOT_FOUND", "এমন কোনো খোলা অনুরোধ নেই।", "There's no open request like that.")
+        /** Where someone without OmniPay can get it. */
+        const val DOWNLOAD_URL = "https://github.com/A7reus/OmniPay/releases/latest"
     }
 }
 

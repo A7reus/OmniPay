@@ -161,8 +161,8 @@ object Alerts {
         context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
             NotificationChannel(AGENT, lang.pick("AI অ্যাপের অনুরোধ", "AI app requests"), NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = lang.pick("কোনো AI অ্যাপ আপনার অনুমতির অপেক্ষায় থাকলে", "When an AI app is waiting for your approval") },
-            NotificationChannel(MONEY, lang.pick("টাকা পেয়েছেন", "Money received"), NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = lang.pick("কেউ আপনাকে টাকা পাঠালে", "When someone sends you money") },
+            NotificationChannel(MONEY, lang.pick("টাকা আর অনুরোধ", "Money and requests"), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = lang.pick("কেউ টাকা পাঠালে, টাকা চাইলে, বা আপনার পাঠানো টাকা কেউ নিলে", "When someone sends you money, asks you for money, or collects money you sent") },
         ))
     }
 }

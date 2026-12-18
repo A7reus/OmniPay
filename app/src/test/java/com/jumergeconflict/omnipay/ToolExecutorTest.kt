@@ -10,6 +10,10 @@ import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.agent.AgentRequests
 import com.jumergeconflict.omnipay.agent.AssistantCard
 import com.jumergeconflict.omnipay.data.PhoneEntry
+import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.RequestStatus
+import com.jumergeconflict.omnipay.data.TxnStatus
+import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.agent.ToolDeclarations
 import com.jumergeconflict.omnipay.agent.ToolResult
 import com.jumergeconflict.omnipay.agent.TurnContext
@@ -48,7 +52,8 @@ class ToolExecutorTest {
     private val sensor = FakeSensor(SensorState.READY)
     private val wallet = FakeWallet(identity)
     private val phoneBook = FakePhoneBook(allowed = false)
-    private val c = testContainer(bio, identity = identity, sensor = sensor, wallet = wallet, phoneBook = phoneBook)
+    private val shield = FakeShield()
+    private val c = testContainer(bio, identity = identity, sensor = sensor, wallet = wallet, phoneBook = phoneBook, shield = shield)
     private val events = mutableListOf<UiEvent>()
 
     @Before fun setUp() {
@@ -70,7 +75,7 @@ class ToolExecutorTest {
         val declared = ToolDeclarations.all.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         assertEquals(declared.toSet(), c.tools.toolNames)
         assertEquals(declared.size, declared.toSet().size)
-        listOf("get_fraud_alerts", "get_credit_score", "get_account_health", "prepare_bill_payment").forEach { assertFalse(it in declared) }
+        listOf("get_fraud_alerts", "get_credit_score", "get_account_health").forEach { assertFalse(it in declared) }
         assertEquals("UNKNOWN_TOOL", error("get_credit_score"))
     }
 
@@ -248,20 +253,81 @@ class ToolExecutorTest {
         assertEquals(AgentRequests.MCP_URL, ok("how_to_connect_agent").data.getValue("mcp_url").jsonPrimitive.content)
     }
 
-    @Test fun `money only goes to OmniPay accounts, but anyone can be recharged`() = runBlocking {
+    @Test fun `money to a number without OmniPay waits for them, and the read-back says so first`() = runBlocking {
         phoneBook.allowed = true
         phoneBook.entries = listOf(PhoneEntry("Nadia Akter", "01911111111"), PhoneEntry("Rahim (home)", "01710000101"))
         c.contacts.sync(0)
         val nadia = c.contacts.find("Nadia").single()
         assertEquals(false, nadia.onOmniPay)
         assertEquals(false, ok("find_contact", """{"name_or_number":"Nadia"}""").data.getValue("contacts").jsonArray.single().jsonObject.getValue("on_omnipay").jsonPrimitive.boolean)
-        assertEquals("NOT_ON_OMNIPAY", error("prepare_send_money", """{"recipient":"Nadia","amount":100}"""))
-        assertEquals("NOT_ON_OMNIPAY", error("prepare_send_money", """{"recipient":"01999999999","amount":100}"""))
+        shield.held = setOf("01911111111")
+        val r = ok("prepare_send_money", """{"recipient":"Nadia","amount":100}""")
+        assertTrue(r.say!!, "OmniPay" in r.say!! && "ফিরে" in r.say!!)
+        ok("confirm_transaction", """{"transaction_draft_id":"${r.str("transaction_draft_id")}"}""", TurnContext(true))
+        val txn = c.txns.all().first()
+        assertEquals(TxnStatus.HELD, txn.status)
+        assertTrue(txn.heldUntil!! > System.currentTimeMillis())
+        // They can be told by SMS: the phone's messages app opens with the text, and the user presses send.
+        events.clear()
+        ok("invite_to_omnipay", """{"recipient":"Nadia"}""")
+        val invite = events.single() as UiEvent.Invite
+        assertEquals("01911111111", invite.phone)
+        assertTrue(invite.text, "releases" in invite.text)
         ok("prepare_mobile_recharge", """{"phone_number":"01911111111","amount":50}""")
-        // Someone who opens an account later can be paid.
-        wallet.accounts += "01999999999"
-        ok("prepare_send_money", """{"recipient":"01999999999","amount":100}""")
         assertEquals("a number the demo's sample contacts have is listed once", 1, c.contacts.all().count { it.phone == "01710000101" })
+    }
+
+    @Test fun `asking for money needs a yes, and only OmniPay accounts can be asked`() = runBlocking {
+        assertEquals("NOT_ON_OMNIPAY", error("request_money", """{"recipient":"01999999999","amount":100}"""))
+        assertEquals("LIMIT_EXCEEDED", error("request_money", """{"recipient":"c2","amount":30000}"""))
+        val r = ok("request_money", """{"recipient":"c2","amount":500,"note":"ভাড়া"}""")
+        val action = c.pending.current.value as PendingAction.AskMoney
+        assertEquals(50_000, action.amount)
+        assertTrue(r.card is AssistantCard.Ask)
+        assertTrue("nothing is asked before the yes", wallet.asks.isEmpty())
+        assertTrue(c.tools.sendAsk(action).ok)
+        assertEquals(null, c.pending.current.value)
+        val mine = c.asks.all().single()
+        assertEquals("ভাড়া", mine.note)
+        assertFalse(mine.incoming)
+        ok("answer_money_request", """{"action":"cancel"}""")
+        assertEquals(RequestStatus.CANCELLED, wallet.asks.single().status)
+        assertEquals("REQUEST_NOT_FOUND", error("answer_money_request", """{"action":"cancel"}"""))
+    }
+
+    @Test fun `a request for money is read out and paid like any payment, or declined`() = runBlocking {
+        val now = System.currentTimeMillis()
+        wallet.asks += MoneyRequest("r1", true, "01710000101", "রহিম উদ্দিন", "Rahim Uddin", 300_00, "বাজার", createdAt = now, expiresAt = now + 86_400_000)
+        wallet.asks += MoneyRequest("r2", true, "01810000102", "করিম", "Karim", 200_00, null, createdAt = now + 1, expiresAt = now + 86_400_000)
+        val list = ok("list_money_requests")
+        assertTrue(list.card is AssistantCard.MoneyRequests)
+        assertEquals("the oldest is offered first", PendingAction.PayRequest("r1"), c.pending.current.value)
+        assertEquals("WHICH_REQUEST", error("answer_money_request", """{"action":"pay"}"""))
+
+        val id = ok("answer_money_request", """{"action":"pay","request_id":"r1"}""").str("transaction_draft_id")
+        assertEquals("r1", shield.lastRequest)
+        ok("confirm_transaction", """{"transaction_draft_id":"$id"}""", TurnContext(true))
+        assertEquals(12_150_75, balance())
+        assertEquals(RequestStatus.PAID, wallet.asks.first { it.id == "r1" }.status)
+
+        ok("answer_money_request", """{"action":"decline"}""")
+        assertEquals(RequestStatus.DECLINED, wallet.asks.first { it.id == "r2" }.status)
+        assertTrue(c.asks.waiting().isEmpty())
+    }
+
+    @Test fun `a bill is looked up, read back and paid once, and its number remembered`() = runBlocking {
+        assertEquals("INVALID_ARGUMENT", error("prepare_bill_payment", """{"biller":"casino","account_number":"123456"}"""))
+        assertEquals("ACCOUNT_NEEDED", error("prepare_bill_payment", """{"biller":"electricity"}"""))
+        assertEquals("INVALID_ACCOUNT", error("prepare_bill_payment", """{"biller":"electricity","account_number":"১২৩"}"""))
+        val r = ok("prepare_bill_payment", """{"biller":"electricity","account_number":"১২৩৪৫৬৭৮"}""")
+        assertEquals("12345678", shield.lastBill!!.account)
+        assertTrue(r.say!!, "নদী বিদ্যুৎ" in r.say!!)
+        ok("confirm_transaction", """{"transaction_draft_id":"${r.str("transaction_draft_id")}"}""", TurnContext(true))
+        assertEquals(11_200_75, balance())
+        val txn = c.txns.all().first()
+        assertEquals(TxnType.BILL, txn.type)
+        assertEquals("12345678", txn.note)
+        assertTrue("already paid" , "আগেই" in ok("prepare_bill_payment", """{"biller":"electricity","account_number":"12345678"}""").say!!)
     }
 
     @Test fun `without the phone's contacts, a missing name says how to allow them`() {
@@ -339,7 +405,8 @@ class ToolExecutorTest {
 
     @Test fun `every screen with a button for it can be opened`() {
         Screen.entries.filter { it != Screen.QR_PAY && it != Screen.FACE_SETUP }.forEach { ok("navigate_to", """{"screen":"${it.key}"}""") }
-        assertTrue("শীঘ্রই" in ok("navigate_to", """{"screen":"bill_payment"}""").say!!)
+        assertTrue("শীঘ্রই" in ok("navigate_to", """{"screen":"account_health"}""").say!!)
+        assertFalse("শীঘ্রই" in ok("navigate_to", """{"screen":"bill_payment"}""").say.orEmpty())
         ok("open_more_menu", """{"open":false}"""); assertFalse(c.ui.moreExpanded.value)
         ok("show_amounts", """{"visible":true}"""); assertTrue(c.ui.moneyShown.value)
         ok("show_amounts", """{"visible":false}"""); assertFalse(c.ui.moneyShown.value)

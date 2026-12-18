@@ -68,7 +68,8 @@ fun SendMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     var allowed by remember { mutableStateOf(c.contacts.allowed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = c.contacts.allowed() } // it may have been allowed in the phone's settings
     LaunchedEffect(allowed) { c.contacts.sync(if (allowed) 60_000 else 0) }
-    val first = tr("টাকা পাঠানোর স্ক্রিন। কাকে পাঠাবেন, নাম বা নম্বর দিন। শুধু OmniPay অ্যাকাউন্টে টাকা পাঠানো যায়।", "Send money. Choose a contact or enter a number. Money can only go to OmniPay accounts.") +
+    val first = tr("টাকা পাঠানোর স্ক্রিন। কাকে পাঠাবেন, নাম বা নম্বর দিন। যে নম্বরে OmniPay নেই, সেখানে টাকা ওনার OmniPay খোলার অপেক্ষায় থাকবে।",
+        "Send money. Choose a contact or enter a number. Money to a number without OmniPay waits for them to join.") +
         if (allowed) "" else tr(" ফোনের কন্টাক্ট এখনো দেখা যাচ্ছে না। দেখতে চাইলে বলুন, কন্টাক্ট দেখাও।", " Your phone's contacts aren't shown yet. To see them, say: allow contacts.")
     ScreenSummary(c.ui, flowSummary(state, first))
     OmniScaffold(Screen.SEND_MONEY.title(lang), onBack = back) { padding ->
@@ -77,7 +78,7 @@ fun SendMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
                 PayStep.RECIPIENT -> RecipientStep(contacts, state, vm, if (allowed) null else access.touch)
                 PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, account?.balance, c.ui) }
                 PayStep.CONFIRM -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { ConfirmStep(state, vm) { back() } }
-                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, c.ui, onDone) }
+                PayStep.SUCCESS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { SuccessStep(state, c, onDone) }
             }
         }
     }
@@ -95,7 +96,9 @@ fun flowSummary(state: PayFlowState, first: String): String {
 }
 
 @Composable
-private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: PaymentFlowViewModel, askForContacts: (() -> Unit)?) {
+internal fun RecipientStep(
+    contacts: List<Contact>, state: PayFlowState, vm: PickFlow, askForContacts: (() -> Unit)?, toNumber: String = tr("এই নম্বরে পাঠান", "Send to this number"),
+) {
     val lang = LocalLang.current
     var query by rememberSaveable { mutableStateOf("") }
     val isNumber = query.isNotBlank() && BanglaFormat.toLatin(query).all { it.isDigit() || it in "+- " }
@@ -120,12 +123,12 @@ private fun RecipientStep(contacts: List<Contact>, state: PayFlowState, vm: Paym
                 }
             }
             ErrorText(state.error?.text(lang))
-            if (isNumber && shown.size != 1) PrimaryButton(tr("এই নম্বরে পাঠান", "Send to this number"), { vm.pickNumber(query) }, Modifier.padding(top = 12.dp))
+            if (isNumber && shown.size != 1) PrimaryButton(toNumber, { vm.pickNumber(query) }, Modifier.padding(top = 12.dp))
         }
         LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 112.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             itemsIndexed(shown, key = { _, it -> it.id }) { i, contact ->
                 val number = BanglaFormat.digits(contact.phone, lang)
-                // Everyone is listed, so the number can still be recharged, but only OmniPay accounts can be paid.
+                // Everyone is listed. Those without OmniPay can be paid (the money waits for them) but not asked for money.
                 ListRow(
                     ListItemDefaults.segmentedShapes(i, shown.size), contact.name(lang),
                     supporting = if (contact.onOmniPay == false) "$number · " + tr("OmniPay নেই", "Not on OmniPay") else number,

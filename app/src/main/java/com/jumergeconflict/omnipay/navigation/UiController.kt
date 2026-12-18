@@ -19,6 +19,8 @@ sealed interface UiEvent {
     data object AskContacts : UiEvent
     /** Ask to show notifications, saying first where to tap. */
     data object AskNotifications : UiEvent
+    /** Leave for the phone's messages app with [text] ready to send to [phone], once OmniPay has finished talking. */
+    data class Invite(val phone: String, val text: String) : UiEvent
     /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
     data class Speak(val asked: Boolean) : UiEvent
 }

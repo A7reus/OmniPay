@@ -11,6 +11,7 @@ import com.jumergeconflict.omnipay.data.Account
 import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.Txn
 import kotlinx.coroutines.flow.Flow
@@ -61,10 +62,18 @@ interface AgentDao {
     @Insert suspend fun insertRequests(items: List<AgentRequest>)
 }
 
+@Dao
+interface MoneyRequestDao {
+    @Query("SELECT * FROM money_requests ORDER BY createdAt DESC") fun observe(): Flow<List<MoneyRequest>>
+    @Query("SELECT * FROM money_requests ORDER BY createdAt DESC") suspend fun all(): List<MoneyRequest>
+    @Query("DELETE FROM money_requests") suspend fun clear()
+    @Insert suspend fun insert(items: List<MoneyRequest>)
+}
+
 /** A copy of what the server last said, so there is something to show at once and without internet. The server's version always wins. */
 @Database(
-    entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentLink::class, AgentRequest::class],
-    version = 2, // only a copy of the server's data, so a new version simply starts empty
+    entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentLink::class, AgentRequest::class, MoneyRequest::class],
+    version = 3, // only a copy of the server's data, so a new version simply starts empty
     exportSchema = false,
 )
 abstract class OmniPayDb : RoomDatabase() {
@@ -73,4 +82,5 @@ abstract class OmniPayDb : RoomDatabase() {
     abstract fun txns(): TxnDao
     abstract fun notices(): NoticeDao
     abstract fun agents(): AgentDao
+    abstract fun moneyRequests(): MoneyRequestDao
 }

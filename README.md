@@ -87,6 +87,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 - **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
 - **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
+- **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay electricity, gas, water and internet bills, and text someone that money is waiting for them.
 - **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
 - **Getting around:** open any screen, show or hide the balance on Home, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
 
@@ -106,7 +107,7 @@ These are offered during sign-up, by touch or voice, and are in Settings afterwa
 - **Reduced motion:** nothing bounces, and screens fade instead of sliding. The phone's own "remove animations" setting does the same.
 - **Contrast** in three steps, and **accessibility mode** for larger text.
 
-**Notifications** tell you when an AI app is waiting for your approval or someone sends you money, even while OmniPay is closed. Android 13 and later ask first; OmniPay asks once after you log in, and you can turn them on later in Settings, on the AI agent page, or by saying "allow notifications".
+**Notifications** tell you when an AI app is waiting for your approval, someone sends you money or asks you for some, or someone collects money you sent before they had OmniPay, even while OmniPay is closed. Android 13 and later ask first; OmniPay asks once after you log in, and you can turn them on later in Settings, on the AI agent page, or by saying "allow notifications".
 
 **Your balance on Home is hidden** until you slide the handle across it (a tap works too), and again when you leave the app, so nobody can read it over your shoulder. Every other amount, in notifications, Activity and payments, is always shown. The assistant still answers in full when you ask.
 
@@ -122,13 +123,24 @@ Open the demo account (above) so the numbers match. To start again: Settings →
 | 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, checks it's you, success. Balance ৳১১,৮৫০.৭৫ |
 | 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or turn on the mic and say "হ্যাঁ" |
 | 6 | "Claude কীভাবে কানেক্ট করব?" | Opens the AI agents page and reads out how to connect (see [AI agents](#ai-agents)) |
-| 7 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
+| 7 | "কে কে টাকা চেয়েছে?" → "হ্যাঁ" → "হ্যাঁ" | আম্মু asked for ৳১,৫০০ for ওষুধ. The first yes makes the payment draft and reads it back, the second pays it after checking it's you |
+| 8 | "বিদ্যুৎ বিল দাও, মিটার নম্বর ১২৩৪৫৬৭৮" → "হ্যাঁ" | Finds last month's bill with the sample company নদী বিদ্যুৎ, reads it back, pays it once. Next time "বিদ্যুৎ বিল দাও" is enough |
+| 9 | "করিমের কাছে ২০০ টাকা চাও" → "হ্যাঁ" | Sends করিম a request; no money moves |
+| 10 | "০১৭৮৮৮৮৮৮৮৮ নম্বরে ১০০ টাকা পাঠাও" → "হ্যাঁ", then "ওনাকে জানাও" | Says the number has no OmniPay and the money will wait 7 days, then opens Messages with an invitation. The demo's waiting money is never collected, so it comes back after 7 days |
+| 11 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
 After a question the mic reopens by itself, so there is no need to tap it again.
 
 ## Who you can pay
 
-People come from **the phone's own contacts**. OmniPay asks for them on the Send money screen, or when you say "allow contacts", and says first why. Each contact shows whether it has an OmniPay account. **Money can only go to OmniPay accounts:** sending to any other number is refused, before the draft, with an offer to recharge it instead. Recharges can go to any number. The demo account also has its sample contacts.
+People come from **the phone's own contacts**. OmniPay asks for them on the Send money screen, or when you say "allow contacts", and says first why. Each contact shows whether it has an OmniPay account. The demo account also has its sample contacts.
+
+**Money can go to any number.** If the number has no OmniPay account, OmniPay says so before you confirm: the money leaves your balance and **waits 7 days** for them to sign up with that number. They get it the moment they do, and you get a notification. If they don't, it comes back to you. After sending, "Tell them by SMS" (or saying "ওনাকে জানাও") opens your messages app with an invitation and a download link; you press send, from your own SIM. Up to 10 payments can wait at once. Money requests and AI apps only work with OmniPay accounts.
+
+## Requests and bills
+
+- **Request money** (Home → টাকা চান, or "রহিমের কাছে ৫০০ টাকা চাও"): pick an OmniPay contact or number, the amount and, if you like, what it's for. Nothing moves; they see it on their Home screen and in a notification, and can pay or decline it. Requests last 7 days, and you can cancel yours. When someone asks you, Home shows it under the balance and reads it out; paying goes through the same read-back, fraud check, yes and identity check as any payment, for exactly the amount asked.
+- **Bill payment** (Home → বিল পেমেন্ট, or "গ্যাস বিল দাও"): electricity, gas, water and internet, with **four made-up sample companies**. Enter the meter or customer number once; OmniPay finds last month's bill, reads it back and pays it, and remembers the number for next time. Each month's bill can be paid once. The server decides the amount, not the app.
 
 ## AI agents
 
@@ -178,7 +190,7 @@ Then rebuild the debug app; release builds only accept `https`. The API, analyst
 ## How money is protected
 
 In the app, `security/DraftManager.kt` is the only code path that can ask for a payment, for voice and manual flows alike. In order, it requires:
-1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance);
+1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance). For a bill, the amount comes from the server; for a money request, the receiver and amount are the request's and can't be changed;
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
@@ -194,6 +206,7 @@ Read-backs and success messages are built from the draft, not from model text.
 | Path | What |
 |---|---|
 | `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
+| `ui/screens/requests/`, `ui/screens/bills/` | Request money (ask, answer, pay) and bill payment |
 | `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `Sim` (the account's SIM in this phone), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
 | `kyc/` | Reading the NID, the face scan, face matching |
@@ -233,8 +246,10 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - An AI app's request waits 5 minutes. With notifications turned off, you only see it while OmniPay is open.
 - Push notifications need Google Play services, so phones without them (some Huawei phones, for example) only see requests with the app open.
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
-- Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
-- The money isn't real. There is no way to add or withdraw it, and money can only move between OmniPay accounts. **Next:** a licensed payment partner.
+- Account Health, Credit and Import Credit Data are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
+- The money isn't real. There is no way to add or withdraw it, and money sent to someone without OmniPay can only be collected by signing up. **Next:** a licensed payment partner.
+- The bill companies are samples with made-up bills. **Next:** real billers through a payment partner.
+- Money waiting for someone without OmniPay goes back only when the sender's account is next read (any app open does it), not exactly at 7 days.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
 - Every account starts with the same sample balance and history. The hotline number is fake.
 

@@ -221,7 +221,7 @@ class Nothing(BaseModel):
 
 class History(BaseModel):
     limit: int = Field(10, ge=1)
-    type: Literal["sent", "received", "recharge", "payment"] | None = None
+    type: Literal["sent", "received", "recharge", "payment", "bill"] | None = None
 
 
 class Number(BaseModel):
@@ -262,15 +262,16 @@ def get_balance(request: Request, agent: dict, _: Nothing) -> dict:
 
 @tool("list_transactions", "history", "Transactions", "The user's recent OmniPay transactions, newest first. Amounts in taka (৳).", History, {
     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10, "description": "How many, at most 50"},
-    "type": {"type": "string", "enum": ["sent", "received", "recharge", "payment"], "description": "Only this kind"}})
+    "type": {"type": "string", "enum": ["sent", "received", "recharge", "payment", "bill"], "description": "Only this kind"}})
 def list_transactions(request: Request, agent: dict, a: History) -> dict:
     with _db(request) as c:
         wallet.ensure(c, agent["owner"], agent["owner"])
         rows = c.execute(
-            "SELECT id, type, name_en, phone, amount, note, created_at FROM entries WHERE owner = %s AND (%s::text IS NULL OR type = %s) "
+            "SELECT id, type, name_en, phone, amount, note, status, created_at FROM entries WHERE owner = %s AND (%s::text IS NULL OR type = %s) "
             "ORDER BY created_at DESC, id LIMIT %s", (agent["owner"], a.type, a.type, min(a.limit, 50))).fetchall()
     return {"transactions": [{"id": r["id"], "type": r["type"], "name": r["name_en"], "phone": r["phone"], "amount_taka": r["amount"] / 100,
-                              "amount_text": wallet.money(r["amount"])[1], "note": r["note"], "time": r["created_at"].isoformat()} for r in rows]}
+                              "amount_text": wallet.money(r["amount"])[1], "note": r["note"], "time": r["created_at"].isoformat(),
+                              **({"status": {"held": "waiting for the receiver to join OmniPay", "returned": "returned: the receiver didn't join OmniPay in time"}[r["status"]]} if r["status"] != "done" else {})} for r in rows]}
 
 
 @tool("check_number", None, "Check a number", "Whether a Bangladeshi mobile number has an OmniPay account, and what OmniPay's fraud records "

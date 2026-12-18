@@ -115,8 +115,13 @@ def agent_request(owner: str, ident: str, kind: str, agent: str, minutes: int, a
     current.to(owner, data, minutes * 60)
 
 
+def news(owner: str, title_bn: str, title_en: str, body_bn: str, body_en: str) -> None:
+    """Something about the owner's money: it arrived, someone asks for some, a payment reached its receiver."""
+    current.to(owner, {"kind": "money", "title_bn": title_bn, "title_en": title_en, "body_bn": body_bn, "body_en": body_en}, 24 * 3600)
+
+
 def money_received(owner: str, body_bn: str, body_en: str) -> None:
-    current.to(owner, {"kind": "money", "title_bn": "টাকা পেয়েছেন", "title_en": "Money received", "body_bn": body_bn, "body_en": body_en}, 24 * 3600)
+    news(owner, "টাকা পেয়েছেন", "Money received", body_bn, body_en)
 
 
 @router.get("/v1/push/config", dependencies=FOR_APP)

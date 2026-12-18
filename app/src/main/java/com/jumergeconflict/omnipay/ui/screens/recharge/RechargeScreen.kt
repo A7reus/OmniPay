@@ -56,7 +56,7 @@ fun RechargeScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) {
             when (state.step) {
                 PayStep.CONFIRM -> ConfirmStep(state, vm) { back() }
-                PayStep.SUCCESS -> SuccessStep(state, c.ui, onDone)
+                PayStep.SUCCESS -> SuccessStep(state, c, onDone)
                 else -> RechargeForm(state, vm, account?.phone.orEmpty())
             }
         }

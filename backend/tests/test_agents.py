@@ -1,4 +1,4 @@
-"""Phone contacts and the OmniPay-only rule, then AI agents: OAuth, MCP, and the owner's approval in the app."""
+"""Phone contacts and which of them have OmniPay, then AI agents: OAuth, MCP, and the owner's approval in the app."""
 import base64
 import hashlib
 import re
@@ -48,19 +48,12 @@ def test_the_demo_world_counts_as_on_omnipay(client):
     assert [429] == [client.post("/v1/people/lookup", headers=APP, json={"phones": []}).status_code for _ in range(20)][-1:]
 
 
-def test_money_is_only_sent_to_omnipay_accounts(client, owner):
-    check = {"receiver": STRANGER, "amount_poisha": 500_00, "kind": "send", "device_id": "d"}
-    r = client.post("/v1/assess", headers=APP, json=check)
-    assert (r.status_code, r.json()) == (409, {"reason": "not_omnipay"})
-    assert assess(client, STRANGER, 50, "recharge")["level"] == "safe"  # any number can get airtime
-    on_omnipay(client, STRANGER)
+def test_money_to_a_number_without_omnipay_is_said_to_wait_before_the_user_confirms(client, owner):
     a = assess(client, STRANGER)
-    verify(client, "pin", pin=PIN, assessment_id=a["assessment_id"])
-    sql(client, "DELETE FROM people WHERE phone = %s", STRANGER)  # the account closed after the check
-    assert reason(pay(client, a)) == "not_omnipay"
-    r = assess(client, STRANGER, 50, "recharge")
-    verify(client, "pin", pin=PIN, assessment_id=r["assessment_id"])
-    assert pay(client, r).status_code == 201
+    assert (a["held"], a["held_days"]) == (True, RULES["held"]["days"])
+    assert assess(client, STRANGER, 50, "recharge")["held"] is False  # any number can get airtime
+    on_omnipay(client, STRANGER)
+    assert assess(client, STRANGER)["held"] is False
 
 
 # ---- Connecting an agent ----

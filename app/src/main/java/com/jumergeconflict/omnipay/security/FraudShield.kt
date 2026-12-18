@@ -2,6 +2,7 @@ package com.jumergeconflict.omnipay.security
 
 import android.util.Log
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.net.Backend
 import com.jumergeconflict.omnipay.net.HttpError
 import com.jumergeconflict.omnipay.util.Lang
@@ -17,32 +18,45 @@ import java.io.IOException
 
 enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED }
 
-/** [strong] means a face isn't enough to approve this payment, because it is a large one. [refusal]: the server won't allow it at all. */
-data class Risk(val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false, val refusal: AppError? = null) {
+/**
+ * [strong] means a face isn't enough to approve this payment, because it is a large one. [refusal]: the server won't allow it at all.
+ * [heldDays] above 0: the receiver has no OmniPay account yet, so the money would wait that many days for them to join.
+ */
+data class Risk(
+    val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false,
+    val refusal: AppError? = null, val heldDays: Int = 0,
+) {
     fun text(lang: Lang) = lang.pick(bn, en)
+    val held get() = heldDays > 0
 }
 
 enum class ReportResult { SENT, ALREADY_REPORTED, LIMIT_REACHED, FAILED }
 
 /** The fraud check on the server (see /backend). */
 interface FraudShield {
-    /** Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe". */
-    suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk?
+    /**
+     * Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe".
+     * [requestId]: the payment answers someone's request for money. [bill]: it pays that bill.
+     */
+    suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String? = null, bill: Bill? = null): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
     suspend fun lookUp(phone: String): Risk?
     suspend fun report(phone: String): ReportResult
 }
 
 class VigilClient(private val backend: Backend, private val deviceId: String) : FraudShield {
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long): Risk? = attempt {
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?): Risk? = attempt {
         val body = buildJsonObject {
             put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
-            put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge" })
+            put("kind", when (kind) { DraftKind.SEND -> "send"; DraftKind.QR_PAYMENT -> "payment"; DraftKind.RECHARGE -> "recharge"; DraftKind.BILL -> "bill" })
+            requestId?.let { put("request_id", it) }
+            bill?.let { b -> put("bill", buildJsonObject { put("biller", b.biller.key); put("account", b.account) }) }
         }
         try {
             parseRisk(backend.call("v1/assess", body, WAIT)).also { requireNotNull(it.assessmentId) { "No assessment id" } }
         } catch (e: HttpError) {
-            if (e.reason == "not_omnipay") Risk(RiskLevel.BLOCKED, refusal = Errors.NOT_ON_OMNIPAY) else throw e
+            // The bill was paid meanwhile, the request was taken back, …: said before the user confirms, not after.
+            if (e.code == 409 && e.reason != null) Risk(RiskLevel.BLOCKED, refusal = Errors.refused(e.reason!!)) else throw e
         }
     }
 
@@ -80,7 +94,8 @@ class VigilClient(private val backend: Backend, private val deviceId: String) : 
             val message = json["message"]?.jsonObject
             val reasons = json["reasons"]?.jsonArray?.map { it.jsonObject }.orEmpty()
             fun words(lang: String) = message?.text(lang) ?: reasons.joinToString(" ") { it.text(lang) }
-            return Risk(level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null }, json.text("strong") == "true")
+            val held = if (json.text("held") == "true") json.text("held_days").toIntOrNull() ?: 7 else 0
+            return Risk(level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null }, json.text("strong") == "true", heldDays = held)
         }
     }
 }

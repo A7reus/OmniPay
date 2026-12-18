@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
@@ -96,13 +97,14 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
     val more by c.ui.moreExpanded.collectAsStateWithLifecycle()
     val stale by c.account.stale.collectAsStateWithLifecycle()
     val unread = notices.count { !it.read }
+    val asking by c.asks.waiting.collectAsStateWithLifecycle(emptyList())
 
     ScreenSummary(
         c.ui,
         tr(
             "আপনি হোম স্ক্রিনে আছেন। ব্যালান্স ${BanglaFormat.money(account?.balance ?: 0, lang)}। এখান থেকে টাকা পাঠাতে, রিচার্জ করতে, AI এজেন্ট দেখতে বা QR স্ক্যান করতে পারেন।",
             "You're on the home screen. Your balance is ${BanglaFormat.money(account?.balance ?: 0, lang)}. You can send money, recharge, see AI agents or scan a QR code.",
-        ),
+        ) + asking.joinToString("") { " " + c.tools.describeAsk(it) },
     )
 
     Column(
@@ -132,6 +134,28 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
 
         BalanceCard(account?.balance, ui = c.ui, note = if (stale) tr("সার্ভারে পৌঁছানো যাচ্ছে না। এটা শেষ জানা ব্যালান্স।", "Can't reach the server. This is the last known balance.") else null)
 
+        // Someone is waiting for an answer: shown before anything else, and said in the screen's summary.
+        if (asking.isNotEmpty()) {
+            val touch = rememberTouch()
+            val first = asking.first()
+            Surface(
+                { open(Screen.REQUEST_MONEY) }, Modifier.fillMaxWidth().bouncy(touch, 0.97f), shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.secondaryContainer, interactionSource = touch,
+            ) {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    IconBadge(Icons.Rounded.RequestQuote, container = MaterialTheme.colorScheme.secondary)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (asking.size == 1) tr("${BanglaFormat.digits(first.nameBn, lang)} ${BanglaFormat.money(first.amount, lang)} চেয়েছেন", "${first.nameEn} asked for ${BanglaFormat.money(first.amount, lang)}")
+                            else tr("${BanglaFormat.toBangla("${asking.size}")}টা টাকার অনুরোধ", "${asking.size} money requests"),
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                        Text(tr("দেখতে চাপুন", "Tap to see"), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
         // One group: the pieces sit close together and only the outer corners are fully round.
         val scheme = MaterialTheme.colorScheme
         val big = MaterialTheme.shapes.extraLarge
@@ -139,19 +163,24 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
             TileRow(
                 { Tile(tr("টাকা পাঠান", "Send money"), Icons.AutoMirrored.Rounded.Send, it, small.copy(topStart = big.topStart), MaterialShapes.Sunny, scheme.primary, scheme.primaryContainer) { open(Screen.SEND_MONEY) } },
-                { Tile(tr("অ্যাকাউন্ট হেলথ", "Account health"), Icons.Rounded.MonitorHeart, it, small.copy(topEnd = big.topEnd), MaterialShapes.Cookie6Sided, badge = scheme.secondaryContainer, soon = true) { open(Screen.ACCOUNT_HEALTH) } },
+                { Tile(tr("টাকা চান", "Request money"), Icons.Rounded.RequestQuote, it, small.copy(topEnd = big.topEnd), MaterialShapes.Cookie6Sided, badge = scheme.secondaryContainer) { open(Screen.REQUEST_MONEY) } },
             )
             TileRow(
                 { Tile(tr("AI এজেন্ট", "AI agent"), Icons.Rounded.SmartToy, it, small, MaterialShapes.Clover4Leaf, badge = scheme.tertiaryContainer) { open(Screen.AI_AGENT) } },
-                { Tile(tr("ক্রেডিট ডেটা ইমপোর্ট", "Import credit data"), Icons.Rounded.CloudDownload, it, small, MaterialShapes.Pentagon, badge = scheme.secondaryContainer, soon = true) { open(Screen.IMPORT_CREDIT) } },
+                { Tile(tr("বিল পেমেন্ট", "Bill payment"), Icons.AutoMirrored.Rounded.ReceiptLong, it, small, MaterialShapes.Cookie12Sided, badge = scheme.secondaryContainer) { open(Screen.BILL_PAYMENT) } },
             )
             val spring = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
             AnimatedVisibility(more, enter = expandVertically(spring) + fadeIn(), exit = shrinkVertically(spring) + fadeOut()) {
-                TileRow(
-                    { Tile(tr("মোবাইল রিচার্জ", "Mobile recharge"), Icons.Rounded.PhoneAndroid, it, small, MaterialShapes.Cookie4Sided, badge = scheme.primaryContainer) { open(Screen.MOBILE_RECHARGE) } },
-                    { Tile(tr("বিল পেমেন্ট", "Bill payment"), Icons.AutoMirrored.Rounded.ReceiptLong, it, small, MaterialShapes.Cookie12Sided, badge = scheme.secondaryContainer, soon = true) { open(Screen.BILL_PAYMENT) } },
-                    { Tile(tr("আমার QR", "My QR"), Icons.Rounded.QrCode2, it, small, MaterialShapes.Slanted, badge = scheme.tertiaryContainer) { open(Screen.MY_QR) } },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+                    TileRow(
+                        { Tile(tr("মোবাইল রিচার্জ", "Mobile recharge"), Icons.Rounded.PhoneAndroid, it, small, MaterialShapes.Cookie4Sided, badge = scheme.primaryContainer) { open(Screen.MOBILE_RECHARGE) } },
+                        { Tile(tr("আমার QR", "My QR"), Icons.Rounded.QrCode2, it, small, MaterialShapes.Slanted, badge = scheme.tertiaryContainer) { open(Screen.MY_QR) } },
+                    )
+                    TileRow(
+                        { Tile(tr("অ্যাকাউন্ট হেলথ", "Account health"), Icons.Rounded.MonitorHeart, it, small, MaterialShapes.Pentagon, badge = scheme.secondaryContainer, soon = true) { open(Screen.ACCOUNT_HEALTH) } },
+                        { Tile(tr("ক্রেডিট ডেটা ইমপোর্ট", "Import credit data"), Icons.Rounded.CloudDownload, it, small, MaterialShapes.Pill, badge = scheme.secondaryContainer, soon = true) { open(Screen.IMPORT_CREDIT) } },
+                    )
+                }
             }
             val moreState = if (more) tr("খোলা", "Expanded") else tr("বন্ধ", "Collapsed")
             val arrow by animateFloatAsState(if (more) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "arrow")

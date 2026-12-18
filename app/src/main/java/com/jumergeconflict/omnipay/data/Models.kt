@@ -12,13 +12,19 @@ data class Account(
     val nameEn: String,
     val phone: String,
     val balance: Long,
+    /** The account last paid with each biller, as "electricity=12345678;gas=…", so the number needn't be said again. */
+    val billAccounts: String = "",
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+
+    fun billAccount(biller: Biller): String? =
+        billAccounts.split(";").map { it.split("=") }.firstOrNull { it.size == 2 && it[0] == biller.key }?.get(1)
 }
 
 /**
- * Someone to pay or recharge. From the phone's contacts ([fromPhone]), or, for the demo account, from the server.
- * Money can only be sent to an OmniPay account; [onOmniPay] is null until the server has said. Any number can be recharged.
+ * Someone to pay, ask for money or recharge. From the phone's contacts ([fromPhone]), or, for the demo account, from the server.
+ * [onOmniPay] is null until the server has said. Money sent to a number without OmniPay waits for it to sign up, and only an
+ * OmniPay account can be asked for money. Any number can be recharged.
  */
 @Entity(tableName = "contacts")
 data class Contact(
@@ -36,7 +42,8 @@ enum class TxnType(val key: String, val bn: String, val en: String) {
     SENT("sent", "টাকা পাঠানো", "Sent"),
     RECEIVED("received", "টাকা পেয়েছেন", "Received"),
     RECHARGE("recharge", "মোবাইল রিচার্জ", "Recharge"),
-    PAYMENT("payment", "পেমেন্ট", "Payment");
+    PAYMENT("payment", "পেমেন্ট", "Payment"),
+    BILL("bill", "বিল পেমেন্ট", "Bill payment");
 
     val isCredit get() = this == RECEIVED
 
@@ -45,7 +52,17 @@ enum class TxnType(val key: String, val bn: String, val en: String) {
     }
 }
 
-enum class TxnStatus(val bn: String, val en: String) { SUCCESS("সফল", "Successful"), FAILED("ব্যর্থ", "Failed") }
+/** [HELD]: sent to a number without OmniPay, waiting for it to sign up. [RETURNED]: it didn't in time, so the money came back. */
+enum class TxnStatus(val key: String, val bn: String, val en: String) {
+    SUCCESS("done", "সফল", "Successful"),
+    FAILED("failed", "ব্যর্থ", "Failed"),
+    HELD("held", "OmniPay খোলার অপেক্ষায়", "Waiting for them to join OmniPay"),
+    RETURNED("returned", "আপনার কাছে ফেরত এসেছে", "Came back to you");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: SUCCESS
+    }
+}
 
 @Entity(tableName = "transactions")
 data class Txn(
@@ -58,8 +75,75 @@ data class Txn(
     val timestamp: Long,
     val status: TxnStatus = TxnStatus.SUCCESS,
     val note: String? = null,
+    /** While [status] is HELD: when the money goes back to the sender if nobody has claimed it. */
+    val heldUntil: Long? = null,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+}
+
+enum class RequestStatus(val key: String, val bn: String, val en: String) {
+    PENDING("pending", "অপেক্ষায়", "Waiting"),
+    PAID("paid", "দেওয়া হয়েছে", "Paid"),
+    DECLINED("declined", "নাকচ হয়েছে", "Declined"),
+    CANCELLED("cancelled", "বাতিল", "Cancelled"),
+    EXPIRED("expired", "সময় শেষ", "Expired");
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: EXPIRED
+    }
+}
+
+/**
+ * Someone asking for money. [incoming]: they ask the owner, who can pay it like any payment or decline it; [phone] and the name
+ * are the asker's. Otherwise the owner asked them, and the name is what the owner calls them.
+ */
+@Entity(tableName = "money_requests")
+data class MoneyRequest(
+    @PrimaryKey val id: String,
+    val incoming: Boolean,
+    val phone: String,
+    val nameBn: String,
+    val nameEn: String,
+    val amount: Long,
+    val note: String? = null,
+    val status: RequestStatus = RequestStatus.PENDING,
+    val createdAt: Long,
+    val expiresAt: Long,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+}
+
+/** The sample companies whose bills can be paid. The same list as backend/vigil/bills.py; nothing real is paid. */
+enum class Biller(val key: String, val kindBn: String, val kindEn: String, val bn: String, val en: String, val numberBn: String, val numberEn: String) {
+    ELECTRICITY("electricity", "বিদ্যুৎ", "Electricity", "নদী বিদ্যুৎ", "Nodi Electric", "মিটার নম্বর", "Meter number"),
+    GAS("gas", "গ্যাস", "Gas", "শাপলা গ্যাস", "Shapla Gas", "গ্রাহক নম্বর", "Customer number"),
+    WATER("water", "পানি", "Water", "মেঘ পানি", "Megh Water", "হিসাব নম্বর", "Account number"),
+    INTERNET("internet", "ইন্টারনেট", "Internet", "তারা নেট", "Tara Net", "গ্রাহক আইডি", "Customer ID");
+
+    fun name(lang: Lang) = lang.pick(bn, en)
+    fun number(lang: Lang) = lang.pick(numberBn, numberEn)
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key?.lowercase() }
+        /** 6 to 12 digits, like the server wants. */
+        fun validAccount(text: String) = text.length in 6..12 && text.all { it in '0'..'9' }
+    }
+}
+
+/** Last month's bill of one account, as the server worked it out. [phone] is the company's OmniPay account, which is paid. */
+data class Bill(
+    val biller: Biller,
+    val phone: String,
+    val account: String,
+    val customerBn: String,
+    val customerEn: String,
+    val monthBn: String,
+    val monthEn: String,
+    val amount: Long,
+    val paid: Boolean,
+) {
+    fun customer(lang: Lang) = lang.pick(customerBn, customerEn)
+    fun month(lang: Lang) = lang.pick(monthBn, monthEn)
 }
 
 @Entity(tableName = "notifications")

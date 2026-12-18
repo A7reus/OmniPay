@@ -53,6 +53,8 @@ import com.jumergeconflict.omnipay.ui.screens.qr.MyQrScreen
 import com.jumergeconflict.omnipay.ui.screens.qr.QrPayScreen
 import com.jumergeconflict.omnipay.ui.screens.qr.ScanQrScreen
 import com.jumergeconflict.omnipay.ui.screens.recharge.RechargeScreen
+import com.jumergeconflict.omnipay.ui.screens.requests.RequestMoneyScreen
+import com.jumergeconflict.omnipay.ui.screens.bills.BillScreen
 import com.jumergeconflict.omnipay.ui.screens.send.SendMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SettingsScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SupportScreen
@@ -72,7 +74,7 @@ private val Screen.tabIcon
 private val AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs
     get() = listOf(initialState, targetState).all { Screen.fromKey(it.destination.route)?.isTab == true }
 
-private val LIVE = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS)
+private val LIVE = setOf(Screen.HOME, Screen.ACTIVITIES, Screen.NOTIFICATIONS, Screen.REQUEST_MONEY)
 private const val REFRESH_MS = 30_000L
 
 private fun NavHostController.open(screen: Screen) = navigate(screen.key) {
@@ -146,6 +148,8 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.ACCOUNT.key) { AccountScreen(c, back, open) }
             composable(Screen.SEND_MONEY.key) { SendMoneyScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MOBILE_RECHARGE.key) { RechargeScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.REQUEST_MONEY.key) { RequestMoneyScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.BILL_PAYMENT.key) { BillScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.QR_PAY.key) { QrPayScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MY_QR.key) { MyQrScreen(c, back) }
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }
@@ -156,7 +160,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
                 back()
             } }
             composable(Screen.CREDIT.key) { ComingSoonScreen(c, Screen.CREDIT, null) }
-            listOf(Screen.ACCOUNT_HEALTH, Screen.IMPORT_CREDIT, Screen.BILL_PAYMENT).forEach { s ->
+            listOf(Screen.ACCOUNT_HEALTH, Screen.IMPORT_CREDIT).forEach { s ->
                 composable(s.key) { ComingSoonScreen(c, s, back) }
             }
         }

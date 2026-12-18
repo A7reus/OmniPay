@@ -39,6 +39,8 @@ object KeywordFallback {
         listOf("সেটিং", "setting") to nav("settings"),
         listOf("আমার অ্যাকাউন্ট", "আমার একাউন্ট", "my account", "প্রোফাইল", "profile") to nav("account"),
         listOf("রিচার্জ", "recharge") to nav("mobile_recharge"),
+        listOf("টাকা চা", "টাকার অনুরোধ", "রিকোয়েস্ট", "request money", "money request", "ask for money") to Command("list_money_requests"),
+        listOf("বিল", "bill") to nav("bill_payment"),
         listOf("পাঠা", "সেন্ড", "send") to nav("send_money"),
         listOf("এজেন্ট", "agent", "claude", "ক্লড", "mcp") to nav("ai_agent"),
         listOf("অ্যাক্টিভিটি", "activit") to nav("activities"),

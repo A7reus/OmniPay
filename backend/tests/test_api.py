@@ -7,8 +7,8 @@ STRANGER = "01799999999"  # has no OmniPay account unless a test gives it one
 NEW = CONTACTS[7]  # in the demo account's world, but it never paid them
 
 
-def assess(client, receiver, taka=500, kind="send", headers=APP, device="phone-1"):
-    r = client.post("/v1/assess", headers=headers, json={"receiver": receiver, "amount_poisha": taka * 100, "kind": kind, "device_id": device})
+def assess(client, receiver, taka=500, kind="send", headers=APP, device="phone-1", **more):
+    r = client.post("/v1/assess", headers=headers, json={"receiver": receiver, "amount_poisha": round(taka * 100), "kind": kind, "device_id": device, **more})
     assert r.status_code == 200, r.text
     return r.json()
 

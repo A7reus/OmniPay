@@ -2,6 +2,18 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.10.0 (2026-12-18)
+
+### New
+- **Send money to any number.** If the number has no OmniPay account, OmniPay says so before you confirm: the money waits 7 days for them to sign up with that number, reaches them the moment they do, and otherwise comes back to you. "Tell them by SMS", or saying "ওনাকে জানাও", opens your messages app with an invitation. Activity shows what is waiting and what came back.
+- **Request money.** Ask an OmniPay account for money from Home or by voice ("করিমের কাছে ২০০ টাকা চাও"). They see it on Home, hear it read out and get a notification, and can pay it, for exactly that amount, through the usual read-back and identity check, or decline it. "কে কে টাকা চেয়েছে?" reads out who is asking, and "yes" pays the first one. Requests last 7 days and can be cancelled.
+- **Bill payment.** Electricity, gas, water and internet bills with four made-up sample companies. OmniPay finds last month's bill from the meter or customer number, reads it back and pays it once, and remembers the number for next time ("বিদ্যুৎ বিল দাও").
+
+### Changed
+- Home: Request money and Bill payment are on the first rows; Account health and Import credit data moved under More.
+- The money notification channel is now "Money and requests".
+- AI apps can still only send money to OmniPay accounts.
+
 ## 0.9.0 (2026-12-18)
 
 ### New

@@ -69,7 +69,7 @@ An AI app asks for these when it connects, and OmniPay reads them out before you
 
 - **Nothing moves without your face or fingerprint** in the app.
 - **Requests expire** after 5 minutes if you don't answer.
-- **Money only goes to OmniPay accounts.** Recharges can go to any number.
+- **An AI app can only send money to OmniPay accounts,** though you yourself can send to any number from the app. Recharges can go to any number.
 - **The usual rules apply:** the same fraud checks and limits as payments you make yourself.
 - **Check the code.** An AI app chooses its own name, so the name alone proves nothing. Only approve a connection if you started it and the code matches.
 - **An AI app can have 3 requests waiting at once,** and you get at most 5 connection requests an hour.

@@ -9,6 +9,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import com.jumergeconflict.omnipay.ui.components.open
+import com.jumergeconflict.omnipay.ui.components.text
 import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import com.jumergeconflict.omnipay.ui.components.hideMoney
 import androidx.compose.animation.AnimatedVisibility
@@ -75,10 +76,10 @@ fun OmniPayRoot(c: AppContainer) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it is UiEvent.OpenPhone) launch {
+            if (it is UiEvent.OpenPhone || it is UiEvent.Invite) launch {
                 delay(500) // the answer is on its way to the voice
                 withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
-                context.open(it.page)
+                if (it is UiEvent.OpenPhone) context.open(it.page) else if (it is UiEvent.Invite) context.text(it.phone, it.text)
             }
         }
     }

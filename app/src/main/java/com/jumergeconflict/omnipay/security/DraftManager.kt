@@ -1,6 +1,7 @@
 package com.jumergeconflict.omnipay.security
 
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
@@ -12,7 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-enum class DraftKind { SEND, RECHARGE, QR_PAYMENT }
+enum class DraftKind { SEND, RECHARGE, QR_PAYMENT, BILL }
 
 data class Draft(
     val id: String,
@@ -26,8 +27,15 @@ data class Draft(
     val createdAt: Long = 0,
     /** What the server's fraud check said. Its id is also what the owner approves and what gets paid. */
     val risk: Risk,
+    /** The request for money this pays, if any. */
+    val requestId: String? = null,
+    /** The bill this pays, for [DraftKind.BILL]. */
+    val bill: Bill? = null,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+
+    /** Who is paid, in a few words: the company for a bill, otherwise the name, or the number when there is no name. */
+    fun payee(lang: Lang) = if (name(lang) == phone) BanglaFormat.digits(phone, lang) else name(lang)
 
     /** The read-back. Built from the draft itself, never from text the LLM wrote. */
     fun readBack(lang: Lang): String {
@@ -41,10 +49,17 @@ data class Draft(
                 "$number নম্বরে, ${operator?.bn.orEmpty()}, $money রিচার্জ করবেন?",
                 "Recharge $number, ${operator?.en.orEmpty()}, with $money?",
             )
+            DraftKind.BILL -> bill?.let { b ->
+                val account = BanglaFormat.digits(b.account, lang)
+                lang.pick(
+                    "${b.biller.bn}, ${b.biller.numberBn} $account, ${b.customerBn}। ${b.monthBn} মাসের বিল $money। দেবেন?",
+                    "${b.biller.en}, ${b.biller.numberEn} $account, ${b.customerEn}. Pay the ${b.monthEn} bill of $money?",
+                )
+            }.orEmpty()
         }
         // The warning comes first, so it is heard before the question.
         val warning = risk.text(lang).let { if (it.isEmpty()) "" else "$it " }
-        return warning + what + if (risk.strong) lang.pick(
+        return warning + waits(lang) + what + if (risk.strong) lang.pick(
             " \"হ্যাঁ\" বলুন, তারপর ফিঙ্গারপ্রিন্ট বা PIN দিয়ে ভেরিফাই করুন।",
             " Say \"yes\", then verify with your fingerprint or PIN.",
         ) else lang.pick(
@@ -52,6 +67,12 @@ data class Draft(
             " Say \"yes\", then verify that it's you.",
         )
     }
+
+    /** For a number without OmniPay: where the money goes, said before the question so the yes is an informed one. */
+    fun waits(lang: Lang): String = if (!risk.held) "" else lang.pick(
+        "এই নম্বরে এখনো OmniPay নেই। টাকাটা ${BanglaFormat.toBangla("${risk.heldDays}")} দিন ওনার অপেক্ষায় থাকবে। এর মধ্যে এই নম্বরে OmniPay না খুললে আপনার কাছে ফিরে আসবে। ",
+        "This number has no OmniPay account yet. The money waits ${risk.heldDays} days for them to join, and comes back to you if they don't. ",
+    )
 }
 
 /** The account side of a payment. [execute] must pay a draft at most once, however often it is tried. */
@@ -99,12 +120,14 @@ class DraftManager(
         amount: Long,
         note: String? = null,
         operator: PhoneOperator? = null,
+        requestId: String? = null,
+        bill: Bill? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        val risk = shield.assess(kind, phone, amount, requestId, bill) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
         risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
-        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk)
+        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill)
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
     }
@@ -125,7 +148,7 @@ class DraftManager(
         val money = BanglaFormat.money(draft.amount, lang)
         val auth = biometrics.authenticate(
             title = lang.pick("পেমেন্ট ভেরিফাই করুন", "Verify payment"),
-            subtitle = "${if (draft.name(lang) == draft.phone) BanglaFormat.digits(draft.phone, lang) else draft.name(lang)} · $money",
+            subtitle = "${draft.payee(lang)} · $money",
             approves = draft.risk.assessmentId, strong = draft.risk.strong,
         )
         when (auth) {
@@ -187,6 +210,11 @@ object Errors {
         "not_omnipay" -> NOT_ON_OMNIPAY
         "no_request" -> AGENT_REQUEST_GONE
         "verify_first" -> NOT_VERIFIED
+        "request_changed" -> AGENT_REQUEST_GONE
+        "bill_paid" -> BILL_PAID
+        "bill_changed" -> BILL_CHANGED
+        "too_many_held" -> TOO_MANY_WAITING
+        "too_many" -> TOO_MANY_ASKS
         else -> REFUSED
     }
 
@@ -208,10 +236,19 @@ object Errors {
     val BIOMETRIC_CANCELLED = AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই টাকা কাটা হয়নি।", "Not verified, so no money was moved.")
     val INVALID_NUMBER = AppError("INVALID_NUMBER", "মোবাইল নম্বরটা ঠিক নেই। ১১ ডিজিটের নম্বর দিন।", "That mobile number isn't valid. Use an 11-digit number.")
     val INVALID_QR = AppError("INVALID_QR", "এটা OmniPay-র QR কোড নয়।", "That isn't an OmniPay QR code.")
+    /** Only an OmniPay account can be asked for money. Sending to any number works: the money waits for it. */
     val NOT_ON_OMNIPAY = AppError(
         "NOT_ON_OMNIPAY",
-        "এই নম্বরে OmniPay অ্যাকাউন্ট নেই, তাই টাকা পাঠানো যাবে না। চাইলে এই নম্বরে মোবাইল রিচার্জ করতে পারেন।",
-        "This number has no OmniPay account, so money can't be sent to it. You can recharge it instead.",
+        "এই নম্বরে OmniPay অ্যাকাউন্ট নেই, তাই টাকা চাওয়া যাবে না। চাইলে ওনাকে টাকা পাঠাতে পারেন: OmniPay খোলা পর্যন্ত সেটা অপেক্ষা করবে।",
+        "This number has no OmniPay account, so you can't ask it for money. You can still send money to it: it waits until they join.",
     )
+    val BILL_PAID = AppError("BILL_PAID", "এই বিল আগেই দেওয়া হয়েছে। টাকা কাটা হয়নি।", "This bill has already been paid. No money was moved.")
+    val BILL_CHANGED = AppError("BILL_CHANGED", "বিলটা বদলে গেছে। আবার দেখে নিন।", "The bill has changed. Please look it up again.")
+    val TOO_MANY_WAITING = AppError(
+        "TOO_MANY_WAITING",
+        "OmniPay নেই এমন নম্বরে পাঠানো অনেক টাকা এখনো অপেক্ষায় আছে। সেগুলো পৌঁছালে বা ফিরে এলে আবার পাঠান।",
+        "Too much of your money is already waiting for people to join OmniPay. Try again once some of it has arrived or come back.",
+    )
+    val TOO_MANY_ASKS = AppError("TOO_MANY_ASKS", "আজ অনেকবার টাকা চেয়েছেন। কাল আবার চেষ্টা করুন।", "You've asked for money too many times today. Please try again tomorrow.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

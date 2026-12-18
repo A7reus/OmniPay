@@ -54,6 +54,8 @@ import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialShapes
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.jumergeconflict.omnipay.data.Txn
+import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
@@ -206,19 +209,37 @@ val TxnType.icon
         TxnType.RECEIVED -> Icons.Rounded.CallReceived
         TxnType.RECHARGE -> Icons.Rounded.PhoneAndroid
         TxnType.PAYMENT -> Icons.Rounded.Storefront
+        TxnType.BILL -> Icons.AutoMirrored.Rounded.ReceiptLong
     }
+
+/** Money that went to a number without OmniPay: still waiting for them, or back with the sender. */
+@Composable
+fun waitingText(txn: Txn): String? {
+    val lang = LocalLang.current
+    return when (txn.status) {
+        TxnStatus.HELD -> txn.heldUntil?.let { until ->
+            tr("${BanglaFormat.dateTime(until, lang).substringBefore(',')} পর্যন্ত ওনার OmniPay খোলার অপেক্ষায়। না খুললে আপনার কাছে ফিরে আসবে।",
+                "Waiting for them to join OmniPay until ${BanglaFormat.dateTime(until, lang).substringBefore(',')}. If they don't, it comes back to you.")
+        } ?: lang.pick(txn.status.bn, txn.status.en)
+        TxnStatus.RETURNED -> tr("উনি OmniPay না খোলায় টাকাটা আপনার কাছে ফিরে এসেছে।", "They didn't join OmniPay in time, so the money came back to you.")
+        else -> null
+    }
+}
 
 @Composable
 fun TxnRow(txn: Txn, shapes: ListItemShapes, onClick: (() -> Unit)? = null) {
     val lang = LocalLang.current
     val credit = txn.type.isCredit
+    val back = txn.status == TxnStatus.RETURNED // it left and came back, so it counts neither way
+    val status = lang.pick(txn.status.bn, txn.status.en).takeIf { txn.status == TxnStatus.HELD || back }
     ListRow(
-        shapes, BanglaFormat.digits(txn.name(lang), lang), supporting = "${lang.pick(txn.type.bn, txn.type.en)} · ${BanglaFormat.dateTime(txn.timestamp, lang).substringBefore(',')}", // the time is in the details
-        leading = { IconBadge(txn.type.icon, container = if (credit) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) },
+        shapes, BanglaFormat.digits(txn.name(lang), lang),
+        supporting = listOfNotNull(lang.pick(txn.type.bn, txn.type.en), status, BanglaFormat.dateTime(txn.timestamp, lang).substringBefore(',')).joinToString(" · "), // the time is in the details
+        leading = { IconBadge(if (txn.status == TxnStatus.HELD) Icons.Rounded.HourglassTop else txn.type.icon, container = if (credit) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) },
         trailing = {
             Text(
-                (if (credit) "+" else "-") + BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.titleMediumEmphasized,
-                color = if (credit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                (if (back) "" else if (credit) "+" else "-") + BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.titleMediumEmphasized,
+                color = if (credit) MaterialTheme.colorScheme.primary else if (back) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
         },
         onClickLabel = tr("বিস্তারিত দেখুন", "See details"), onClick = onClick,
@@ -230,6 +251,18 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.SEND -> tr("টাকা পাঠানো", "Send money")
     DraftKind.RECHARGE -> tr("মোবাইল রিচার্জ", "Mobile recharge")
     DraftKind.QR_PAYMENT -> tr("QR পেমেন্ট", "QR payment")
+    DraftKind.BILL -> tr("বিল পেমেন্ট", "Bill payment")
+}
+
+/** Something to know before saying yes that isn't a warning, such as money that will wait for its receiver. */
+@Composable
+fun InfoNotice(text: String, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, MaterialTheme.shapes.large, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) {
+        Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.HourglassTop, null)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 /** The fraud warning. Never colour alone: an icon and the words carry the meaning. */
@@ -259,12 +292,21 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
             Text(BanglaFormat.money(draft.amount, lang), style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(8.dp))
-        if (draft.name(lang) != draft.phone) LabelValue(tr("প্রাপক", "To"), draft.name(lang))
-        LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(draft.phone, lang))
-        draft.operator?.let { LabelValue(tr("অপারেটর", "Operator"), lang.pick(it.bn, it.en)) }
-        draft.note?.let { LabelValue(tr("নোট", "Note"), it) }
+        val bill = draft.bill
+        if (bill != null) {
+            LabelValue(tr("কোম্পানি", "Company"), bill.biller.name(lang))
+            LabelValue(bill.biller.number(lang), BanglaFormat.digits(bill.account, lang))
+            LabelValue(tr("গ্রাহক", "Customer"), bill.customer(lang))
+            LabelValue(tr("মাস", "Month"), bill.month(lang))
+        } else {
+            if (draft.name(lang) != draft.phone) LabelValue(tr("প্রাপক", "To"), draft.name(lang))
+            LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(draft.phone, lang))
+            draft.operator?.let { LabelValue(tr("অপারেটর", "Operator"), lang.pick(it.bn, it.en)) }
+            draft.note?.let { LabelValue(tr("নোট", "Note"), it) }
+        }
         LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
         draft.risk.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
+        if (draft.risk.held) { Spacer(Modifier.height(12.dp)); InfoNotice(draft.waits(lang).trim()) }
         Spacer(Modifier.height(16.dp))
         YesNo(tr("কনফার্ম", "Confirm"), onConfirm, tr("বাতিল", "Cancel"), onCancel, enabled = enabled, loading = loading)
     }
@@ -306,8 +348,10 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(8.dp))
         LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
-        if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
+        if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
+        else if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
         LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
         LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
+        waitingText(txn)?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
     }
 }

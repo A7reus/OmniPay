@@ -198,9 +198,11 @@ def test_the_demo_account_is_private_to_one_install_and_pays_nobody_real(client)
     client.post("/v1/demo", headers=other)
     friend = logged_in(client, FRIEND)
     before = balance(client, friend)
-    assert client.post("/v1/assess", headers=APP, json={"receiver": FRIEND, "amount_poisha": 500_00, "kind": "send", "device_id": "d"}).json() == {"reason": "not_omnipay"}
-    assert pay(client, assess(client, CONTACTS[0], 500)).status_code == 201  # it has no PIN to ask for
-    assert (balance(client), balance(client, other), balance(client, friend)) == (START_POISHA - 500_00, START_POISHA, before)
+    real = assess(client, FRIEND, 500)
+    assert real["held"]  # outside its sample world, a number is as good as one without OmniPay
+    assert pay(client, real).status_code == pay(client, assess(client, CONTACTS[0], 500)).status_code == 201  # it has no PIN to ask for
+    assert (balance(client), balance(client, other), balance(client, friend)) == (START_POISHA - 1000_00, START_POISHA, before)
+    assert sql(client, "SELECT claimable FROM held")[0] == {"claimable": False}
     assert me(client)["account"]["phone"] == ME
     assert [c["phone"] for c in me(client)["contacts"]] == CONTACTS
     assert client.put("/v1/me/name", headers=APP, json={"name": "Someone"}).status_code == 409
