@@ -116,7 +116,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         begun = true
         _state.value = AuthState(if (registered) AuthStep.LOGIN else AuthStep.WELCOME)
         if (registered) viewModelScope.launch {
-            _state.update { it.copy(phone = c.account.get().phone) }
+            val known = c.account.cached()?.phone ?: return@launch // the phone no longer knows whose it was: the number is typed
+            _state.update { it.copy(phone = known) }
             if (c.ui.tryFace.value) logIn() // no number to type on a phone that knows them
         }
     }
@@ -286,7 +287,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
 
     fun stopSim() { afterSim = null; _state.update { it.copy(checkingSim = false) } }
 
-    suspend fun onThisPhone(phone: String) = c.session.current.registered && c.account.get().phone == phone
+    suspend fun onThisPhone(phone: String) = c.session.current.registered && c.account.cached()?.phone == phone
 
     fun stopVerifying(error: AppError? = null) {
         _state.update { it.copy(verifying = false, error = null) }

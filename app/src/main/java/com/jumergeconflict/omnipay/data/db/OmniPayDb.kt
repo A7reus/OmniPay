@@ -73,7 +73,7 @@ interface MoneyRequestDao {
 /** A copy of what the server last said, so there is something to show at once and without internet. The server's version always wins. */
 @Database(
     entities = [Account::class, Contact::class, Txn::class, Notice::class, AgentLink::class, AgentRequest::class, MoneyRequest::class],
-    version = 4, // only a copy of the server's data, so a new version simply starts empty
+    version = 4, // only a copy of the server's data, but keep it across updates (MIGRATIONS): it says whose face opens the app
     exportSchema = false,
 )
 abstract class OmniPayDb : RoomDatabase() {
@@ -84,3 +84,10 @@ abstract class OmniPayDb : RoomDatabase() {
     abstract fun agents(): AgentDao
     abstract fun moneyRequests(): MoneyRequestDao
 }
+
+/** Without these an update starts the copy empty, and the app has to ask the server whose it is before it can open (cachedAccount). */
+val MIGRATIONS = arrayOf(
+    object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = db.execSQL("ALTER TABLE contacts ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0")
+    },
+)

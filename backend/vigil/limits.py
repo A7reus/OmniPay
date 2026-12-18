@@ -52,7 +52,7 @@ def listed(c: db.Connection, owner: str) -> list[dict]:
     for group, rule in LIMITS.items():
         u = used(c, owner, group)
         bn, en = NAMES[group]
-        out.append({"kind": group, "name_bn": bn, "name_en": en, "per_payment": RULES["payments"]["max_taka"] * 100,
+        out.append({"kind": group, "name_bn": bn, "name_en": en, "per_payment": RULES["payments"]["recharge_max_taka" if group == "recharge" else "max_taka"] * 100,
                     "day": rule["day_taka"] * 100, "day_used": u["day"], "day_count": rule["day_count"], "day_count_used": u["day_count"],
                     "month": rule["month_taka"] * 100, "month_used": u["month"]})
     return out

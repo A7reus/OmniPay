@@ -18,6 +18,9 @@ Versions follow [semantic versioning](https://semver.org).
 - Starting the demo over also resets favourites, repeating payments and cashback.
 - Earlier versions of the app can't read histories with cashback in them: update to this one.
 
+### Fixed
+- Updating the app no longer leaves a blank screen. The copy of the account kept on the phone now survives updates, and if it is ever missing, the app asks the server, or for the number to log in again, instead of waiting forever.
+
 ## 0.10.0 (2026-12-18)
 
 ### New

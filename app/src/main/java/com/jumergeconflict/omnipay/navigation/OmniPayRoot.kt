@@ -59,6 +59,9 @@ import com.jumergeconflict.omnipay.ui.theme.OmniPayTheme
 import com.jumergeconflict.omnipay.ui.theme.pageColor
 import com.jumergeconflict.omnipay.voice.SpeechState
 import com.jumergeconflict.omnipay.ui.screens.everyday.StatementPdf
+import com.jumergeconflict.omnipay.data.Account
+import com.jumergeconflict.omnipay.ui.components.Loading
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -115,7 +118,7 @@ fun OmniPayRoot(c: AppContainer) {
 /** The SIM proved for the account isn't in the phone, or never was (an account from before 0.9.0). Only that SIM opens the app again. */
 @Composable
 private fun AccountSim(c: AppContainer, s: Session) {
-    val account by c.account.account.collectAsStateWithLifecycle(null)
+    val account = cachedAccount(c)
     val scope = rememberCoroutineScope()
     account?.let { a ->
         key(a.phone) {
@@ -125,6 +128,18 @@ private fun AccountSim(c: AppContainer, s: Session) {
             )
         }
     }
+}
+
+/**
+ * The account kept on the phone, which says whose face to look for. It is missing after an update that changed how it is kept, or
+ * after the app's data was cleared: then the server says it, and if even the server can't, the owner logs in again with their number.
+ */
+@Composable
+private fun cachedAccount(c: AppContainer): Account? {
+    val account by c.account.account.collectAsStateWithLifecycle(null)
+    LaunchedEffect(Unit) { if (c.account.cached() == null && !c.account.refresh(0) && c.account.cached() == null) c.session.logOut() }
+    if (account == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
+    return account
 }
 
 /** Opening the app: finds the owner by their face, so they don't have to do anything. */
@@ -137,7 +152,7 @@ private fun Locked(c: AppContainer) {
 
 @Composable
 private fun OwnerCheck(c: AppContainer, title: String?, subtitle: String, approves: String?, strong: Boolean, onCancel: (() -> Unit)?, agentRequest: String? = null, onOk: () -> Unit) {
-    val account by c.account.account.collectAsStateWithLifecycle(null)
+    val account = cachedAccount(c)
     val scope = rememberCoroutineScope()
     account?.let { a ->
         // The account was deleted on the server: start over.

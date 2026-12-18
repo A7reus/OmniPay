@@ -84,7 +84,7 @@ object StatementPdf {
         val cols = floatArrayOf(MARGIN, MARGIN + 110, MARGIN + 330, W - MARGIN - 90)
         fun header() {
             listOf(lang.pick("তারিখ", "Date"), lang.pick("বিবরণ", "Details"), lang.pick("ধরন", "Type"), lang.pick("টাকা", "Amount")).forEachIndexed { i, h ->
-                text(canvas(), h, cols[i], y, 9f, bold, GREY)
+                if (i < 3) text(canvas(), h, cols[i], y, 9f, bold, GREY) else text(canvas(), h, cols[i], y, 9f, bold, GREY, width = 90, align = Layout.Alignment.ALIGN_OPPOSITE)
             }
             y += 16
             canvas().drawLine(MARGIN, y, W - MARGIN, y, Paint().apply { color = LINE })
@@ -134,9 +134,9 @@ object StatementPdf {
         return layout.height.toFloat()
     }
 
-    private val BRAND = Color.rgb(0x5B, 0x3C, 0xC4)
+    private val BRAND = Color.rgb(0x29, 0x6A, 0x48) // the app's primary
     private val GREEN = Color.rgb(0x1B, 0x7F, 0x3B)
     private val GREY = Color.rgb(0x5F, 0x5F, 0x68)
-    private val TINT = Color.rgb(0xF1, 0xEC, 0xFB)
+    private val TINT = Color.rgb(0xE8, 0xF3, 0xEC)
     private val LINE = Color.rgb(0xE3, 0xE1, 0xE8)
 }

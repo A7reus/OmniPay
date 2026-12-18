@@ -14,6 +14,7 @@ import com.jumergeconflict.omnipay.agent.PendingActions
 import com.jumergeconflict.omnipay.agent.ToolExecutor
 import com.jumergeconflict.omnipay.data.AndroidPhoneBook
 import com.jumergeconflict.omnipay.data.PhoneBook
+import com.jumergeconflict.omnipay.data.db.MIGRATIONS
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.data.repo.AccountRepo
 import com.jumergeconflict.omnipay.data.repo.AgentRepo
@@ -74,7 +75,7 @@ class OmniPayApp : Application() {
 
     val container by lazy {
         AppContainer(
-            db = Room.databaseBuilder(this, OmniPayDb::class.java, "omnipay.db").fallbackToDestructiveMigration(dropAllTables = true).build(),
+            db = Room.databaseBuilder(this, OmniPayDb::class.java, "omnipay.db").addMigrations(*MIGRATIONS).fallbackToDestructiveMigration(dropAllTables = true).build(),
             store = settingsStore,
             identity = ServerIdentity(backend),
             fingerprint = fingerprint,

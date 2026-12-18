@@ -95,6 +95,7 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
 
     /** The copy on this phone. There is one once someone has logged in. */
     suspend fun get(): Account = checkNotNull(db.account().get()) { "Nobody has logged in" }
+    suspend fun cached(): Account? = db.account().get()
 
     suspend fun refresh(maxAgeMs: Long = 5_000): Boolean = books.refresh(maxAgeMs)
 
