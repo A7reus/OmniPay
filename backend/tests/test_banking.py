@@ -57,6 +57,7 @@ def test_a_bank_transfer_needs_the_money_in_the_wallet(client):
 def test_cash_out_is_at_an_agent_and_has_a_fee(client):
     assert reason(money(client, "cash_out", 1000, receiver=CONTACTS[0])) == "not_agent"
     a = money(client, "cash_out", 1000, receiver=AGENT.phone).json()
+    assert "NEW_RECEIVER" not in [r["code"] for r in a["reasons"]]  # an agent of OmniPay's own, not a stranger
     assert a["fee_poisha"] == 15_00, a
     r = pay(client, a)
     assert r.status_code == 201, (a, r.text)

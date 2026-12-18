@@ -15,6 +15,7 @@ Versions follow [semantic versioning](https://semver.org).
 ### Changed
 - Activity shows the cash-out charge and the remittance incentive as their own entries, and the bank account or exchange rate on each.
 - Add money, transfer to bank, cash out and cash in each have daily and monthly limits.
+- Paying a bill, a store seller, a charity or an agent for the first time no longer warns "you have never sent money to this number": the server has already checked it is one of OmniPay's own.
 - Earlier versions of the app leave the charges and incentives out of Activity: update to this one.
 
 ## 0.12.0 (2026-12-18)

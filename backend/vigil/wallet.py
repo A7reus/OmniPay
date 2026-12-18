@@ -164,6 +164,10 @@ def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_po
         # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
         if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment', 'cash_out') LIMIT 1", (my.owner, receiver)).fetchone():
             features["new_receiver"] = 0.0
+        # A biller, seller, charity or agent has been checked to be one of OmniPay's own by now (main.assess): paying one for the
+        # first time is no sign of a scam, so it isn't said to be.
+        if kind in ("bill", "purchase", "donation", "cash_out"):
+            features["new_receiver"] = 0.0
         result = risk.assess(db.record(c, my.phone), db.record(c, receiver), features, model)
     ident = db.save_assessment(c, {"owner": my.owner, "sender": my.phone, "receiver": receiver, "amount_poisha": amount_poisha, "kind": kind, "device_id": device_id,
                                    "level": result["level"], "score": result["score"], "reasons": [r["code"] for r in result["reasons"]], "features": features, "ref": ref})
