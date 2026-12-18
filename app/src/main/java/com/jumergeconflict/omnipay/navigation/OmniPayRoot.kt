@@ -42,6 +42,8 @@ import com.jumergeconflict.omnipay.security.BiometricResult
 import com.jumergeconflict.omnipay.ui.components.LocalCameraPaused
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.rememberContactsAccess
+import com.jumergeconflict.omnipay.ui.components.rememberNotificationsAccess
+import com.jumergeconflict.omnipay.notify.Alerts
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.components.talkBackOn
 import com.jumergeconflict.omnipay.ui.screens.assistant.AssistantSheet
@@ -118,13 +120,14 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val mic = rememberMicAccess(c, onDenied = assistant::openWithKeyboard)
     val onMic = { if (c.settings.current.speaks) mic.touch { assistant.onMic() } else assistant.openWithKeyboard() }
     val contacts = rememberContactsAccess(c)
+    val notifications = rememberNotificationsAccess(c) { c.say(c.settings.current.language.pick("নোটিফিকেশন চালু আছে।", "Notifications are on.")) }
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it is UiEvent.AskContacts) {
+            if (it is UiEvent.AskContacts || it is UiEvent.AskNotifications) {
                 launch {
                     delay(500) // the assistant's answer, which says why, is on its way to the voice
                     withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
-                    contacts.spoken()
+                    if (it is UiEvent.AskContacts) contacts.spoken() else notifications.spoken()
                 }
                 return@collect
             }
@@ -136,6 +139,7 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     }
     SpokenScreenChanges(c)
     AgentRequestWatch(c, assistant)
+    AskForNotificationsOnce(c, assistant) { notifications.touch() }
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val move = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
 
@@ -169,7 +173,7 @@ private fun AgentRequestWatch(c: AppContainer, assistant: AssistantViewModel) {
                     // One at a time, oldest first. Busy with something else (a payment, another question): next round.
                     waiting.firstOrNull { it.id !in seen }?.let { r ->
                         val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (assistant.agentWaiting(r.id, canListen = mic && !talkBackOn(context))) seen += r.id
+                        if (assistant.agentWaiting(r.id, canListen = mic && !talkBackOn(context))) { seen += r.id; Alerts.cancel(context, r.id) }
                     }
                 }
                 delay(AGENT_POLL_MS)
@@ -179,6 +183,20 @@ private fun AgentRequestWatch(c: AppContainer, assistant: AssistantViewModel) {
 }
 
 private const val AGENT_POLL_MS = 4_000L
+
+/**
+ * Android 13 and later show no notifications until the owner allows them. Asked once, at a quiet moment after unlocking:
+ * nothing being said, heard or checked. Later the Settings page, the AI agents page or "allow notifications" ask again.
+ */
+@Composable
+private fun AskForNotificationsOnce(c: AppContainer, assistant: AssistantViewModel, ask: () -> Unit) {
+    LaunchedEffect(Unit) {
+        if (c.notificationsAllowed()) return@LaunchedEffect
+        delay(4_000)
+        while (assistant.state.value.open || c.speechOutput.speaking.value || c.speechInput.state.value is SpeechState.Listening || c.verifier.request.value != null) delay(1_000)
+        if (!c.notificationsAllowed() && c.settings.firstTime("notifications")) ask()
+    }
+}
 
 /** Only the big balance card on Home hides its amount. */
 private val SHOWS_MONEY = setOf(Screen.HOME)

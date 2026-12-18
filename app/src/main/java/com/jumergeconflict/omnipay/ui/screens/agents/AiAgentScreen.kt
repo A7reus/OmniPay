@@ -47,6 +47,9 @@ import com.jumergeconflict.omnipay.ui.components.ListGroup
 import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.OmniCard
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
+import com.jumergeconflict.omnipay.ui.components.PrimaryButton
+import com.jumergeconflict.omnipay.ui.components.rememberAllowed
+import com.jumergeconflict.omnipay.ui.components.rememberNotificationsAccess
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
 import com.jumergeconflict.omnipay.ui.components.YesNo
@@ -87,6 +90,8 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
     val contacts by produceState(emptyMap<String, String>(), requests) { value = c.contacts.all().associate { it.phone to it.name(lang) } }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val notifications = rememberNotificationsAccess(c)
+    val notificationsOn = rememberAllowed(c.notificationsAllowed)
     // Requests expire within minutes, so look again while this screen is open.
     LaunchedEffect(Unit) { while (true) { c.agents.poll(); delay(5_000) } }
 
@@ -122,6 +127,7 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
                     AgentRequestCard(r, AgentRequests.describe(r, lang, r.receiver?.let { contacts[it] }), enabled = busy == null, loading = busy == r.id) { answer(r, it) }
                 }
             }
+            if (!notificationsOn) NotificationsCard(notifications.touch)
             ConnectCard(onCopy = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OmniPay MCP", AgentRequests.MCP_URL))
                 c.say(lang.pick("ঠিকানাটা কপি করেছি।", "Copied the address."))
@@ -138,6 +144,18 @@ fun AiAgentScreen(c: AppContainer, onBack: () -> Unit) {
                 })
             }
         }
+    }
+}
+
+/** Without notifications an AI app's request is only seen while OmniPay is open. */
+@Composable
+private fun NotificationsCard(onAllow: () -> Unit) {
+    OmniCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Text(tr("নোটিফিকেশন বন্ধ", "Notifications are off"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(tr("চালু করলে OmniPay বন্ধ থাকলেও জানবেন, কোনো AI অ্যাপ আপনার অনুমতি চাইছে। না হলে অ্যাপ খুললে তবেই দেখবেন।", "Turn them on to know when an AI app is waiting for you, even while OmniPay is closed. Otherwise you'll only see it when you open the app."))
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(tr("নোটিফিকেশন চালু করুন", "Turn on notifications"), onAllow)
     }
 }
 

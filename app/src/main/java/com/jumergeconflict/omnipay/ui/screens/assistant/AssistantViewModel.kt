@@ -68,7 +68,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
                     UiEvent.TextInput -> _state.update { it.copy(open = true, textMode = true) }
                     UiEvent.CloseAssistant -> { stayQuiet = true; _state.update { it.copy(open = false) } }
                     is UiEvent.OpenPhone -> stayQuiet = true // OmniPayRoot leaves the app once the answer has been spoken
-                    is UiEvent.Speak, UiEvent.AskContacts -> Unit // OmniPayRoot handles these, once the mic may be used
+                    is UiEvent.Speak, UiEvent.AskContacts, UiEvent.AskNotifications -> Unit // OmniPayRoot handles these, once the mic may be used
                 }
             }
         }

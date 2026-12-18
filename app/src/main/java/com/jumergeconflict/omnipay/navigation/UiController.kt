@@ -17,13 +17,15 @@ sealed interface UiEvent {
     data class OpenPhone(val page: PhonePage) : UiEvent
     /** Ask for the phone's contacts, saying first where to tap. */
     data object AskContacts : UiEvent
+    /** Ask to show notifications, saying first where to tap. */
+    data object AskNotifications : UiEvent
     /** Open the mic. [asked] when the volume-up key was held, false when the app does it by itself. */
     data class Speak(val asked: Boolean) : UiEvent
 }
 
 /** Screens outside OmniPay that some features need. [key] is the name the assistant uses. */
 enum class PhonePage(val key: String) {
-    PERMISSIONS("app_permissions"), VOICE("voice_input"), FINGERPRINT("fingerprint"), CALL_SUPPORT("call_support")
+    PERMISSIONS("app_permissions"), NOTIFICATIONS("notifications"), VOICE("voice_input"), FINGERPRINT("fingerprint"), CALL_SUPPORT("call_support")
 }
 
 /** Bangla and English. Said when someone tries to talk while OmniPay is checking who they are. */

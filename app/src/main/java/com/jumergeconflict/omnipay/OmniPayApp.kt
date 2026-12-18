@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import com.jumergeconflict.omnipay.navigation.UiController
 import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.net.Backend
+import com.jumergeconflict.omnipay.notify.Alerts
+import com.jumergeconflict.omnipay.notify.Push
 import com.jumergeconflict.omnipay.security.BiometricAuthenticator
 import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.FingerprintSensor
@@ -57,6 +59,12 @@ class OmniPayApp : Application() {
     val fingerprint by lazy { KeystoreFingerprint(this) }
 
     private val backend by lazy { Backend(BuildConfig.BACKEND_URL, settingsStore, KeystoreSealer) }
+    val push by lazy { Push(this, backend, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+
+    override fun onCreate() {
+        super.onCreate()
+        push.startFromSaved() // before a push that woke the app is handed over
+    }
 
     val container by lazy {
         AppContainer(
@@ -71,6 +79,7 @@ class OmniPayApp : Application() {
             shield = VigilClient(backend, deviceId()),
             loggedOut = backend.loggedOut,
             phoneBook = AndroidPhoneBook(this),
+            notificationsAllowed = { Alerts.allowed(this) },
         )
     }
 
@@ -78,7 +87,7 @@ class OmniPayApp : Application() {
     @android.annotation.SuppressLint("HardwareIds")
     private fun deviceId() = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
 
-    fun wakeServer() { container.scope.launch { backend.wake() } }
+    fun wakeServer() { container.scope.launch { backend.wake(); push.refresh() } }
 }
 
 /** Manual DI: one object graph. Tests build it with an in-memory DB and fakes. */
@@ -94,6 +103,8 @@ class AppContainer(
     val shield: FraudShield,
     loggedOut: Flow<Unit> = emptyFlow(),
     phoneBook: PhoneBook = PhoneBook.NONE,
+    /** Whether the phone lets OmniPay show notifications. */
+    val notificationsAllowed: () -> Boolean = { false },
     testBiometrics: BiometricAuthenticator? = null,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     clock: () -> Long = System::currentTimeMillis,
@@ -118,7 +129,7 @@ class AppContainer(
     val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val drafts = DraftManager(account, biometrics, shield, clock)
     val owner: OwnerActions = OwnerActions(identity, fingerprint, session, settings, biometrics, account, wallet, ui) { orchestrator.reset() }
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint) { say(it) }
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
     val orchestrator: AgentOrchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     init {
@@ -127,14 +138,18 @@ class AppContainer(
     }
 
     private var leftAt: Long? = null
+    /** On the screen now. A push about something the open app already shows is then left out. */
+    @Volatile var inFront = false
+        private set
 
     /** The app went to the background. [now] is time since the phone started, which nobody can change. */
-    fun left(now: Long) { leftAt = now; ui.moneyShown.value = false }
+    fun left(now: Long) { leftAt = now; inFront = false; ui.moneyShown.value = false }
 
     /** Locks again after a while away, so a phone left lying around doesn't show someone's money. */
     fun cameBack(now: Long) {
         val away = leftAt?.let { now - it } ?: 0
         leftAt = null
+        inFront = true
         if (away >= LOCK_AFTER_MS) ui.locked.value = true
         if (ui.locked.value) ui.tryFace.value = true
         else scope.launch { account.refresh() }

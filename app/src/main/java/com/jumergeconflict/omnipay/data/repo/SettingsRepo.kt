@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class Contrast { STANDARD, MEDIUM, HIGH }
@@ -57,6 +58,16 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
     init {
         scope.launch { store.data.collect { _settings.value = read(it) } }
     }
+
+    /** True the first time it is asked about [what], and never again. */
+    suspend fun firstTime(what: String): Boolean {
+        var first = false
+        store.edit { val key = booleanPreferencesKey("once_$what"); first = it[key] != true; it[key] = true }
+        return first
+    }
+
+    /** What is stored, even before [settings] has caught up (a push can wake the app with nothing else running). */
+    suspend fun load(): AppSettings = read(store.data.first())
 
     /** Suspends until the change is stored and visible in [settings]. */
     suspend fun update(change: (AppSettings) -> AppSettings) {

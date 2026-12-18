@@ -24,7 +24,7 @@ object ToolDeclarations {
             fn("go_back", "Go back to the previous screen."),
             fn("open_more_menu", "Open or close the home screen's More menu (recharge, bill payment, my QR).", "open" to prop("boolean", "Default true")),
             fn("close_assistant", "Close the assistant and show the screen behind it. This is what \"turn off the assistant\" (অ্যাসিস্ট্যান্ট বন্ধ করো) means."),
-            fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
+            fn("open_phone_settings", "Open the phone's own settings: OmniPay's camera and microphone permissions, its notification settings (to turn them off), the speech service, or adding a finger to the phone.", "page!" to enum(ToolExecutor.PHONE_PAGES.map { it.key })),
             // Voice
             fn("start_voice_listening", "Start listening to the user again after this reply."),
             fn("stop_voice_listening", "Stop listening and stop speaking after this reply."),
@@ -52,6 +52,7 @@ object ToolDeclarations {
             fn("find_contact", "Find people in the phone's contacts by name (Bangla or English) or number. Returns every match, with on_omnipay: money can only be sent to numbers that have an OmniPay account.", "name_or_number!" to str("Without suffixes: রহিম, not রহিমকে")),
             fn("get_saved_contacts", "List the phone's contacts, OmniPay accounts first."),
             fn("allow_contacts", "Ask the phone to let OmniPay read the contacts, when the user wants names found or listed."),
+            fn("allow_notifications", "Ask the phone to let OmniPay show notifications (an AI app waiting for approval, money received) while the app is closed."),
             fn(
                 "prepare_send_money", "Create a send-money draft. Does not move money.",
                 "recipient!" to str("The contact's name as the user said it, a contact id, or an 11-digit number"), "amount!" to num("Taka"), "note" to str("Optional note"),

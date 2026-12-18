@@ -23,6 +23,7 @@ object KeywordFallback {
         listOf("ভয়েস বন্ধ", "ভয়েস অ্যাসিস্ট্যান্ট বন্ধ", "চুপ থাকো", "voice off", "turn off the voice", "turn off voice", "stop talking") to setting("voice_assistant", "false"),
         listOf("ভয়েস চালু", "ভয়েস অ্যাসিস্ট্যান্ট চালু", "voice on", "turn on the voice", "turn on voice") to setting("voice_assistant", "true"),
         listOf("কন্টাক্ট দেখার অনুমতি", "কন্টাক্টের অনুমতি", "কন্টাক্ট দেখ", "allow contacts", "allow my contacts", "contacts permission", "see my contacts") to Command("allow_contacts"),
+        listOf("নোটিফিকেশন চালু", "নোটিফিকেশনের অনুমতি", "নোটিফিকেশন দেখানোর অনুমতি", "allow notifications", "turn on notifications", "notifications on", "notification permission") to Command("allow_notifications"),
         listOf("এজেন্টের অনুরোধ", "এজেন্ট কী চায়", "agent request", "agent wants", "what does claude want") to Command("list_agent_requests"),
         listOf("ভয়েস গাইড", "অ্যাক্সেসিবিলিটি মোড চালু", "voice guide", "accessibility mode on", "turn on accessibility") to switch("set_accessibility_mode", true),
         listOf("হাই কনট্রাস্ট", "high contrast") to setting("contrast", "high"),

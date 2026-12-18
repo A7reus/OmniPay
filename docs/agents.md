@@ -61,7 +61,7 @@ An AI app asks for these when it connects, and OmniPay reads them out before you
 
 1. You tell the AI app, for example: "Send 500 taka to 01712345678 for rent."
 2. It asks OmniPay. OmniPay checks the payment for fraud and against your limits and balance. If it can't be made, the AI app is told why straight away.
-3. While OmniPay is open, the request pops up in the assistant and is read aloud: any warning first, then who asked, the amount and the number, with the name from your contacts if you have one. It is also on the AI agent page. If OmniPay is closed, open it: there are no notifications yet.
+3. While OmniPay is open, the request pops up in the assistant and is read aloud: any warning first, then who asked, the amount and the number, with the name from your contacts if you have one. It is also on the AI agent page. If OmniPay is closed, a notification says the app is waiting (turn notifications on in Settings, on the AI agent page, or by saying "allow notifications"). Tap it to open OmniPay; nothing can be approved from the notification itself.
 4. Say "yes", "okay" or "no", or tap. A yes then needs your face or fingerprint. From ৳5,000 only your fingerprint works. Your PIN never works for AI requests.
 5. The AI app waits up to 45 seconds. If you take longer, it checks again when you tell it you are done.
 

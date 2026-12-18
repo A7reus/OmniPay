@@ -13,6 +13,7 @@ import com.jumergeconflict.omnipay.security.KeystoreFingerprint
 fun Context.open(page: PhonePage) {
     val intent = when (page) {
         PhonePage.PERMISSIONS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        PhonePage.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         PhonePage.VOICE -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
         PhonePage.FINGERPRINT -> KeystoreFingerprint.settings()
         PhonePage.CALL_SUPPORT -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${ToolExecutor.HOTLINE}"))

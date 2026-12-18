@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -56,6 +57,8 @@ import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.Mascot
 import com.jumergeconflict.omnipay.ui.components.MicIcon
 import com.jumergeconflict.omnipay.ui.components.Toggle
+import com.jumergeconflict.omnipay.ui.components.rememberAllowed
+import com.jumergeconflict.omnipay.ui.components.rememberNotificationsAccess
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
@@ -74,9 +77,12 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
     val s by c.settings.settings.collectAsStateWithLifecycle()
     val account by c.account.account.collectAsStateWithLifecycle(null)
     var resetting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notifications = rememberNotificationsAccess(c)
+    val notificationsOn = rememberAllowed(c.notificationsAllowed)
     fun update(change: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(change) } }
 
-    ScreenSummary(c.ui, tr("সেটিংস স্ক্রিন। ভয়েস অ্যাসিস্ট্যান্ট, ভাষা, কথার স্পিড, কনট্রাস্ট, নড়াচড়া আর রং এখান থেকে বদলাতে পারেন। PIN আর ফিঙ্গারপ্রিন্ট আপনার অ্যাকাউন্টে।", "Settings. Change the voice assistant, language, speech rate, contrast, motion and colours here. Your PIN and fingerprint are in your account."))
+    ScreenSummary(c.ui, tr("সেটিংস স্ক্রিন। ভয়েস অ্যাসিস্ট্যান্ট, ভাষা, কথার স্পিড, নোটিফিকেশন, কনট্রাস্ট, নড়াচড়া আর রং এখান থেকে বদলাতে পারেন। PIN আর ফিঙ্গারপ্রিন্ট আপনার অ্যাকাউন্টে।", "Settings. Change the voice assistant, language, speech rate, notifications, contrast, motion and colours here. Your PIN and fingerprint are in your account."))
 
     OmniScaffold(Screen.SETTINGS.title(lang), tall = true) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 112.dp), Arrangement.spacedBy(24.dp)) {
@@ -102,6 +108,14 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
                 { shapes -> SpeechRate(shapes, s.speechRate) { rate, sample -> scope.launch { c.settings.update { it.copy(speechRate = rate) }; c.say(sample) } } },
                 { shapes -> ListRow(shapes, tr("না দেখেই মাইক চালু করুন", "Turn on the mic without looking"), supporting = tr("অ্যাপের যেকোনো জায়গায় ভলিউম বাড়ানোর বোতাম চেপে ধরলেই মাইক চালু হয়।", "Hold the volume-up button anywhere in the app to turn on the mic."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
             ), title = tr("ভাষা ও ভয়েস", "Language and voice"))
+
+            ListGroup(listOf({ shapes ->
+                Toggle(
+                    shapes, tr("নোটিফিকেশন", "Notifications"),
+                    tr("OmniPay বন্ধ থাকলেও জানাবে, কোনো AI অ্যাপ আপনার অনুমতি চাইলে বা কেউ টাকা পাঠালে।", "Tells you when an AI app asks for your approval or someone sends you money, even while OmniPay is closed."),
+                    notificationsOn, Icons.Rounded.Notifications,
+                ) { on -> if (on) notifications.touch() else context.open(PhonePage.NOTIFICATIONS) } // only the phone's settings can turn them off
+            }))
 
             ComfortSettings(s, ::update)
 

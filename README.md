@@ -24,13 +24,14 @@ If you have an older build shared before version 0.2.0, uninstall it first. It w
 
 The app uses the team's server unless `local.properties` says otherwise: `BACKEND_URL=http://localhost:8000` for your own (see "Run the server yourself"), or `BACKEND_URL=` for none.
 
-The app needs the server to open and to pay. If the connection drops while it is open, it shows the last known balance and says so. If only Gemini is unavailable, simple commands such as balance, recent transactions and navigation still work.
+The app needs the server to open and to pay. If the connection drops while it is open, it shows the last known balance and says so. If Gemini is busy or out of quota, the server asks Groq instead. If neither answers, simple commands such as balance, recent transactions and navigation still work.
 
 ## No secrets in the app
 
 Anyone can unpack an APK, so nothing secret may go into it.
 
-- The **Gemini key** is only on the server. The app sends the conversation to the server, which calls Gemini.
+- The **Gemini and Groq keys** are only on the server. The app sends the conversation to the server, which calls Gemini, or Groq when Gemini can't answer.
+- **Firebase** (for push notifications) has no settings file in the app. The app gets its public Firebase settings from the server when it starts, and the server alone holds the key that sends messages.
 - Each install asks the server for **its own random token** the first time it runs, and keeps it encrypted. The server stores only a hash of it.
 - The token tells installs apart and limits them (400 AI requests a day each, 4,000 for everyone). It doesn't prove that the caller is really the app. Who the user is gets proven by face, fingerprint or PIN, which ties the token to their account.
 
@@ -82,6 +83,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.
 - **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
+- **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
 - **Getting around:** open any screen, show or hide the balance on Home, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
@@ -101,6 +103,8 @@ These are offered during sign-up, by touch or voice, and are in Settings afterwa
 - **Colour vision:** separate colours for red-weak (protanopia), green-weak (deuteranopia) and blue-weak (tritanopia) sight, and one that uses only light and dark (achromatopsia). Nothing is ever shown by colour alone.
 - **Reduced motion:** nothing bounces, and screens fade instead of sliding. The phone's own "remove animations" setting does the same.
 - **Contrast** in three steps, and **accessibility mode** for larger text.
+
+**Notifications** tell you when an AI app is waiting for your approval or someone sends you money, even while OmniPay is closed. Android 13 and later ask first; OmniPay asks once after you log in, and you can turn them on later in Settings, on the AI agent page, or by saying "allow notifications".
 
 **Your balance on Home is hidden** until you slide the handle across it (a tap works too), and again when you leave the app, so nobody can read it over your shoulder. Every other amount, in notifications, Activity and payments, is always shown. The assistant still answers in full when you ask.
 
@@ -129,7 +133,7 @@ People come from **the phone's own contacts**. OmniPay asks for them on the Send
 OmniPay has an **MCP server**, so Claude and other AI apps can work for you: check your balance, look through your history, and ask to send money or recharge. They can only *ask*. Each connection and each payment needs **your yes in the app, then your face or fingerprint** (never the PIN; from ৳5,000 only the fingerprint).
 
 - **Connect:** in the AI app, add a custom connector with the address on OmniPay's *AI agent* page (copy and share buttons there), type your mobile number on the page it opens, check that the 4-digit code matches the one OmniPay reads out, and approve.
-- **Approve:** while OmniPay is open, a request pops up in the assistant and is read aloud, warnings first. Say "yes", "okay" or "no", or tap. The AI app is told the result.
+- **Approve:** while OmniPay is open, a request pops up in the assistant and is read aloud, warnings first. Say "yes", "okay" or "no", or tap. The AI app is told the result. While OmniPay is closed, a **notification** says an AI app is waiting; tap it to open OmniPay and answer there. Nothing can be approved from the notification itself.
 - **Disconnect** any connected app on the same page, or by asking the assistant.
 
 How to connect Claude, Claude Code or MCP Inspector, what each permission allows, and the safety rules: [`docs/agents.md`](docs/agents.md).
@@ -162,7 +166,7 @@ Users can also ask "০১৭৪০০০০৩০১ নম্বরটা ক�
 The team's copy is at `https://omnipay-vigil.onrender.com`. To run one on your computer (needs Docker):
 ```bash
 cd backend
-./make-env.sh               # creates backend/.env; add your GEMINI_API_KEY to it
+./make-env.sh               # creates backend/.env; add GEMINI_API_KEY (and optionally GROQ_API_KEY, FIREBASE_*) to it
 docker compose up -d --build
 echo 'BACKEND_URL=http://localhost:8000' >> ../local.properties
 adb reverse tcp:8000 tcp:8000   # lets a USB phone or emulator reach this computer; repeat after reconnecting
@@ -195,7 +199,7 @@ Read-backs and success messages are built from the draft, not from model text.
 | `data/` | Repositories, settings (DataStore), a copy of the server's last answer (Room), `PhoneBook` (the phone's contacts) |
 | `navigation/`, `ui/` | Nav graph, screens, components, theme |
 | `OmniPayApp.kt` | Manual DI (`AppContainer`) |
-| `/backend` | Server: accounts and identity, balances and payments, Gemini access, fraud checks, the MCP server and its OAuth sign-in for AI apps. FastAPI, Postgres, scikit-learn |
+| `/backend` | Server: accounts and identity, balances and payments, Gemini access (Groq as backup), push notifications, fraud checks, the MCP server and its OAuth sign-in for AI apps. FastAPI, Postgres, scikit-learn |
 
 - **Design:** Material 3 Expressive. The choices and the shared components are in [`docs/design.md`](docs/design.md).
 - **Theme:** `ui/theme/Color.kt` is generated. To change it, replace `docs/material-theme.json` and run `python3 tools/generate_theme.py`. The colour vision schemes come from `tools/generate_color_vision.py`, and a test checks them with a simulation.
@@ -219,11 +223,12 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - The server knows which account a phone is logged in to, but not whether the caller is really our app, so its limits are what prevents misuse. **Next:** Play Integrity.
 - A good video of the owner can fool the face check, and nobody proves that a mobile number is theirs. See [`docs/identity.md`](docs/identity.md#weak-points). Larger payments therefore need the PIN or fingerprint. **Next:** an SMS code at sign-up.
 - Speech and the face check still need proper testing on real phones, with real users. So do the colour vision schemes, which have only been checked with a simulation.
-- The team's Gemini key is on Google's free plan: 15 requests a minute for all users together, and one command takes one to three. Over that, the larger models are tried, then the app falls back to simple commands. Google may also use free-plan requests to improve its products. **Next:** turn on billing before more than a few people use it at once.
+- The team's Gemini and Groq keys are on free plans: Gemini allows 15 requests a minute for all users together, and one command takes one to three. Over that, the larger Gemini models are tried, then Groq, then the app falls back to simple commands. Google and Groq may use free-plan requests to improve their products. **Next:** turn on billing before more than a few people use it at once.
 - The server is on a free plan that sleeps after 15 minutes without traffic. An uptime monitor keeps the team's copy awake. If it does sleep, it takes about half a minute to start, and until then nobody can log in.
-- Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones.
+- Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones, then to Groq (under a second in our tests).
 - No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. Holding volume-up does the same job.
-- An AI app's request only reaches you while OmniPay is open; there are no push notifications yet. It waits 5 minutes. **Next:** push notifications.
+- An AI app's request waits 5 minutes. With notifications turned off, you only see it while OmniPay is open.
+- Push notifications need Google Play services, so phones without them (some Huawei phones, for example) only see requests with the app open.
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
 - Account Health, Credit, Import Credit Data and Bill Payment are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
 - The money isn't real. There is no way to add or withdraw it, and money can only move between OmniPay accounts. **Next:** a licensed payment partner.

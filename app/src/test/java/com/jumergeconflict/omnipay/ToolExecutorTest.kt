@@ -271,6 +271,12 @@ class ToolExecutorTest {
         assertTrue(UiEvent.AskContacts in events)
     }
 
+    @Test fun `notifications are asked for by voice, and only the phone shows its dialog`() {
+        val r = ok("allow_notifications")
+        assertTrue(r.final && r.say!!.contains("অনুমোদন হয় না"))
+        assertTrue(UiEvent.AskNotifications in events)
+    }
+
     @Test fun `the voice can be turned off and on`() = runBlocking {
         // Asked first, by voice: misheard, it would silence the app.
         ok("update_setting", """{"key":"voice_assistant","value":"false"}""")

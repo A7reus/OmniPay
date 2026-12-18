@@ -14,7 +14,7 @@ The fraud part is adapted from [Vigil](https://github.com/A7reus/Vigil), which w
 ## Run
 
 ```bash
-./make-env.sh                  # .env with random keys. Add your GEMINI_API_KEY
+./make-env.sh                  # .env with random keys. Add your GEMINI_API_KEY (GROQ_API_KEY, FIREBASE_* optional)
 docker compose up -d --build   # API on localhost:8000, Postgres on localhost:5433
 curl localhost:8000/health     # interactive docs: http://localhost:8000/docs
 docker compose down -v         # stop and wipe the data; the demo accounts are reloaded next time
@@ -34,6 +34,10 @@ pytest                         # uses a separate vigil_test database
 | `DATABASE_URL` | Postgres. Tables are created on first start |
 | `GEMINI_API_KEY` | For the voice assistant, from [AI Studio](https://aistudio.google.com). Without it the app only knows simple commands |
 | `GEMINI_MODELS` | Optional. Models to try in order, separated by commas |
+| `GROQ_API_KEY` | Optional. A [Groq](https://console.groq.com/keys) key, used when Gemini is overloaded, out of quota or unreachable |
+| `GROQ_MODELS` | Optional. Groq models to try in order (default `openai/gpt-oss-120b,qwen/qwen3.8-27b`); they must support tool calls |
+| `FIREBASE_SERVICE_ACCOUNT` | Optional. Turns on push notifications: the Firebase service account key (Project settings → Service accounts → Generate new private key), as JSON or base64 of it. **Secret** |
+| `FIREBASE_APP` | With the above: the Android app's public Firebase settings, `{"project_id", "sender_id", "app_id", "api_key"}`, from its `google-services.json`. The app fetches them, so the APK carries none |
 | `IDENTITY_KEY` | Protects faces and PINs: 32 random bytes in base64. The server won't start without it. **If it is lost or changed, everyone must sign up again** |
 | `VIGIL_ADMIN_KEY` | For analysts. Never put it in the app |
 | `VIGIL_SEED_DEMO` | `1` loads fictional demo accounts into an empty database |
@@ -94,6 +98,8 @@ An AI app (Claude, Claude Code, MCP Inspector, …) connects to `<server>/mcp` a
 
 The agent's call waits up to 45 seconds for this, then answers "pending" and asks again with `get_request_status`.
 
+Every new request is also pushed to the owner's phones (below), so they hear about it with OmniPay closed.
+
 Safeguards:
 - Nothing moves without the owner's face or fingerprint in the app. A request expires after 5 minutes.
 - An agent can have 3 requests waiting at once. An account gets at most 5 connection requests an hour.
@@ -103,9 +109,19 @@ Safeguards:
 
 The numbers are under `agents:` in `thresholds.yaml`.
 
+## Push notifications
+
+`vigil/push.py` sends Firebase Cloud Messaging messages (HTTP v1, signed with the service account) when:
+- an AI app asks to connect, send money or recharge (high priority, expires with the request), and
+- money arrives in an account (expires after a day).
+
+Messages carry data only, with the text in Bangla and English; the app shows it in the owner's language. They are sent from a background thread a second after the request, so they never slow an answer, and a failure is only logged. They only say what is waiting: approving still needs the app and the owner's face or fingerprint.
+
+The app gets its Firebase settings from `GET /v1/push/config` (404 when push is off) and registers its address with `PUT /v1/me/push-token`. An address belongs to one install and follows whichever account it is logged in to. Google's "unregistered" answer clears it.
+
 ## The assistant
 
-`POST /v1/assistant` passes one conversation turn to Gemini and returns the reply. If the model is overloaded it is asked once more, then the next ones are tried. The conversation is neither stored nor logged here. Only text and function calls are accepted, up to 256 KB.
+`POST /v1/assistant` passes one conversation turn to Gemini and returns the reply. If the model is overloaded it is asked once more, then the next ones are tried. If none can answer, or none within 12 seconds, and `GROQ_API_KEY` is set, the turn is translated to Groq's OpenAI-style format, Groq answers, and its reply is translated back, so the app can't tell the difference. The conversation is neither stored nor logged here. Only text and function calls are accepted, up to 256 KB.
 
 Limits are in `thresholds.yaml`: 400 requests a day per install and 4,000 for everyone, so a misused token can't run up the bill. At the limit, the app falls back to simple commands.
 
@@ -125,6 +141,8 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `DELETE /v1/me/agents/{id}` | Disconnect an AI agent |
 | `POST /v1/me/notices/read`, `/v1/me/reset`, `/v1/me/logout` | Mark as read, go back to the sample data, log out |
 | `POST /v1/demo` | Open this install's demo account (debug builds) |
+| `GET /v1/push/config` | The app's public Firebase settings, or 404 when push is off |
+| `PUT /v1/me/push-token` | This install's address for push messages |
 | `POST /v1/reports` | Report a number |
 | `GET /v1/accounts/{phone}` | What is known about a number |
 | `GET /v1/people/{phone}` | Whether the number has an account |

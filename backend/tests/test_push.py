@@ -103,7 +103,8 @@ def test_an_agent_request_reaches_the_owner(client, google, monkeypatch):
     ask(client, client_id, challenge)
     [link] = arrived(google)
     assert link["data"]["kind"] == "agent_request" and link["data"]["id"] == str(waiting(client)[-1]["id"])
-    assert (link["data"]["title_en"], link["android"]["ttl"]) == ("Claude wants to connect", f"{RULES['agents']['request_minutes'] * 60}s")
+    seconds = RULES["agents"]["request_minutes"] * 60
+    assert (link["data"]["title_en"], link["data"]["expires_seconds"], link["android"]["ttl"]) == ("Claude wants to connect", str(seconds), f"{seconds}s")
 
     google.clear()
     sql(client, "INSERT INTO people (phone, name, nid_last4, pin_hash) VALUES (%s, 'Friend', '7890', '') ON CONFLICT DO NOTHING", FRIEND)

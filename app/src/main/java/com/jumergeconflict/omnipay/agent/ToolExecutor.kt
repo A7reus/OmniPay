@@ -38,6 +38,7 @@ import com.jumergeconflict.omnipay.security.SensorState
 import com.jumergeconflict.omnipay.security.ReportResult
 import com.jumergeconflict.omnipay.security.RiskLevel
 import com.jumergeconflict.omnipay.ui.components.CONTACTS_REASON
+import com.jumergeconflict.omnipay.ui.components.NOTIFICATIONS_REASON
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneNumber
@@ -74,6 +75,7 @@ class ToolExecutor(
     private val shield: FraudShield,
     private val owner: OwnerActions,
     private val sensor: FingerprintSensor,
+    private val notificationsAllowed: () -> Boolean = { false },
     /** Out loud, now, without waiting for the answer to be read. */
     private val speak: (String) -> Unit = {},
 ) {
@@ -161,6 +163,13 @@ class ToolExecutor(
                 // The screen says where to tap once this has been said; nothing is allowed until the user taps.
                 ui.send(UiEvent.AskContacts)
                 done(lang.pick(CONTACTS_REASON.first, CONTACTS_REASON.second), final = true)
+            }
+        },
+        "allow_notifications" to { _, _ ->
+            if (notificationsAllowed()) done(lang.pick("নোটিফিকেশন আগে থেকেই চালু আছে।", "Notifications are already on."))
+            else {
+                ui.send(UiEvent.AskNotifications) // as with contacts: where to tap is said once this has been
+                done(lang.pick(NOTIFICATIONS_REASON.first, NOTIFICATIONS_REASON.second), final = true)
             }
         },
         "prepare_send_money" to { a, turn -> prepareSend(a, turn) },
@@ -397,7 +406,9 @@ class ToolExecutor(
                         final = true,
                     ) { put("status", "success"); put("transaction", t.toJson()) }
                 } ?: done(
-                    if (r.kind == AgentAsk.LINK) lang.pick("${r.agent} কানেক্ট হয়েছে। টাকা পাঠাতে চাইলে প্রতিবার আপনার অনুমতি লাগবে।", "${r.agent} is connected. It will still need your approval for every payment.")
+                    if (r.kind == AgentAsk.LINK) lang.pick("${r.agent} কানেক্ট হয়েছে। টাকা পাঠাতে চাইলে প্রতিবার আপনার অনুমতি লাগবে।", "${r.agent} is connected. It will still need your approval for every payment.") +
+                        // Its requests would otherwise only be seen with OmniPay open.
+                        (if (notificationsAllowed()) "" else lang.pick(" অ্যাপ বন্ধ থাকলেও অনুরোধ জানতে চাইলে বলুন \"নোটিফিকেশন চালু করো\"।", " To hear about its requests while OmniPay is closed, say \"turn on notifications\"."))
                     else lang.pick("অনুমতি দিয়েছি।", "Approved."),
                     final = true,
                 )

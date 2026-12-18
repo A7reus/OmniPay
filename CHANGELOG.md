@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.8.0 (2026-12-18)
+
+### New
+- **Push notifications.** OmniPay tells you when an AI app is waiting for your approval or someone sends you money, even while it is closed. Tap the notification to open OmniPay and answer there; nothing can be approved from a notification. OmniPay asks once after you log in (Android 13 and later), and you can turn them on later in Settings, on the AI agent page, or by saying "allow notifications". The APK still holds no Firebase settings: it gets them from the server.
+- **Groq as a backup for the assistant.** When Gemini is overloaded, out of quota or unreachable, the server asks Groq instead, so the assistant keeps understanding full sentences.
+
+### Changed
+- The privacy text at sign-up says conversations may go to Groq's AI when Google's is busy, and that notifications come through Google's Firebase.
+- Connecting an AI app with notifications off ends with how to turn them on.
+
 ## 0.7.0 (2026-12-18)
 
 ### New

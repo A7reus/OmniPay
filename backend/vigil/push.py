@@ -111,7 +111,8 @@ def agent_request(owner: str, ident: str, kind: str, agent: str, minutes: int, a
         number = (receiver or "").translate(wallet._BN)
         title = (f"{agent} টাকা পাঠাতে চায়", f"{agent} asks to send money") if kind == "send" else (f"{agent} রিচার্জ করতে চায়", f"{agent} asks to recharge")
         body = (f"{number} নম্বরে {bn}। OmniPay খুলে অনুমতি দিন বা না বলুন।", f"{en} to {receiver}. Open OmniPay to approve or decline.")
-    current.to(owner, {"kind": "agent_request", "id": str(ident), "title_bn": title[0], "title_en": title[1], "body_bn": body[0], "body_en": body[1]}, minutes * 60)
+    data = {"kind": "agent_request", "id": str(ident), "title_bn": title[0], "title_en": title[1], "body_bn": body[0], "body_en": body[1], "expires_seconds": str(minutes * 60)}
+    current.to(owner, data, minutes * 60)
 
 
 def money_received(owner: str, body_bn: str, body_en: str) -> None:
