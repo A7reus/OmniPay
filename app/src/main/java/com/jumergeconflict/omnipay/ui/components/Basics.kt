@@ -62,6 +62,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -221,9 +223,12 @@ fun ScreenSummary(ui: UiController, text: String) {
 }
 
 @Composable
-fun LabelValue(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(16.dp), Alignment.Top) {
+fun LabelValue(label: String, value: String, big: Boolean = false, spoken: String? = null) {
+    val words = Modifier.fillMaxWidth().padding(vertical = 6.dp).let { m ->
+        if (spoken != null) m.clearAndSetSemantics { contentDescription = "$label: $spoken" } else m.semantics(mergeDescendants = true) {}
+    }
+    Row(words, Arrangement.spacedBy(16.dp), Alignment.Top) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.End, modifier = Modifier.weight(1.6f))
+        Text(value, style = if (big) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.titleSmall, textAlign = TextAlign.End, modifier = Modifier.weight(1.6f))
     }
 }

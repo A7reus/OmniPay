@@ -42,9 +42,14 @@ BILLERS = {b.key: b for b in (
     Biller("gas", "01890000402", "শাপলা গ্যাস", "Shapla Gas", 900, 1100),
     Biller("water", "01990000403", "মেঘ পানি", "Megh Water", 300, 1200),
     Biller("internet", "01690000404", "তারা নেট", "Tara Net", 500, 1500),
+    Biller("education", "01590000405", "আলোঘর স্কুল", "Alorghor School", 1500, 4500),
+    Biller("tax", "01390000406", "সবুজপুর পৌরসভা", "Sabujpur Municipality", 800, 2400),
+    Biller("insurance", "01490000407", "ছায়া বিমা", "Chhaya Insurance", 1000, 3000),
+    Biller("microfinance", "01790000408", "সমতা ক্ষুদ্রঋণ", "Somota Microfinance", 600, 2000),
+    Biller("cable", "01890000409", "রংধনু ক্যাবল", "Rongdhonu Cable", 300, 600),
 )}
 SINCE = datetime(2015, 1, 1, tzinfo=timezone.utc)
-Key = Literal["electricity", "gas", "water", "internet"]
+Key = Literal["electricity", "gas", "water", "internet", "education", "tax", "insurance", "microfinance", "cable"]
 Account = Field(pattern=r"^[0-9]{6,12}$", description="The customer's account or meter number")
 
 

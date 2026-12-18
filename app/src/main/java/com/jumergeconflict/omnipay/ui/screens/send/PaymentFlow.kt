@@ -34,6 +34,10 @@ import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.Order
+import com.jumergeconflict.omnipay.data.StoreItem
+import com.jumergeconflict.omnipay.data.repo.error
+import com.jumergeconflict.omnipay.net.OrderAnswer
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.security.Draft
@@ -110,7 +114,14 @@ class PaymentFlowViewModel(
             _state.update { it.copy(recipient = Contact(request.phone, request.nameBn, request.nameEn, request.phone)) }
             prepare(request.amount, requestId = request.id)
         }
-        if (qr != null) viewModelScope.launch {
+        if (qr?.orderId != null) viewModelScope.launch {
+            // A shop's checkout: exactly that order, to its seller, for its amount.
+            _state.update { it.copy(recipient = Contact(qr.to, qr.name, qr.name, qr.to), busy = true) }
+            val found = c.store.find(qr.orderId!!)
+            _state.update { it.copy(busy = false) }
+            found.error()?.let { return@launch fail(it) }
+            payOrder((found as OrderAnswer.Ok).order)
+        } else if (qr != null) viewModelScope.launch {
             val known = c.contacts.find(qr.to).firstOrNull()
             val recipient = known ?: Contact(qr.to, qr.name, qr.name, qr.to)
             _state.update { it.copy(recipient = recipient) }
@@ -159,6 +170,23 @@ class PaymentFlowViewModel(
         viewModelScope.launch { prepare(bill.amount, bill = bill) }
     }
 
+    /** Orders [item] from the store, then reads back paying for it. Nothing is paid until it is confirmed. */
+    fun buy(item: StoreItem, quantity: Int, input: String?) {
+        if (state.value.busy) return
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            val answer = c.store.order(item.id, quantity, input?.let { BanglaFormat.toLatin(it).filter(Char::isDigit) }?.ifEmpty { null })
+            _state.update { it.copy(busy = false) }
+            answer.error()?.let { return@launch fail(it) }
+            payOrder((answer as OrderAnswer.Ok).order)
+        }
+    }
+
+    private suspend fun payOrder(order: Order) {
+        _state.update { it.copy(recipient = Contact(order.phone, order.sellerBn, order.sellerEn, order.phone)) }
+        prepare(order.amount, order = order)
+    }
+
     override fun setAmount(text: String) {
         if (text.isEmpty() || Regex("""\d{1,6}(\.\d{0,2})?""").matches(text)) _state.update { it.copy(amount = text.trimStart('0').let { t -> if (t.startsWith(".")) "0$t" else t }, error = null) }
     }
@@ -177,12 +205,15 @@ class PaymentFlowViewModel(
         }
     }
 
-    private suspend fun prepare(amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, note: String? = null) {
+    private suspend fun prepare(
+        amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, note: String? = null, order: Order? = null,
+    ) {
         val r = state.value.recipient ?: return
         if (state.value.busy) return
         val step = state.value.step
         _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
-        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId)) {
+        val kind = if (order != null) DraftKind.PURCHASE else kind
+        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId, order = order)) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
                 // The user went back while the check was running.
@@ -211,9 +242,9 @@ class PaymentFlowViewModel(
         val s = state.value
         s.draft?.let { if (s.step == PayStep.CONFIRM) c.tools.cancelPayment(it.id) }
         val previous = when {
-            s.step == PayStep.CONFIRM && (kind == DraftKind.RECHARGE || kind == DraftKind.BILL) -> PayStep.RECIPIENT
-            s.step == PayStep.CONFIRM && kind == DraftKind.SEND -> PayStep.AMOUNT
-            s.step == PayStep.AMOUNT && kind == DraftKind.SEND -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.RECHARGE, DraftKind.BILL, DraftKind.PURCHASE) -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.SEND, DraftKind.DONATION) -> PayStep.AMOUNT
+            s.step == PayStep.AMOUNT && kind in setOf(DraftKind.SEND, DraftKind.DONATION) -> PayStep.RECIPIENT
             else -> return false
         }
         _state.update { it.copy(step = previous, draft = null, error = null) }

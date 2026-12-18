@@ -91,7 +91,7 @@ def delete(c: db.Connection, owner: str) -> None:
     c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries and notices go with it. Connected agents stay
     c.execute("UPDATE held SET status = 'returned', settled_at = now() WHERE owner = %s AND status = 'held'", (owner,))  # the balance starts again anyway
     asks.forget(c, owner)
-    for table in ("favourites", "schedules", "rewards"):  # a fresh start earns the cashback again
+    for table in ("favourites", "schedules", "rewards", "orders"):  # a fresh start earns the cashback again
         c.execute(f"DELETE FROM {table} WHERE owner = %s", (owner,))
 
 
@@ -113,7 +113,7 @@ def agent_requests(c: db.Connection, owner: str) -> list[dict]:
 
 def snapshot(c: db.Connection, my: Me) -> dict:
     """Everything the app shows about the account, in one answer."""
-    from vigil import asks, bills, favourites, limits, offers, schedules
+    from vigil import asks, bills, favourites, limits, offers, schedules, store
     ensure(c, my.owner, my.phone)
     give_back(c, my.owner)
 
@@ -134,6 +134,7 @@ def snapshot(c: db.Connection, my: Me) -> dict:
         "schedules": schedules.listed(c, my.owner),
         "limits": limits.listed(c, my.owner),
         "offers": offers.listed(c, my.owner),
+        "orders": store.listed(c, my.owner),
     }
 
 
@@ -155,7 +156,7 @@ def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_po
     """Judges a payment before it happens and keeps the check. Nothing here changes anyone's record. A payment needs the id this returns.
     [ref] is what it settles: a request for money or a bill. "held" says the receiver has no OmniPay account yet, so the money would wait."""
     features = compute(db.history(c, my.phone, receiver), now=time.time(), amount=amount_poisha / 100, receiver=receiver,
-                       kind="payment" if kind == "bill" else kind, device=device_id)  # to the model, a bill is a payment to a company
+                       kind="payment" if kind in ("bill", "purchase", "donation") else kind, device=device_id)  # to the model, these are payments to a company
     # A new account starts with sample payments that only its own history knows about. Don't deny what the owner can see there.
     if c.execute("SELECT 1 FROM entries WHERE owner = %s AND phone = %s AND type IN ('sent', 'payment') LIMIT 1", (my.owner, receiver)).fetchone():
         features["new_receiver"] = 0.0
@@ -231,7 +232,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
              accepted_risk: bool = False, agent: str | None = None) -> dict:
     """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason.
     Money sent to a number without OmniPay waits for it (see give_back and claim). AI agents may only pay OmniPay accounts."""
-    from vigil import asks, bills, offers, push, schedules  # here, because they use this module too
+    from vigil import asks, bills, offers, push, schedules, store  # here, because they use this module too
     a = c.execute(
         "SELECT *, created_at > now() - interval '5 minutes' AS fresh, coalesce(approved_at > now() - interval '2 minutes', false) AS approved "
         "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
@@ -256,6 +257,11 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         raise _no("too_many_held")
     if kind == "bill" and not (ref or "").startswith("bill:"):
         raise _no("bill_changed")
+    if kind == "purchase" and not (ref or "").startswith("order:"):
+        raise _no("order_changed")
+    charity = store.CHARITY_BY_PHONE.get(other) if kind == "donation" else None
+    if kind == "donation" and not charity:
+        raise _no("not_charity")
     if (ref or "").startswith("request:"):
         asks.settle(c, my, ref)
     if (ref or "").startswith("schedule:"):
@@ -263,6 +269,11 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     bill = bills.settle(c, my.owner, ref) if kind == "bill" else None
     if bill:  # the company's own name, and the account it was for
         name_bn, name_en, note = bill[0].name_bn, bill[0].name_en, bill[1]
+    order = store.settle(c, my.owner, ref) if kind == "purchase" else None
+    if order:  # the seller's own name, and the order's code
+        name_bn, name_en, note = order["seller_bn"], order["seller_en"], order["code"]
+    if charity:
+        name_bn, name_en = charity.name_bn, charity.name_en
 
     # Another OmniPay user gets the money. The demo account's money never reaches a real account.
     payee = not my.demo and not held and kind in ("send", "payment") and on_omnipay(c, my, other)
@@ -293,6 +304,13 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         month_bn, month_en = bills.month_name(bill[2])
         notice(c, my.owner, "বিল দেওয়া হয়েছে", "Bill paid", f"{name_bn}-এর {month_bn} মাসের বিল {bn} দেওয়া হয়েছে", f"{en} paid to {name_en} for {month_en}")
         bills.paid(c, my.owner, ref, ident)
+    elif order:
+        notice(c, my.owner, "কেনা হয়েছে", "Purchase complete", f"{order['seller_bn']}: {order['detail_bn']}। {bn}। কোড: {order['code']}",
+               f"{order['seller_en']}: {order['detail_en']}. {en}. Code: {order['code']}")
+        store.paid(c, order, ident)
+    elif charity:
+        notice(c, my.owner, "দানের জন্য ধন্যবাদ", "Thank you for your donation", f"{name_bn}-এ {bn} দান করেছেন। রসিদ নম্বর {ident}।",
+               f"You gave {en} to {name_en}. Receipt number {ident}.")
     elif held:
         days = HELD["days"]
         notice(c, my.owner, "টাকা অপেক্ষায় আছে", "Money waiting", f"{_ke(name_bn)} {bn} পাঠানো হয়েছে। {number} নম্বরে এখনো OmniPay নেই। "

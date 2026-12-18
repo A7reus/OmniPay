@@ -110,7 +110,11 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
                 LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
                 LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
                 txn.note?.takeIf { txn.type != TxnType.CASHBACK }?.let {
-                    if (txn.type == TxnType.BILL) LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang)) else LabelValue(tr("নোট", "Note"), it)
+                    when (txn.type) {
+                        TxnType.BILL -> LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang))
+                        TxnType.PURCHASE -> LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang))
+                        else -> LabelValue(tr("নোট", "Note"), it)
+                    }
                 }
                 waitingText(txn)?.let { Spacer(Modifier.height(12.dp)); InfoNotice(it) }
                 // Only a person or a shop can be reported, not a biller or OmniPay's own rewards.

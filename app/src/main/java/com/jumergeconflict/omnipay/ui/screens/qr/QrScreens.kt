@@ -36,6 +36,9 @@ import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.ui.components.EmptyState
+import com.jumergeconflict.omnipay.ui.components.PrimaryButton
+import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.Loading
 import com.jumergeconflict.omnipay.ui.components.OmniCard
 import com.jumergeconflict.omnipay.ui.components.OmniScaffold
 import com.jumergeconflict.omnipay.ui.components.ScreenSummary
@@ -105,7 +108,12 @@ fun QrPayScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
             when (state.step) {
                 PayStep.CONFIRM -> ConfirmStep(state, vm) { back() }
                 PayStep.SUCCESS -> SuccessStep(state, c, onDone)
-                else -> AmountStep(state, vm, account?.balance, c.ui)
+                // A shop's order has its own amount: while it is looked up, or if it can't be paid, nothing can be typed in.
+                else -> if (payload.orderId != null) Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                    if (state.busy || state.error == null) Loading(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
+                    ErrorText(state.error?.text(lang))
+                    if (state.error != null) PrimaryButton(tr("ফিরে যান", "Go back"), { back() })
+                } else AmountStep(state, vm, account?.balance, c.ui)
             }
         }
     }

@@ -20,6 +20,9 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Speed
@@ -113,9 +116,14 @@ fun ServicesScreen(c: AppContainer, open: (Screen) -> Unit, onBack: () -> Unit) 
         ),
         tr("পেমেন্ট", "Pay") to listOf(
             Service(Screen.SCAN_QR, Icons.Rounded.QrCodeScanner, "দোকানে QR দিয়ে", "At a shop, by QR"),
-            Service(Screen.BILL_PAYMENT, Icons.AutoMirrored.Rounded.ReceiptLong, "বিদ্যুৎ, গ্যাস, পানি, ইন্টারনেট", "Electricity, gas, water, internet"),
+            Service(Screen.BILL_PAYMENT, Icons.AutoMirrored.Rounded.ReceiptLong, "বিদ্যুৎ, গ্যাস, পানি, স্কুল, বিমা আরও", "Power, gas, water, school, insurance and more"),
             Service(Screen.MOBILE_RECHARGE, Icons.Rounded.PhoneAndroid, "যে কোনো নম্বরে", "Any number"),
             Service(Screen.MY_QR, Icons.Rounded.QrCode2, "টাকা নিতে আপনার QR", "Your QR, to be paid"),
+        ),
+        tr("কেনাকাটা আর দান", "Shop and give") to listOf(
+            Service(Screen.STORE, Icons.Rounded.ShoppingBag, "টিকিট, গেম, ভাউচার, প্যাক", "Tickets, games, vouchers, packs"),
+            Service(Screen.PURCHASES, Icons.Rounded.ConfirmationNumber, "কেনা জিনিস আর তার কোড", "What you bought, and its codes"),
+            Service(Screen.DONATE, Icons.Rounded.VolunteerActivism, "দাতব্য সংস্থায়", "To a charity"),
         ),
         tr("অ্যাকাউন্ট", "Account") to listOf(
             Service(Screen.OFFERS, Icons.Rounded.Redeem, "ক্যাশব্যাক", "Cashback"),

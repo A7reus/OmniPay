@@ -97,6 +97,21 @@ object ToolDeclarations {
             fn("get_limits", "How much more the user can send, pay and recharge today and this month."),
             fn("make_statement", "A month's statement: says the totals and opens a PDF to save or share.", "month" to str("\"last\" (default), \"this\", or YYYY-MM")),
             fn("list_offers", "The cashback offers, and which ones the user has already had this time. Cashback comes by itself after a payment."),
+            // Store and donations
+            fn(
+                "list_store", "What the sample store sells: bus, train and cinema tickets, game top-ups, gift vouchers, and internet or minute packs. Without a category it lists the categories.",
+                "category" to enum(listOf("bus", "train", "movie", "game", "voucher", "pack")),
+            ),
+            fn(
+                "buy_item", "Order something from the store and create a payment draft for it. Does not move money. Call list_store first if the item is unclear.",
+                "item!" to str("item_id from list_store, or the item's name"), "quantity" to int("Seats, 1-4; only for tickets. Default 1"),
+                "player_id" to str("For game top-ups: the player ID, 6-12 digits"), "phone" to str("For packs: the 11-digit number it is for"),
+            ),
+            fn("list_purchases", "What the user has bought, with each ticket number (PNR), voucher code or reference."),
+            fn(
+                "donate", "Give to one of the sample charities. Without a charity or an amount it lists the charities. With both it creates a payment draft; it does not move money.",
+                "charity" to str("Charity key or name from the list"), "amount" to num("Taka, at least 10"),
+            ),
             // Bills
             fn(
                 "prepare_bill_payment", "Look up last month's bill with a sample company and create a payment draft. Does not move money.",

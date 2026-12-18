@@ -82,7 +82,7 @@ Money can be sent to any number. If the number has no account, the money leaves 
 
 ### Bills
 
-`vigil/bills.py` has four sample companies (fictional: নদী বিদ্যুৎ, শাপলা গ্যাস, মেঘ পানি, তারা নেট), each an OmniPay account. `POST /v1/bills/lookup` with `{"biller", "account"}` (6–12 digits) answers last month's bill: the customer's name and the amount are made up from the account number, the same every time, and whether it is paid. To pay, the app sends `"kind": "bill"` and `"bill": {"biller", "account"}` to `POST /v1/assess`; the server works out the company and amount itself (`bill_changed` if the app's differ) and pays each month's bill of an account once (`bill_paid`). The demo account's bills are its own, apart from real accounts'. `bill_accounts` in `GET /v1/me` is the last account paid with each company, so the app can offer it next time.
+`vigil/bills.py` has nine sample companies (fictional: নদী বিদ্যুৎ, শাপলা গ্যাস, মেঘ পানি, তারা নেট, আলোঘর স্কুল for school fees, সবুজপুর পৌরসভা for municipal tax, ছায়া বিমা for insurance, সমতা ক্ষুদ্রঋণ for microfinance instalments and রংধনু ক্যাবল for cable TV), each an OmniPay account. `POST /v1/bills/lookup` with `{"biller", "account"}` (6–12 digits) answers last month's bill: the customer's name and the amount are made up from the account number, the same every time, and whether it is paid. To pay, the app sends `"kind": "bill"` and `"bill": {"biller", "account"}` to `POST /v1/assess`; the server works out the company and amount itself (`bill_changed` if the app's differ) and pays each month's bill of an account once (`bill_paid`). The demo account's bills are its own, apart from real accounts'. `bill_accounts` in `GET /v1/me` is the last account paid with each company, so the app can offer it next time.
 
 ### Group sends
 
@@ -99,6 +99,18 @@ The app judges each payment of a group with its own `POST /v1/assess`, then prov
 ### Cashback
 
 `vigil/offers.py`, the offers under `offers:` in `thresholds.yaml`. Right after a payment that qualifies, in the same transaction, the server credits the cashback as a `cashback` entry and sends a notice, once per offer and period (`rewards` table). `offers` in `GET /v1/me` lists them and whether this period's was had.
+
+### Store, web shop and donations
+
+`vigil/store.py`, numbers under `store:` in `thresholds.yaml`. All sellers, goods and charities are fictional, each seller and charity an OmniPay account.
+
+- `GET /v1/store` is the catalogue: categories, items (bus, train and cinema tickets, game top-ups, vouchers, internet and minute packs, from seven sellers), the four charities and the smallest donation.
+- `POST /v1/store/orders` with `{"item", "quantity", "input"}` prices and holds an order for 10 minutes. Tickets take 1–4 seats (`one_only` otherwise); a game top-up needs a 6–12 digit player ID (`player_id`) and a pack an 11-digit number (`phone`), both 422. `GET /v1/orders/{id}` is one's own order, or a web shop's (`no_order` otherwise).
+- To pay, the app sends `"kind": "purchase"` and `"order_id"` to `POST /v1/assess`: the receiver and amount must be the order's (`order_changed`), it must still be waiting (`order_paid`, `order_expired`). The payment marks it paid in the same transaction, makes its code (a PNR, a voucher code `XX-XXXX-XXXX`, or a reference), puts the code in the entry's note and sends a notice. `orders` in `GET /v1/me` has the paid ones.
+- `GET /shop` is a sample web shop with its own goods, for "Pay with OmniPay". `POST /shop/orders` with `{"item"}` (no login, 60 an hour per address) makes a checkout that lasts 30 minutes: its `link` is `omnipay://pay?to=…&name=…&amount=…&ref=order:<id>`, and `qr_svg` the same as a QR code. Whoever pays it first owns it. `GET /shop/orders/{id}` says `pending`, `paid` or `expired`, so the page can notice.
+- `"kind": "donation"` pays one of the charities (`not_charity` otherwise), at least ৳10 (`donation_min`). The thank-you notice has the receipt number.
+
+Purchases and donations count as paying for the limits, and a purchase of ৳500 or more gets the shop cashback.
 
 ### Favourites and statements
 
@@ -169,10 +181,11 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/money-requests` | Ask an OmniPay account for money |
 | `POST /v1/money-requests/{id}/decline`, `DELETE /v1/money-requests/{id}` | Decline a request to you, or withdraw your own |
 | `POST /v1/bills/lookup` | Last month's bill of an account with a sample company |
+| `GET /v1/store`, `POST /v1/store/orders`, `GET /v1/orders/{id}` | The store's catalogue and charities; order something; look up an order |
 | `POST /v1/schedules`, `POST /v1/schedules/{id}/skip`, `DELETE /v1/schedules/{id}` | Keep, skip a date of, or stop a repeating payment |
 | `PUT /v1/me/favourites`, `DELETE /v1/me/favourites/{phone}` | Add, rename or remove a favourite |
 | `GET /v1/me/statement?month=YYYY-MM` | A month's statement |
-| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, favourites, repeating payments, limits, offers, connected agents and what they are asking for |
+| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, favourites, repeating payments, limits, offers, paid orders, connected agents and what they are asking for |
 | `PUT /v1/me/name` | Change the name |
 | `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
 | `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |
@@ -189,6 +202,11 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/verify` | Prove who you are by face, fingerprint or PIN, for one payment (`assessment_id`) or a group (`assessment_ids`). Also logs this phone in |
 | `POST /v1/challenge` | One-time text for the fingerprint key to sign |
 | `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a proof from the last 10 minutes |
+
+| The sample web shop (no login) | |
+|---|---|
+| `GET /shop` | The shop's page |
+| `POST /shop/orders`, `GET /shop/orders/{id}` | Start a checkout (link and QR code); whether it has been paid |
 
 | For AI apps | |
 |---|---|

@@ -27,6 +27,9 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     LIMITS("limits", "লিমিট", "Limits"),
     OFFERS("offers", "অফার", "Offers"),
     STATEMENTS("statements", "স্টেটমেন্ট", "Statements"),
+    STORE("store", "স্টোর", "Store"),
+    DONATE("donate", "দান", "Donate"),
+    PURCHASES("purchases", "আমার কেনাকাটা", "My purchases"),
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data");
 
     /** Not built yet: the screen only says what it will do. */

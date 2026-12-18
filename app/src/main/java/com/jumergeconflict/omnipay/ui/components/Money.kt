@@ -269,6 +269,8 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.QR_PAYMENT -> tr("QR পেমেন্ট", "QR payment")
     DraftKind.BILL -> tr("বিল পেমেন্ট", "Bill payment")
     DraftKind.GROUP -> tr("একসাথে কয়েকজনকে", "Group send")
+    DraftKind.PURCHASE -> tr("কেনাকাটা", "Purchase")
+    DraftKind.DONATION -> tr("দান", "Donation")
 }
 
 /** Something to know before saying yes that isn't a warning, such as money that will wait for its receiver. */
@@ -310,7 +312,12 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         }
         Spacer(Modifier.height(8.dp))
         val bill = draft.bill
-        if (draft.kind == DraftKind.GROUP) {
+        val order = draft.order
+        if (order != null) {
+            LabelValue(tr("কী", "What"), order.detail(lang))
+            LabelValue(tr("বিক্রেতা", "Seller"), order.seller(lang))
+            LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(draft.phone, lang))
+        } else if (draft.kind == DraftKind.GROUP) {
             draft.parts.forEach { p -> LabelValue(BanglaFormat.digits(p.payee(lang), lang), BanglaFormat.money(p.amount, lang)) }
         } else if (bill != null) {
             LabelValue(tr("কোম্পানি", "Company"), bill.biller.name(lang))
@@ -372,6 +379,7 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more:
         } else {
             LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
             if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
+            else if (txn.type == TxnType.PURCHASE) txn.note?.let { LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang)) }
             else if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
             LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
         }

@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, asks, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, wallet
+from vigil import agents, asks, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, store, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, asks, bills, favourites, schedules, statements, agents, oauth, mcp_server, push):
+for module in (people, wallet, asks, bills, favourites, schedules, statements, store, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -69,7 +69,7 @@ async def open_to_web_apps(request: Request, call_next):
     return response
 
 
-Kind = Literal["send", "payment", "recharge", "bill"]
+Kind = Literal["send", "payment", "recharge", "bill", "purchase", "donation"]
 Status = Literal["normal", "flagged", "frozen"]
 
 
@@ -81,6 +81,7 @@ class Transfer(BaseModel):
     request_id: UUID | None = None  # a send that pays someone's request for money (asks.py)
     bill: bills.BillRef | None = None  # what a bill payment is for (bills.py)
     schedule_id: UUID | None = None  # a repeating payment that is due (schedules.py)
+    order_id: UUID | None = None  # what a purchase pays for (store.py)
 
 
 class Report(BaseModel):
@@ -147,7 +148,13 @@ def assess(t: Transfer, request: Request, c: Conn, my: Mine):
     """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns.
     "held": true means the receiver has no OmniPay account yet, so the money would wait for them. Say so before the user confirms."""
     ref = None
-    if t.kind == "bill":
+    if t.kind == "purchase":
+        if not t.order_id:
+            raise HTTPException(422, "A purchase needs the order")
+        ref = store.check(c, my.owner, t.receiver, t.amount_poisha, t.order_id)
+    elif t.kind == "donation":
+        store.charity(c, t.receiver, t.amount_poisha)
+    elif t.kind == "bill":
         if not t.bill:
             raise HTTPException(422, "A bill payment needs the biller and the account")
         ref = bills.check(c, my.owner, t.receiver, t.amount_poisha, t.bill)

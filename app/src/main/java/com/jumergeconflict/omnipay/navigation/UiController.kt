@@ -61,6 +61,9 @@ class UiController {
     /** The last valid OmniPay QR the user scanned. */
     val scannedQr = MutableStateFlow<String?>(null)
 
+    /** An omnipay://pay link another app opened, such as a web shop's "Pay with OmniPay". Paid like a scanned QR, once the app is open. */
+    val openedLink = MutableStateFlow<String?>(null)
+
     /** By the user's own wish, so the app doesn't open again at once because it still sees them. */
     fun lock() { tryFace.value = false; locked.value = true }
 

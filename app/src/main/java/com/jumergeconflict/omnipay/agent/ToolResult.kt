@@ -6,6 +6,9 @@ import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Limit
 import com.jumergeconflict.omnipay.data.Offer
+import com.jumergeconflict.omnipay.data.Charity
+import com.jumergeconflict.omnipay.data.Order
+import com.jumergeconflict.omnipay.data.StoreItem
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
@@ -34,6 +37,9 @@ sealed interface AssistantCard {
     data class Schedules(val items: List<Schedule>) : AssistantCard
     data class Limits(val items: List<Limit>) : AssistantCard
     data class Offers(val items: List<Offer>) : AssistantCard
+    data class Store(val items: List<StoreItem>) : AssistantCard
+    data class Purchases(val items: List<Order>) : AssistantCard
+    data class Charities(val items: List<Charity>) : AssistantCard
 }
 
 /**

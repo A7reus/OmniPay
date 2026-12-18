@@ -2,6 +2,18 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.12.0 (2026-12-18)
+
+### New
+- **Store.** Bus, train and cinema tickets, game top-ups, gift vouchers, and internet and minute packs, from sample sellers (Home → More → স্টোর, or "চট্টগ্রামের বাসের টিকিট কাটো"). The server holds the order at its own price; paying it has the usual read-back, yes and identity check. OmniPay then says the ticket number, voucher code or reference one character at a time, and keeps it in **আমার কেনাকাটা** (My purchases) and in Activity.
+- **Pay with OmniPay on websites.** The server has a sample web shop at `/shop`. Its checkout shows a QR code and a "Pay with OmniPay" link that opens the app. Either way, OmniPay pays exactly that order, for its own amount, once.
+- **Donations.** Give to one of four sample charities, from ৳10 ("আশার আলো ফাউন্ডেশনে ১০০ টাকা দান করো"). The thank-you notification has the receipt number.
+- **More bills:** school fees, municipal tax, insurance, microfinance instalments and cable TV, each with a sample company.
+
+### Changed
+- The ৳25 shop cashback also counts store purchases of ৳500 or more.
+- Earlier versions of the app can't read histories with purchases or donations in them: update to this one.
+
 ## 0.11.0 (2026-12-18)
 
 ### New

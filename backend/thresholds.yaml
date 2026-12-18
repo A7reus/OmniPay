@@ -53,6 +53,12 @@ limits:
   recharge: {day_taka: 10000,  month_taka: 50000,  day_count: 30}
 favourites:
   most: 10
+store:
+  # Sample sellers and charities (store.py)
+  order_minutes: 10         # an order made in the app is held this long for its payment
+  web_order_minutes: 30     # a web shop order waits this long for someone to scan and pay it
+  web_orders_per_hour: 60   # web shop orders per address
+  donation_min_taka: 10
 schedules:
   most: 10            # repeating payments one account may have
   check_minutes: 10   # how often the server looks for ones that came due, to tell their owners
@@ -74,7 +80,7 @@ offers:
     bn: "৳১০০ বা তার বেশি রিচার্জে ৳১০ ক্যাশব্যাক, দিনে একবার।"
     en: "৳10 cashback on a recharge of ৳100 or more, once a day."
   - id: shop_cashback
-    kinds: [payment]
+    kinds: [payment, purchase]
     merchant: true      # only to a shop's account
     min_taka: 500
     flat_taka: 25

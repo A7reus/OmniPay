@@ -2,6 +2,7 @@ package com.jumergeconflict.omnipay.security
 
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
@@ -13,8 +14,13 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** [server] is the kind the server's fraud check and payment know it by. A [GROUP] is several sends, each its own payment. */
-enum class DraftKind(val server: String) { SEND("send"), RECHARGE("recharge"), QR_PAYMENT("payment"), BILL("bill"), GROUP("send") }
+/**
+ * [server] is the kind the server's fraud check and payment know it by. A [GROUP] is several sends, each its own payment.
+ * A [PURCHASE] pays an order from the store or a web shop; a [DONATION] goes to one of the sample charities.
+ */
+enum class DraftKind(val server: String) {
+    SEND("send"), RECHARGE("recharge"), QR_PAYMENT("payment"), BILL("bill"), GROUP("send"), PURCHASE("purchase"), DONATION("donation"),
+}
 
 data class Draft(
     val id: String,
@@ -36,6 +42,8 @@ data class Draft(
     val scheduleId: String? = null,
     /** For [DraftKind.GROUP]: one send per person, each checked for fraud on its own. [amount] is their total. */
     val parts: List<Draft> = emptyList(),
+    /** For [DraftKind.PURCHASE]: what is bought. The seller is paid. */
+    val order: Order? = null,
 ) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
@@ -58,6 +66,10 @@ data class Draft(
                 "${BanglaFormat.toBangla("${parts.size}")} জনকে মোট $money: " + parts.joinToString(", ") { "${it.payee(lang)} ${BanglaFormat.money(it.amount, lang)}" } + "। পাঠাবেন?",
                 "Send $money in all to ${parts.size} people: " + parts.joinToString(", ") { "${it.payee(lang)} ${BanglaFormat.money(it.amount, lang)}" } + "?",
             )
+            DraftKind.PURCHASE -> order?.let { o ->
+                lang.pick("${o.seller(lang)} থেকে ${o.detail(lang)}। $money দেবেন?", "${o.detail(lang)}, from ${o.seller(lang)}. Pay $money?")
+            }.orEmpty()
+            DraftKind.DONATION -> lang.pick("${name(lang)}-কে $money দান করবেন?", "Give $money to ${name(lang)}?")
             DraftKind.BILL -> bill?.let { b ->
                 val account = BanglaFormat.digits(b.account, lang)
                 lang.pick(
@@ -133,12 +145,13 @@ class DraftManager(
         requestId: String? = null,
         bill: Bill? = null,
         scheduleId: String? = null,
+        order: Order? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId, order?.id) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
         risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
-        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId)
+        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId, order = order)
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
     }
@@ -215,6 +228,7 @@ class DraftManager(
     private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true): AppError? = when {
         amount <= 0 -> Errors.INVALID_AMOUNT
         kind == DraftKind.RECHARGE && amount !in RECHARGE_MIN..RECHARGE_MAX -> Errors.RECHARGE_LIMIT
+        kind == DraftKind.DONATION && amount < DONATION_MIN -> Errors.DONATION_MIN
         all && amount > MAX_TXN -> Errors.LIMIT_EXCEEDED
         amount > ledger.balance() -> Errors.INSUFFICIENT_BALANCE
         else -> null
@@ -226,6 +240,8 @@ class DraftManager(
         const val RECHARGE_MIN = 20_00L
         const val RECHARGE_MAX = 1_000_00L
         const val MAX_GROUP = 7
+        /** thresholds.yaml, store.donation_min_taka. */
+        const val DONATION_MIN = 10_00L
         /** From here a face isn't enough (thresholds.yaml, strong_taka). The server says so for one payment; a group adds up. */
         const val STRONG = 5_000_00L
     }
@@ -269,6 +285,15 @@ object Errors {
         "schedule_changed" -> SCHEDULE_CHANGED
         "too_many_favourites" -> TOO_MANY_FAVOURITES
         "too_many_schedules" -> TOO_MANY_SCHEDULES
+        "order_paid" -> ORDER_PAID
+        "order_expired" -> ORDER_EXPIRED
+        "order_changed", "no_order" -> ORDER_GONE
+        "no_item" -> NO_ITEM
+        "player_id" -> PLAYER_ID
+        "phone" -> INVALID_NUMBER
+        "one_only" -> ONE_ONLY
+        "not_charity" -> NOT_CHARITY
+        "donation_min" -> DONATION_MIN
         else -> REFUSED
     }
 
@@ -312,5 +337,13 @@ object Errors {
     val SCHEDULE_CHANGED = AppError("SCHEDULE_CHANGED", "নিয়মিত পেমেন্টটা বদলে গেছে। আবার দেখে নিন।", "That repeating payment has changed. Please look at it again.")
     val TOO_MANY_FAVOURITES = AppError("TOO_MANY_FAVOURITES", "সর্বোচ্চ ১০ জন প্রিয় রাখা যায়। আগে একজনকে সরান।", "You can have at most 10 favourites. Remove one first.")
     val TOO_MANY_SCHEDULES = AppError("TOO_MANY_SCHEDULES", "সর্বোচ্চ ১০টা নিয়মিত পেমেন্ট রাখা যায়। আগে একটা বন্ধ করুন।", "You can have at most 10 repeating payments. Stop one first.")
+    val ORDER_PAID = AppError("ORDER_PAID", "এই অর্ডারের টাকা আগেই দেওয়া হয়েছে। টাকা কাটা হয়নি।", "This order has already been paid. No money was moved.")
+    val ORDER_EXPIRED = AppError("ORDER_EXPIRED", "অর্ডারের সময় শেষ। আবার অর্ডার করুন।", "The order has timed out. Please order again.")
+    val ORDER_GONE = AppError("ORDER_GONE", "অর্ডারটা পাওয়া যাচ্ছে না বা বদলে গেছে। আবার অর্ডার করুন।", "That order can't be found or has changed. Please order again.")
+    val NO_ITEM = AppError("NO_ITEM", "এই জিনিসটা এখানে কেনা যায় না।", "That can't be bought here.")
+    val PLAYER_ID = AppError("PLAYER_ID", "প্লেয়ার আইডি ৬ থেকে ১২ ডিজিটের সংখ্যা হতে হবে।", "The player ID must be 6 to 12 digits.")
+    val ONE_ONLY = AppError("ONE_ONLY", "এটা একবারে একটাই কেনা যায়।", "Only one of these can be bought at a time.")
+    val NOT_CHARITY = AppError("NOT_CHARITY", "এই নম্বরটা OmniPay-র কোনো দাতব্য সংস্থার নয়।", "That number isn't one of OmniPay's charities.")
+    val DONATION_MIN = AppError("DONATION_MIN", "কমপক্ষে ৳১০ দান করা যায়।", "The smallest donation is ৳10.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

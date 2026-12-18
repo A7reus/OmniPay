@@ -153,6 +153,14 @@ CREATE TABLE IF NOT EXISTS schedules (  -- a payment that comes round every mont
   next_due DATE NOT NULL, told DATE, active BOOLEAN NOT NULL DEFAULT true, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS schedules_owner ON schedules (owner) WHERE active;
+CREATE TABLE IF NOT EXISTS orders (  -- something bought, in the app or on the sample web shop, and paid as a purchase: store.py
+  id UUID PRIMARY KEY, item TEXT NOT NULL, quantity INT NOT NULL, input TEXT, seller TEXT NOT NULL, amount BIGINT NOT NULL CHECK (amount > 0),
+  detail_bn TEXT NOT NULL, detail_en TEXT NOT NULL,
+  owner TEXT,  -- who may pay it; for a web order, nobody until someone does
+  web BOOLEAN NOT NULL DEFAULT false, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+  code TEXT, transaction_id TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), paid_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orders_owner ON orders (owner, paid_at DESC) WHERE status = 'paid';
 CREATE TABLE IF NOT EXISTS rewards (  -- cashback given, once per offer and period: offers.py
   owner TEXT NOT NULL, offer TEXT NOT NULL, period TEXT NOT NULL, transaction_id TEXT NOT NULL, amount BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner, offer, period)
@@ -164,7 +172,7 @@ CREDITS = ("received", "cashback", "add_money", "cash_in", "remittance", "loan",
 TYPES = ("sent", "recharge", "payment", "bill", "purchase", "donation", "bank", "cash_out", "loan_repay", "savings", *CREDITS)
 SCHEMA = SCHEMA.replace("{types}", ", ".join(f"'{t}'" for t in TYPES))
 TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices",
-          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments", "favourites", "schedules", "rewards")
+          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments", "favourites", "schedules", "rewards", "orders")
 
 
 def open_pool(url: str) -> ConnectionPool:

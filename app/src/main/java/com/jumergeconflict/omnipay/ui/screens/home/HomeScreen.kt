@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
@@ -206,6 +208,10 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
                     TileRow(
                         { Tile(tr("একসাথে কয়েকজনকে", "Group send"), Icons.Rounded.Groups, it, small, MaterialShapes.Flower, badge = scheme.primaryContainer) { open(Screen.GROUP_SEND) } },
                         { Tile(tr("নিয়মিত পেমেন্ট", "Repeating payments"), Icons.Rounded.EventRepeat, it, small, MaterialShapes.Cookie7Sided, badge = scheme.tertiaryContainer) { open(Screen.SCHEDULES) } },
+                    )
+                    TileRow(
+                        { Tile(tr("স্টোর", "Store"), Icons.Rounded.ShoppingBag, it, small, MaterialShapes.Cookie9Sided, badge = scheme.secondaryContainer) { open(Screen.STORE) } },
+                        { Tile(tr("দান", "Donate"), Icons.Rounded.VolunteerActivism, it, small, MaterialShapes.Arch, badge = scheme.tertiaryContainer) { open(Screen.DONATE) } },
                     )
                     TileRow(
                         { Tile(tr("অফার", "Offers"), Icons.Rounded.Redeem, it, small, MaterialShapes.Gem, badge = scheme.secondaryContainer) { open(Screen.OFFERS) } },

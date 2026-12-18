@@ -34,6 +34,9 @@ object KeywordFallback {
         listOf("লিমিট", "limit") to Command("get_limits"),
         listOf("স্টেটমেন্ট", "statement") to nav("statements"),
         listOf("অফার", "ক্যাশব্যাক", "offer", "cashback") to Command("list_offers"),
+        listOf("কেনাকাটা", "টিকিট নম্বর", "ভাউচার কোড", "my purchases", "purchases", "ticket number", "voucher code") to Command("list_purchases"),
+        listOf("স্টোর", "টিকিট", "ভাউচার", "টপ-আপ", "টপআপ", "store", "ticket", "voucher", "top-up", "top up") to nav("store"),
+        listOf(" দান কর", " দান দি", "ডোনেট", "donate", "donation", "charity") to Command("donate"),
         listOf("সব সেবা", "সার্ভিস", "all services", "services") to nav("services"),
         listOf("একসাথে কয়েকজন", "গ্রুপ", "group send", "several people") to nav("group_send"),
         listOf("ব্যালান্স", "ব্যালেন্স", "balance", "কত টাকা আছে") to Command("get_balance"),
@@ -58,7 +61,7 @@ object KeywordFallback {
     ).map { (keys, command) -> keys.map(::nfc) to command }
 
     fun match(text: String): Command? {
-        val t = nfc(text.lowercase())
+        val t = nfc(" " + text.lowercase()) // a key starting with a space only matches a whole word: " দান" but not "প্রদান"
         return rules.firstOrNull { (keys, _) -> keys.any { it in t } }?.second
     }
 

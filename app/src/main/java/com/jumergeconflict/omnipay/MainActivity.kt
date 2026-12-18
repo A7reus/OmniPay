@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay
 
+import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.jumergeconflict.omnipay.navigation.OmniPayRoot
+import com.jumergeconflict.omnipay.util.QrPayload
 
 class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentActivity
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,6 +19,18 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
         val app = application as OmniPayApp
         app.fingerprint.attach(this)
         setContent { OmniPayRoot(app.container) }
+        if (savedInstanceState == null) opened(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    /** A "Pay with OmniPay" link. It is only remembered here; paying it needs the app open, a read-back and the owner's yes, like a scanned QR. */
+    private fun opened(intent: Intent?) {
+        val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        if (QrPayload.parse(link) != null) (application as OmniPayApp).container.ui.openedLink.value = link
     }
 
     /**

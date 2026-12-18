@@ -10,7 +10,9 @@ import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Catalogue
 import com.jumergeconflict.omnipay.data.Extras
+import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.Statement
 import com.jumergeconflict.omnipay.data.MoneyRequest
@@ -19,6 +21,7 @@ import com.jumergeconflict.omnipay.data.RequestStatus
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.net.Answer
+import com.jumergeconflict.omnipay.net.OrderAnswer
 import com.jumergeconflict.omnipay.net.Snapshot
 import com.jumergeconflict.omnipay.net.Wallet
 import com.jumergeconflict.omnipay.security.Draft
@@ -244,6 +247,30 @@ class EverydayRepo(private val books: Books) {
     suspend fun stop(id: String): AppError? = books.ask { stopSchedule(id) }.error()
     suspend fun skip(id: String): AppError? = books.ask { skipSchedule(id) }.error()
     suspend fun statement(month: String): Statement? = books.quick { statement(month) }
+}
+
+/** The sample store, charities and web-shop orders. Buying and giving are drafts, confirmed like any payment. */
+class StoreRepo(private val books: Books) {
+    @Volatile private var known: Catalogue? = null
+    /** Paid orders, newest first, with their codes. */
+    val purchases: Flow<List<Order>> = books.extras.map { it.orders }
+
+    /** The same for everyone, so asked for once. */
+    suspend fun catalogue(): Catalogue? = known ?: books.quick { catalogue() }?.also { known = it }
+    suspend fun order(item: String, quantity: Int, input: String?): OrderAnswer = books.quick { order(item, quantity, input) }
+    suspend fun find(id: String): OrderAnswer = books.quick { findOrder(id) }
+    fun purchases() = books.extras.value.orders
+}
+
+/** Null when it worked. */
+internal fun OrderAnswer.error(): AppError? = when (this) {
+    is OrderAnswer.Ok -> when {
+        order.paid -> Errors.ORDER_PAID
+        order.expired -> Errors.ORDER_EXPIRED
+        else -> null
+    }
+    is OrderAnswer.Refused -> Errors.refused(reason)
+    OrderAnswer.Unreachable -> Errors.NO_SERVER
 }
 
 /** Fuzzy matching on Bangla and English names, tolerant of the spelling variants STT produces. */

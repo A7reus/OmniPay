@@ -61,6 +61,9 @@ import com.jumergeconflict.omnipay.ui.screens.qr.ScanQrScreen
 import com.jumergeconflict.omnipay.ui.screens.recharge.RechargeScreen
 import com.jumergeconflict.omnipay.ui.screens.requests.RequestMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.bills.BillScreen
+import com.jumergeconflict.omnipay.ui.screens.store.DonateScreen
+import com.jumergeconflict.omnipay.ui.screens.store.PurchasesScreen
+import com.jumergeconflict.omnipay.ui.screens.store.StoreScreen
 import com.jumergeconflict.omnipay.ui.screens.send.SendMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SettingsScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.SupportScreen
@@ -105,6 +108,16 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
                 else -> Unit
             }
         }
+    }
+
+    // A shop's "Pay with OmniPay" link: the same as scanning its QR code.
+    val link by c.ui.openedLink.collectAsStateWithLifecycle()
+    LaunchedEffect(link) {
+        val l = link ?: return@LaunchedEffect
+        c.ui.openedLink.value = null
+        c.ui.scannedQr.value = l
+        nav.popBackStack(Screen.QR_PAY.key, inclusive = true)
+        open(Screen.QR_PAY)
     }
 
     // Money can arrive at any time. Only these screens show it, so only they keep asking.
@@ -162,6 +175,9 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.LIMITS.key) { LimitsScreen(c, back) }
             composable(Screen.OFFERS.key) { OffersScreen(c, back) }
             composable(Screen.STATEMENTS.key) { StatementsScreen(c, back) }
+            composable(Screen.STORE.key) { StoreScreen(c, back, open) }
+            composable(Screen.DONATE.key) { DonateScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.PURCHASES.key) { PurchasesScreen(c, back, open) }
             composable(Screen.QR_PAY.key) { QrPayScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MY_QR.key) { MyQrScreen(c, back) }
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }

@@ -21,6 +21,7 @@ import com.jumergeconflict.omnipay.data.repo.Contrast
 import com.jumergeconflict.omnipay.data.repo.NoticeRepo
 import com.jumergeconflict.omnipay.data.repo.RequestRepo
 import com.jumergeconflict.omnipay.data.repo.EverydayRepo
+import com.jumergeconflict.omnipay.data.repo.StoreRepo
 import com.jumergeconflict.omnipay.data.repo.SessionRepo
 import com.jumergeconflict.omnipay.data.repo.SettingsRepo
 import com.jumergeconflict.omnipay.data.repo.TxnRepo
@@ -74,6 +75,7 @@ class ToolExecutor(
     private val agents: AgentRepo,
     private val asks: RequestRepo,
     private val everydayRepo: EverydayRepo,
+    private val storeRepo: StoreRepo,
     private val settings: SettingsRepo,
     private val session: SessionRepo,
     private val drafts: DraftManager,
@@ -339,9 +341,12 @@ class ToolExecutor(
     /** Group sends, favourites, repeating payments, limits, statements and offers. */
     val everyday = EverydayTools(this, everydayRepo, account, contacts, drafts, pending, ui)
 
+    /** The store, purchases, donations and web-shop orders. */
+    val store = StoreTools(this, storeRepo, account, drafts)
+
     private val all: Map<String, Handler> =
         navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + requestTools + billTools + qrTools +
-            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers
+            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers + store.handlers
 
     val toolNames: Set<String> get() = all.keys
 
@@ -373,6 +378,9 @@ class ToolExecutor(
                     t.type == TxnType.RECHARGE -> lang.pick("$number নম্বরে ${money(t.amount)} রিচার্জ হয়েছে।", "${money(t.amount)} recharged to $number.")
                     t.type == TxnType.PAYMENT -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পেমেন্ট হয়েছে।", "Paid ${money(t.amount)} to ${t.name(lang)}.")
                     t.type == TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল ${money(t.amount)} দেওয়া হয়েছে।", "Paid the ${money(t.amount)} bill to ${t.name(lang)}.")
+                    t.type == TxnType.PURCHASE -> lang.pick("${t.nameBn} থেকে কেনা হয়েছে, ${money(t.amount)}।", "Bought from ${t.name(lang)} for ${money(t.amount)}.") +
+                        (t.note?.let { code -> lang.pick(" কোড: ${StoreTools.spell(code, lang)}। এটা \"আমার কেনাকাটা\"-য় থাকবে।", " Your code is ${StoreTools.spell(code, lang)}. It stays in My purchases.") } ?: "")
+                    t.type == TxnType.DONATION -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} দান করা হয়েছে। ধন্যবাদ।", "Gave ${money(t.amount)} to ${t.name(lang)}. Thank you.")
                     t.status == TxnStatus.HELD -> lang.pick(
                         "${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে। ওনার OmniPay খোলা পর্যন্ত টাকাটা অপেক্ষা করবে। মেসেজ দিয়ে জানাতে চাইলে বলুন \"ওনাকে জানাও\"।",
                         "Sent ${money(t.amount)} to ${t.name(lang)}. It waits until they join OmniPay. To text them about it, say \"tell them\".",
@@ -662,6 +670,8 @@ class ToolExecutor(
                 TxnType.PAYMENT -> lang.pick("${t.nameBn}-এ পেমেন্ট করেছেন $m।", "Paid $m to ${t.nameEn}.")
                 TxnType.BILL -> lang.pick("${t.nameBn}-এর বিল দিয়েছেন $m।", "Paid a $m bill to ${t.nameEn}.")
                 TxnType.CASHBACK -> lang.pick("ক্যাশব্যাক পেয়েছেন $m।", "Got $m cashback.")
+                TxnType.PURCHASE -> lang.pick("${t.nameBn} থেকে কিনেছেন $m।", "Bought from ${t.nameEn} for $m.")
+                TxnType.DONATION -> lang.pick("${BanglaFormat.ke(t.nameBn)} দান করেছেন $m।", "Gave $m to ${t.nameEn}.")
                 else -> lang.pick("${t.type.bn}, ${t.nameBn}, $m।", "${t.type.en}, ${t.nameEn}, $m.")
             } + when (t.status) {
                 TxnStatus.HELD -> lang.pick(" টাকাটা ওনার OmniPay খোলার অপেক্ষায়।", " It's waiting for them to join OmniPay.")
@@ -810,6 +820,7 @@ class ToolExecutor(
     private suspend fun prepareQr(a: Args, turn: TurnContext): ToolResult {
         val qr = QrPayload.parse(a.str("qr_data").orEmpty()) ?: return fail(Errors.INVALID_QR)
         if (qr.to == account.get().phone) return fail(Errors.SELF_TRANSFER)
+        qr.orderId?.let { return store.payOrder(it, turn) }
         val amount = qr.amount ?: a.money("amount")
             ?: return fail(AppError("AMOUNT_REQUIRED", "${BanglaFormat.ke(qr.name)} কত টাকা দেবেন?", "How much do you want to pay ${qr.name}?"))
         val known = contacts.find(qr.to).firstOrNull()

@@ -6,13 +6,18 @@ import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.Catalogue
+import com.jumergeconflict.omnipay.data.Charity
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Extras
 import com.jumergeconflict.omnipay.data.Limit
 import com.jumergeconflict.omnipay.data.Offer
+import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.Statement
+import com.jumergeconflict.omnipay.data.StoreCategory
+import com.jumergeconflict.omnipay.data.StoreItem
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Notice
 import com.jumergeconflict.omnipay.data.RequestStatus
@@ -42,6 +47,12 @@ data class Snapshot(
     val agents: List<AgentLink> = emptyList(), val requests: List<AgentRequest> = emptyList(), val asks: List<MoneyRequest> = emptyList(),
     val extras: Extras = Extras(),
 )
+
+sealed interface OrderAnswer {
+    data class Ok(val order: Order) : OrderAnswer
+    data class Refused(val reason: String) : OrderAnswer
+    data object Unreachable : OrderAnswer
+}
 
 sealed interface Answer {
     /** [paid] is the transaction, after a payment. */
@@ -82,6 +93,12 @@ interface Wallet {
     suspend fun skipSchedule(id: String): Answer
     /** One month, "2026-11". Null when the server can't be reached. */
     suspend fun statement(month: String): Statement?
+    /** What can be bought and given to. Null when it can't be had. */
+    suspend fun catalogue(): Catalogue?
+    /** Prices and holds an order. Nothing is paid. */
+    suspend fun order(item: String, quantity: Int, input: String?): OrderAnswer
+    /** An order to pay: one's own, or a web shop's from a QR code. */
+    suspend fun findOrder(id: String): OrderAnswer
     suspend fun rename(name: String): Answer
     /** Back to the sample balance and history. */
     suspend fun reset(): Answer
@@ -136,6 +153,33 @@ class ServerWallet(private val backend: Backend) : Wallet {
             j.number("opening"), j.number("closing"), j.number("money_in"), j.number("money_out"), j.getValue("transactions").jsonArray.mapNotNull { txn(it.jsonObject) },
         )
     }
+    override suspend fun catalogue(): Catalogue? = quietly {
+        val j = backend.call("v1/store", null, WAIT)
+        Catalogue(
+            j.each("categories") { StoreCategory(it.text("key"), it.text("name_bn"), it.text("name_en")) },
+            j.each("items") {
+                StoreItem(it.text("id"), it.text("category"), it.text("name_bn"), it.text("name_en"), it.number("amount_poisha"), it.text("about_bn"), it.text("about_en"),
+                    it.text("needs"), it.getValue("seats").jsonPrimitive.boolean, it.text("seller_bn"), it.text("seller_en"), it.text("phone"))
+            },
+            j.each("charities") { Charity(it.text("key"), it.text("phone"), it.text("name_bn"), it.text("name_en"), it.text("about_bn"), it.text("about_en")) },
+            j.number("donation_min_poisha"),
+        )
+    }
+    override suspend fun order(item: String, quantity: Int, input: String?) =
+        orderCall { backend.call("v1/store/orders", buildJsonObject { put("item", item); put("quantity", quantity); input?.let { put("input", it) } }, WAIT) }
+    override suspend fun findOrder(id: String) = orderCall { backend.call("v1/orders/$id", null, WAIT) }
+
+    private suspend fun orderCall(call: suspend () -> JsonObject): OrderAnswer = try {
+        OrderAnswer.Ok(order(call()))
+    } catch (e: HttpError) {
+        e.reason?.let { OrderAnswer.Refused(it) } ?: if (e.code == 404) OrderAnswer.Refused("no_order") else OrderAnswer.Unreachable
+    } catch (_: IOException) {
+        OrderAnswer.Unreachable
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) {
+        OrderAnswer.Unreachable
+    }
     override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
     override suspend fun reset() = ask("v1/me/reset", NOTHING)
     override suspend fun logOut() { try { backend.call("v1/me/logout", NOTHING, WAIT) } catch (_: IOException) {} catch (_: IllegalArgumentException) {} }
@@ -186,6 +230,13 @@ class ServerWallet(private val backend: Backend) : Wallet {
             j.text("every") == "month", j.number("day").toInt(), java.time.LocalDate.parse(j.text("next_due")), j.getValue("due").jsonPrimitive.boolean,
         )
 
+        fun order(j: JsonObject) = Order(
+            j.text("id"), j.text("item"), j.text("category"), j.text("name_bn"), j.text("name_en"), j.number("quantity").toInt(),
+            j.text("seller_bn"), j.text("seller_en"), j.text("phone"), j.number("amount"), j.text("detail_bn"), j.text("detail_en"),
+            paid = j.text("status") == "paid", expired = j.getValue("expired").jsonPrimitive.boolean, web = j.getValue("web").jsonPrimitive.boolean,
+            code = j.maybe("code"), transactionId = j.maybe("transaction_id"), paidAt = j.maybe("paid_at")?.toLongOrNull(),
+        )
+
         private fun limit(j: JsonObject) = Limit(
             j.text("kind"), j.text("name_bn"), j.text("name_en"), j.number("per_payment"), j.number("day"), j.number("day_used"),
             j.number("day_count").toInt(), j.number("day_count_used").toInt(), j.number("month"), j.number("month_used"),
@@ -219,6 +270,7 @@ class ServerWallet(private val backend: Backend) : Wallet {
                 schedules = j["schedules"]?.let { j.each("schedules", ::schedule) }.orEmpty(),
                 limits = j["limits"]?.let { j.each("limits", ::limit) }.orEmpty(),
                 offers = j["offers"]?.let { j.each("offers") { o -> Offer(o.text("id"), o.text("bn"), o.text("en"), o.getValue("used").jsonPrimitive.boolean) } }.orEmpty(),
+                orders = j["orders"]?.let { j.each("orders", ::order) }.orEmpty(),
             ),
         )
 

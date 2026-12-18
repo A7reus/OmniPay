@@ -8,6 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import com.jumergeconflict.omnipay.ui.screens.everyday.LimitList
 import com.jumergeconflict.omnipay.ui.screens.everyday.OfferList
+import com.jumergeconflict.omnipay.ui.screens.store.CharityList
+import com.jumergeconflict.omnipay.ui.screens.store.PurchaseList
+import com.jumergeconflict.omnipay.ui.screens.store.StoreItemList
 import com.jumergeconflict.omnipay.ui.screens.everyday.ScheduleList
 import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import com.jumergeconflict.omnipay.ui.components.rememberTouch
@@ -297,5 +300,8 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
         }
         is AssistantCard.Limits -> LimitList(card.items)
         is AssistantCard.Offers -> OfferList(card.items)
+        is AssistantCard.Store -> StoreItemList(card.items)
+        is AssistantCard.Purchases -> PurchaseList(card.items.take(5))
+        is AssistantCard.Charities -> CharityList(card.items)
     }
 }

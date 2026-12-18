@@ -30,6 +30,12 @@ import com.jumergeconflict.omnipay.data.Limit
 import com.jumergeconflict.omnipay.data.Offer
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.Statement
+import com.jumergeconflict.omnipay.data.Catalogue
+import com.jumergeconflict.omnipay.data.Charity
+import com.jumergeconflict.omnipay.data.Order
+import com.jumergeconflict.omnipay.data.StoreCategory
+import com.jumergeconflict.omnipay.data.StoreItem
+import com.jumergeconflict.omnipay.net.OrderAnswer
 import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.net.Snapshot
 import com.jumergeconflict.omnipay.net.Wallet
@@ -197,6 +203,8 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     val schedules = mutableListOf<Schedule>()
     var limits = listOf(Limit("send", "সেন্ড মানি", "Send money", 25_000_00, 50_000_00, 0, 50, 0, 300_000_00, 0))
     var offers = listOf(Offer("bill_cashback", "বিলে ১০% ক্যাশব্যাক", "10% cashback on bills", false))
+    /** Orders, paid or not. A web shop's can be added here to be found by id. */
+    val orders = mutableListOf<Order>()
     /** What a refusal would say, for the next schedule, favourite or payment call. */
     var refuse: String? = null
 
@@ -207,7 +215,7 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             favourites.filterKeys { f -> SeedData.contacts.none { it.phone == f } }.map { (phone, n) -> Contact("fav:$phone", n.first, n.second, phone, onOmniPay = onOmniPay(phone), favourite = true) }
         return Snapshot(
             Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, contacts, agents, requests.toList(), asks.toList(),
-            Extras(schedules.toList(), limits, offers),
+            Extras(schedules.toList(), limits, offers, orders.filter { it.paid }),
         )
     }
     private fun onOmniPay(phone: String) = phone in accounts || SeedData.contacts.any { it.phone == phone && it.onOmniPay != false }
@@ -223,13 +231,22 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             draft.scheduleId?.let { id -> schedules.replaceAll { if (it.id == id) it.copy(due = false, nextDue = it.nextDue.plusMonths(1)) else it } }
             balance -= draft.amount
             paid += draft
-            val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT; DraftKind.BILL -> TxnType.BILL; DraftKind.GROUP -> error("a group is paid one by one") }
+            val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT; DraftKind.BILL -> TxnType.BILL; DraftKind.PURCHASE -> TxnType.PURCHASE; DraftKind.DONATION -> TxnType.DONATION
+                DraftKind.GROUP -> error("a group is paid one by one") }
+            var note = draft.note
+            draft.order?.let { o ->
+                val i = orders.indexOfFirst { it.id == o.id }
+                if (i < 0) return Answer.Refused("order_changed")
+                if (orders[i].paid) return Answer.Refused("order_paid")
+                note = "CODE${i + 1}"
+                orders[i] = orders[i].copy(paid = true, code = note, transactionId = "TXNFAKE${paid.size + 1}")
+            }
             draft.requestId?.let { id -> asks.replaceAll { if (it.id == id) it.copy(status = RequestStatus.PAID) else it } }
             draft.bill?.let { paidBills += "${it.biller.key}:${it.account}" }
             val now = System.currentTimeMillis()
             val held = draft.risk.held
             Txn(
-                "TXNFAKE${paid.size}", type, draft.nameBn, draft.nameEn, draft.phone, draft.amount, now, note = draft.note,
+                "TXNFAKE${paid.size}", type, draft.nameBn, draft.nameEn, draft.phone, draft.amount, now, note = note,
                 status = if (held) TxnStatus.HELD else TxnStatus.SUCCESS, heldUntil = if (held) now + draft.risk.heldDays * 86_400_000L else null,
             ).also { txns = listOf(it) + txns }
         }
@@ -288,11 +305,34 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         val got = txns.filter { it.type.isCredit }.sumOf { it.amount }
         Statement(month, "নভেম্বর ২০২৬", "November 2026", "রহিম", "Rahim", SeedData.account.phone, balance - got + out, balance, got, out, txns)
     }
+    override suspend fun catalogue(): Catalogue? = if (!online) null else CATALOGUE
+    override suspend fun order(item: String, quantity: Int, input: String?): OrderAnswer {
+        if (!online) return OrderAnswer.Unreachable
+        val i = CATALOGUE.items.firstOrNull { it.id == item } ?: return OrderAnswer.Refused("no_item")
+        if (quantity > 1 && !i.seats) return OrderAnswer.Refused("one_only")
+        if (i.needs == "player_id" && input?.all { it.isDigit() } != true) return OrderAnswer.Refused("player_id")
+        val o = Order("o${orders.size + 1}", i.id, i.category, i.nameBn, i.nameEn, quantity, i.sellerBn, i.sellerEn, i.phone, i.amount * quantity,
+            "${i.nameBn} ×$quantity", "${i.nameEn} ×$quantity", paid = false, expired = false, web = false)
+        orders += o
+        return OrderAnswer.Ok(o)
+    }
+    override suspend fun findOrder(id: String): OrderAnswer = if (!online) OrderAnswer.Unreachable else
+        orders.firstOrNull { it.id == id }?.let { OrderAnswer.Ok(it) } ?: OrderAnswer.Refused("no_order")
     override suspend fun rename(name: String) = answer { identity.here?.name = name }
     override suspend fun reset() = answer { balance = SeedData.account.balance; txns = SeedData.transactions(System.currentTimeMillis()) }
     override suspend fun logOut() { identity.here = null }
     override suspend fun openDemo() = answer()
 }
+
+val CATALOGUE = Catalogue(
+    listOf(StoreCategory("bus", "বাসের টিকিট", "Bus tickets"), StoreCategory("game", "গেম টপ-আপ", "Game top-up")),
+    listOf(
+        StoreItem("bus_ctg", "bus", "ঢাকা → চট্টগ্রাম", "Dhaka → Chattogram", 680_00, "কাল সকাল ৮টা", "Tomorrow 8 AM", "none", true, "সোনার তরী পরিবহন", "Shonar Tori Paribahan", "01591000501"),
+        StoreItem("game_100", "game", "তারাযুদ্ধ: ১০০ জেম", "Star Clash: 100 gems", 120_00, "", "", "player_id", false, "তারাযুদ্ধ গেমস", "Tarajuddho Games", "01791000504"),
+    ),
+    listOf(Charity("ashar_alo", "01592000601", "আশার আলো ফাউন্ডেশন", "Ashar Alo Foundation", "পথশিশুদের পড়াশোনা", "Schooling for street children")),
+    10_00,
+)
 
 class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : FraudShield {
     val reported = mutableListOf<String>()
@@ -301,9 +341,10 @@ class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : 
     var lastRequest: String? = null
     var lastBill: Bill? = null
     var lastSchedule: String? = null
+    var lastOrder: String? = null
     val assessed = mutableListOf<String>()
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?): Risk? {
-        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; assessed += phone
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?): Risk? {
+        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; lastOrder = orderId; assessed += phone
         return risk?.let { if (kind == DraftKind.SEND && phone in held) it.copy(heldDays = 7) else it }
     }
     override suspend fun lookUp(phone: String) = risk

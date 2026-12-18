@@ -134,7 +134,12 @@ enum class Biller(val key: String, val kindBn: String, val kindEn: String, val b
     ELECTRICITY("electricity", "বিদ্যুৎ", "Electricity", "নদী বিদ্যুৎ", "Nodi Electric", "মিটার নম্বর", "Meter number"),
     GAS("gas", "গ্যাস", "Gas", "শাপলা গ্যাস", "Shapla Gas", "গ্রাহক নম্বর", "Customer number"),
     WATER("water", "পানি", "Water", "মেঘ পানি", "Megh Water", "হিসাব নম্বর", "Account number"),
-    INTERNET("internet", "ইন্টারনেট", "Internet", "তারা নেট", "Tara Net", "গ্রাহক আইডি", "Customer ID");
+    INTERNET("internet", "ইন্টারনেট", "Internet", "তারা নেট", "Tara Net", "গ্রাহক আইডি", "Customer ID"),
+    EDUCATION("education", "স্কুলের বেতন", "School fees", "আলোঘর স্কুল", "Alorghor School", "স্টুডেন্ট আইডি", "Student ID"),
+    TAX("tax", "পৌর কর", "Municipal tax", "সবুজপুর পৌরসভা", "Sabujpur Municipality", "হোল্ডিং নম্বর", "Holding number"),
+    INSURANCE("insurance", "বিমা", "Insurance", "ছায়া বিমা", "Chhaya Insurance", "পলিসি নম্বর", "Policy number"),
+    MICROFINANCE("microfinance", "ক্ষুদ্রঋণের কিস্তি", "Microfinance", "সমতা ক্ষুদ্রঋণ", "Somota Microfinance", "সদস্য নম্বর", "Member number"),
+    CABLE("cable", "ক্যাবল টিভি", "Cable TV", "রংধনু ক্যাবল", "Rongdhonu Cable", "গ্রাহক আইডি", "Subscriber ID");
 
     fun name(lang: Lang) = lang.pick(bn, en)
     fun number(lang: Lang) = lang.pick(numberBn, numberEn)
@@ -264,8 +269,49 @@ data class Offer(val id: String, val bn: String, val en: String, val used: Boole
     fun text(lang: Lang) = lang.pick(bn, en)
 }
 
-/** What the server keeps besides the history: repeating payments, limits and offers. Only in memory; a refresh brings them back. */
-data class Extras(val schedules: List<Schedule> = emptyList(), val limits: List<Limit> = emptyList(), val offers: List<Offer> = emptyList())
+/** What the server keeps besides the history: repeating payments, limits, offers and purchases. Only in memory; a refresh brings them back. */
+data class Extras(
+    val schedules: List<Schedule> = emptyList(), val limits: List<Limit> = emptyList(), val offers: List<Offer> = emptyList(), val orders: List<Order> = emptyList(),
+)
+
+/** Something a sample seller sells (the server's catalogue, store.py). [needs]: "none", "player_id" or "phone". [seats]: 1 to 4 can be bought. */
+data class StoreItem(
+    val id: String, val category: String, val nameBn: String, val nameEn: String, val amount: Long, val aboutBn: String, val aboutEn: String,
+    val needs: String, val seats: Boolean, val sellerBn: String, val sellerEn: String, val phone: String,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun about(lang: Lang) = lang.pick(aboutBn, aboutEn)
+    fun seller(lang: Lang) = lang.pick(sellerBn, sellerEn)
+}
+
+data class StoreCategory(val key: String, val nameBn: String, val nameEn: String) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+}
+
+data class Charity(val key: String, val phone: String, val nameBn: String, val nameEn: String, val aboutBn: String, val aboutEn: String) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun about(lang: Lang) = lang.pick(aboutBn, aboutEn)
+}
+
+/** What can be bought, and given to. The same for everyone. */
+data class Catalogue(val categories: List<StoreCategory>, val items: List<StoreItem>, val charities: List<Charity>, val donationMin: Long)
+
+/** Something ordered, before or after it is paid. [phone] is the seller's account, which is paid; [code] comes with the payment. */
+data class Order(
+    val id: String, val item: String, val category: String, val nameBn: String, val nameEn: String, val quantity: Int,
+    val sellerBn: String, val sellerEn: String, val phone: String, val amount: Long, val detailBn: String, val detailEn: String,
+    val paid: Boolean, val expired: Boolean, val web: Boolean, val code: String? = null, val transactionId: String? = null, val paidAt: Long? = null,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun seller(lang: Lang) = lang.pick(sellerBn, sellerEn)
+    fun detail(lang: Lang) = lang.pick(detailBn, detailEn)
+    /** What the code is called: a ticket's PNR, a voucher's code, or the reference of anything else. */
+    fun codeName(lang: Lang) = when (category) {
+        "bus", "train", "movie" -> lang.pick("টিকিট নম্বর (PNR)", "Ticket number (PNR)")
+        "voucher" -> lang.pick("ভাউচার কোড", "Voucher code")
+        else -> lang.pick("রেফারেন্স", "Reference")
+    }
+}
 
 /** A month's statement, from the server, for the PDF. */
 data class Statement(
