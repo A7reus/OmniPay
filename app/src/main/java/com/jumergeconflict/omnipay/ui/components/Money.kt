@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.CreditScore
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Visibility
@@ -224,8 +225,9 @@ val TxnType.icon
         TxnType.CASH_OUT, TxnType.CASH_IN -> Icons.Rounded.Payments
         TxnType.LOAN, TxnType.LOAN_REPAY -> Icons.Rounded.CreditScore
         TxnType.SAVINGS, TxnType.SAVINGS_OUT -> Icons.Rounded.Savings
-        TxnType.CASHBACK -> Icons.Rounded.Redeem
+        TxnType.CASHBACK, TxnType.INCENTIVE -> Icons.Rounded.Redeem
         TxnType.REMITTANCE -> Icons.Rounded.Public
+        TxnType.FEE -> Icons.Rounded.Percent
     }
 
 /** Money that went to a number without OmniPay: still waiting for them, or back with the sender. */
@@ -271,6 +273,9 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.GROUP -> tr("একসাথে কয়েকজনকে", "Group send")
     DraftKind.PURCHASE -> tr("কেনাকাটা", "Purchase")
     DraftKind.DONATION -> tr("দান", "Donation")
+    DraftKind.ADD_MONEY -> tr("অ্যাড মানি", "Add money")
+    DraftKind.BANK -> tr("ব্যাংকে পাঠানো", "Transfer to bank")
+    DraftKind.CASH_OUT -> tr("ক্যাশ আউট", "Cash out")
 }
 
 /** Something to know before saying yes that isn't a warning, such as money that will wait for its receiver. */
@@ -313,7 +318,16 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         Spacer(Modifier.height(8.dp))
         val bill = draft.bill
         val order = draft.order
-        if (order != null) {
+        val bank = draft.bank
+        val agent = draft.agent
+        if (bank != null) {
+            LabelValue(tr("ব্যাংক", "Bank"), bank.name(lang))
+            LabelValue(if (draft.kind == DraftKind.ADD_MONEY) tr("কোথা থেকে", "From") else tr("কোথায়", "To"), bank.source(draft.source == "card", lang))
+        } else if (agent != null) {
+            LabelValue(tr("এজেন্ট", "Agent"), agent.name(lang))
+            LabelValue(tr("এলাকা", "Area"), agent.area(lang))
+            LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(draft.phone, lang))
+        } else if (order != null) {
             LabelValue(tr("কী", "What"), order.detail(lang))
             LabelValue(tr("বিক্রেতা", "Seller"), order.seller(lang))
             LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(draft.phone, lang))
@@ -330,7 +344,10 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
             draft.operator?.let { LabelValue(tr("অপারেটর", "Operator"), lang.pick(it.bn, it.en)) }
             draft.note?.let { LabelValue(tr("নোট", "Note"), it) }
         }
-        LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
+        if (draft.risk.fee > 0) {
+            LabelValue(tr("চার্জ", "Fee"), BanglaFormat.money(draft.risk.fee, lang))
+            LabelValue(tr("মোট কাটা যাবে", "Total taken"), BanglaFormat.money(draft.total, lang))
+        } else LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
         draft.risk.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
         if (draft.risk.held) { Spacer(Modifier.height(12.dp)); InfoNotice(draft.waits(lang).trim()) }
         Spacer(Modifier.height(16.dp))
@@ -364,7 +381,7 @@ fun SuccessCheck(size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more: List<Txn> = emptyList(), missed: List<String> = emptyList()) {
+fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more: List<Txn> = emptyList(), missed: List<String> = emptyList(), fee: Long = 0) {
     val lang = LocalLang.current
     OmniCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -377,8 +394,11 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more:
             (listOf(txn) + more).forEach { t -> LabelValue(BanglaFormat.digits(t.name(lang), lang), BanglaFormat.money(t.amount, lang)) }
             if (missed.isNotEmpty()) { Spacer(Modifier.height(12.dp)); InfoNotice(tr("যায়নি: ", "Not sent: ") + missed.joinToString(", ")) }
         } else {
-            LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
-            if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
+            LabelValue(if (txn.type.isCredit) tr("কোথা থেকে", "From") else if (txn.type == TxnType.CASH_OUT) tr("এজেন্ট", "Agent") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
+            if (fee > 0) { LabelValue(tr("চার্জ", "Fee"), BanglaFormat.money(fee, lang)); LabelValue(tr("মোট কাটা হয়েছে", "Total taken"), BanglaFormat.money(txn.amount + fee, lang)) }
+            if (txn.type in setOf(TxnType.ADD_MONEY, TxnType.BANK)) txn.note?.let { LabelValue(tr("হিসাব", "Account"), BanglaFormat.digits(it, lang)) }
+            else if (txn.type == TxnType.REMITTANCE) txn.note?.let { LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang)) }
+            else if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.PURCHASE) txn.note?.let { LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang)) }
             else if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
             LabelValue(tr("রেফারেন্স", "Reference"), txn.id)

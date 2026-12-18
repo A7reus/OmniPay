@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,12 +43,24 @@ val CONTACTS_REASON = "ফোনের কন্টাক্ট দেখাল�
 val NOTIFICATIONS_REASON = "নোটিফিকেশন চালু থাকলে OmniPay বন্ধ থাকলেও জানতে পারবেন, কোনো AI অ্যাপ আপনার অনুমতি চাইছে বা কেউ টাকা পাঠিয়েছে। নোটিফিকেশন থেকে কিছু অনুমোদন হয় না; সেটা অ্যাপেই, আপনার মুখ বা আঙুলের ছাপ দিয়ে।" to
     "With notifications on, you'll know when an AI app is waiting for your approval or someone sends you money, even while OmniPay is closed. Nothing is approved from a notification; that happens in the app, with your face or fingerprint."
 
+/** Why OmniPay wants the phone's rough location. */
+val LOCATION_REASON = "ফোনের আনুমানিক অবস্থান জানালে সবচেয়ে কাছের এজেন্ট আগে দেখাবো। অবস্থানটা শুধু ফোনেই কাজে লাগে, কোথাও পাঠানো হয় না।" to
+    "With your phone's rough location I can list the nearest agents first. It is only used on the phone and never sent anywhere."
+
 /** After a refusal Android stops asking, so the app's permission page is opened instead. Once allowed, the contacts are read at once. */
 @Composable
 fun rememberContactsAccess(c: AppContainer): PermissionAccess = rememberPermissionAccess(
     c, Manifest.permission.READ_CONTACTS, { c.contacts.allowed() }, { c.scope.launch { c.contacts.sync(0) } },
     CONTACTS_REASON, "কন্টাক্টের পারমিশন" to "Contacts permission", Icons.Rounded.Contacts, PhonePage.PERMISSIONS,
     "আগে অনুমতি দেননি, তাই ফোন আর জিজ্ঞেস করবে না। OmniPay-র পারমিশন পেজ খুলছি। সেখানে কন্টাক্ট চালু করুন।" to "You said no before, so the phone won't ask again. Opening OmniPay's permission page: turn on Contacts there.",
+)
+
+/** Coarse location only: a few hundred metres is plenty to find a shop. */
+@Composable
+fun rememberLocationAccess(c: AppContainer, onAllowed: () -> Unit = {}): PermissionAccess = rememberPermissionAccess(
+    c, Manifest.permission.ACCESS_COARSE_LOCATION, { c.banking.locationAllowed() }, onAllowed,
+    LOCATION_REASON, "অবস্থানের পারমিশন" to "Location permission", Icons.Rounded.LocationOn, PhonePage.PERMISSIONS,
+    "আগে অনুমতি দেননি, তাই ফোন আর জিজ্ঞেস করবে না। OmniPay-র পারমিশন পেজ খুলছি। সেখানে লোকেশন চালু করুন।" to "You said no before, so the phone won't ask again. Opening OmniPay's permission page: turn on Location there.",
 )
 
 /** Android 13 and later ask; before that, or once refused or turned off, the app's notification settings are opened instead. */

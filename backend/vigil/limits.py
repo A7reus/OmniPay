@@ -12,9 +12,11 @@ from vigil.bills import DHAKA
 from vigil.config import RULES
 
 LIMITS = RULES["limits"]
-NAMES = {"send": ("টাকা পাঠানো", "Send money"), "payment": ("পেমেন্ট আর বিল", "Payments and bills"), "recharge": ("মোবাইল রিচার্জ", "Mobile recharge")}
+NAMES = {"send": ("টাকা পাঠানো", "Send money"), "payment": ("পেমেন্ট আর বিল", "Payments and bills"), "recharge": ("মোবাইল রিচার্জ", "Mobile recharge"),
+         "add_money": ("অ্যাড মানি", "Add money"), "bank": ("ব্যাংকে পাঠানো", "Transfer to bank"), "cash_out": ("ক্যাশ আউট", "Cash out"), "cash_in": ("ক্যাশ ইন", "Cash in")}
 # Which limit a payment counts against, by the history entry it makes and by the kind the app asks for.
-GROUP = {"sent": "send", "send": "send", "payment": "payment", "bill": "payment", "purchase": "payment", "donation": "payment", "recharge": "recharge"}
+GROUP = {"sent": "send", "send": "send", "payment": "payment", "bill": "payment", "purchase": "payment", "donation": "payment", "recharge": "recharge",
+         "add_money": "add_money", "bank": "bank", "cash_out": "cash_out", "cash_in": "cash_in"}
 
 
 def _starts() -> tuple[datetime, datetime]:

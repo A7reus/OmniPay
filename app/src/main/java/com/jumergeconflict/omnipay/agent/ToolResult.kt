@@ -40,6 +40,8 @@ sealed interface AssistantCard {
     data class Store(val items: List<StoreItem>) : AssistantCard
     data class Purchases(val items: List<Order>) : AssistantCard
     data class Charities(val items: List<Charity>) : AssistantCard
+    /** Agent shops, each with its distance in metres when the phone's location is known. */
+    data class CashAgents(val items: List<Pair<com.jumergeconflict.omnipay.data.CashAgent, Double?>>) : AssistantCard
 }
 
 /**

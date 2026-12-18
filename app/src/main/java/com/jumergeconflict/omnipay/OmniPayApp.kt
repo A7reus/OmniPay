@@ -87,6 +87,7 @@ class OmniPayApp : Application() {
             shield = VigilClient(backend, deviceId()),
             loggedOut = backend.loggedOut,
             phoneBook = AndroidPhoneBook(this),
+            whereabouts = com.jumergeconflict.omnipay.util.AndroidWhereabouts(this),
             notificationsAllowed = { Alerts.allowed(this) },
             sims = sims,
         )
@@ -112,6 +113,8 @@ class AppContainer(
     val shield: FraudShield,
     loggedOut: Flow<Unit> = emptyFlow(),
     phoneBook: PhoneBook = PhoneBook.NONE,
+    /** Where the phone roughly is, to find the nearest agent. */
+    val whereabouts: com.jumergeconflict.omnipay.util.Whereabouts = com.jumergeconflict.omnipay.util.Whereabouts.NONE,
     /** Whether the phone lets OmniPay show notifications. */
     val notificationsAllowed: () -> Boolean = { false },
     /** The SIM cards in the phone. Tests get one that has every number. */
@@ -132,6 +135,8 @@ class AppContainer(
     val everyday = EverydayRepo(books)
     /** The sample store, charities and web-shop orders. (Not the DataStore of the same name passed in.) */
     val store = StoreRepo(books)
+    /** The bank account, agents and remittance. */
+    val banking = com.jumergeconflict.omnipay.data.repo.BankingRepo(books, whereabouts)
 
     val speechInput by speechInput
     val speechOutput by speechOutput
@@ -145,7 +150,7 @@ class AppContainer(
     val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val drafts = DraftManager(account, biometrics, shield, clock)
     val owner: OwnerActions = OwnerActions(identity, fingerprint, session, settings, biometrics, account, wallet, ui) { orchestrator.reset() }
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, everyday, this.store, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, everyday, this.store, banking, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
     val orchestrator: AgentOrchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     init {

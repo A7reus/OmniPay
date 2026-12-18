@@ -11,6 +11,9 @@ import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.Catalogue
+import com.jumergeconflict.omnipay.data.BankLink
+import com.jumergeconflict.omnipay.data.Banking
+import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.Extras
 import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Schedule
@@ -30,6 +33,7 @@ import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Ledger
 import com.jumergeconflict.omnipay.security.PayResult
 import com.jumergeconflict.omnipay.util.PhoneNumber
+import com.jumergeconflict.omnipay.util.Whereabouts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -260,6 +264,30 @@ class StoreRepo(private val books: Books) {
     suspend fun order(item: String, quantity: Int, input: String?): OrderAnswer = books.quick { order(item, quantity, input) }
     suspend fun find(id: String): OrderAnswer = books.quick { findOrder(id) }
     fun purchases() = books.extras.value.orders
+}
+
+/**
+ * Money in and out: the owner's sample bank account, the agent shops and remittance. Adding money, sending to the bank and cash out are
+ * drafts, confirmed like any payment. Cash in and remittance only bring money in, so they need no yes. Where the phone is stays on it.
+ */
+class BankingRepo(private val books: Books, private val whereabouts: Whereabouts) {
+    @Volatile private var known: Banking? = null
+    val bank: Flow<BankLink?> = books.extras.map { it.bank }
+
+    fun bank() = books.extras.value.bank
+    fun locationAllowed() = whereabouts.allowed()
+    /** The same for everyone, so asked for once. */
+    suspend fun catalogue(): Banking? = known ?: books.quick { banking() }?.also { known = it }
+
+    /** Agents, the nearest first, each with its distance in metres. Without the phone's location: those open now first, in the list's order. */
+    suspend fun agents(): List<Pair<CashAgent, Double?>>? {
+        val all = catalogue()?.agents ?: return null
+        val here = whereabouts.here() ?: return all.sortedByDescending { it.openNow }.map { it to null }
+        return all.map { it to it.metresFrom(here.lat, here.lng) }.sortedBy { it.second }
+    }
+
+    suspend fun cashIn(agent: String, amount: Long): Answer = books.ask { cashIn(agent, amount) }
+    suspend fun remittance(partner: String?): Answer = books.ask { sampleRemittance(partner) }
 }
 
 /** Null when it worked. */

@@ -31,6 +31,10 @@ import com.jumergeconflict.omnipay.data.Offer
 import com.jumergeconflict.omnipay.data.Schedule
 import com.jumergeconflict.omnipay.data.Statement
 import com.jumergeconflict.omnipay.data.Catalogue
+import com.jumergeconflict.omnipay.data.BankLink
+import com.jumergeconflict.omnipay.data.Banking
+import com.jumergeconflict.omnipay.data.CashAgent
+import com.jumergeconflict.omnipay.data.RemitPartner
 import com.jumergeconflict.omnipay.data.Charity
 import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.StoreCategory
@@ -205,6 +209,9 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     var offers = listOf(Offer("bill_cashback", "বিলে ১০% ক্যাশব্যাক", "10% cashback on bills", false))
     /** Orders, paid or not. A web shop's can be added here to be found by id. */
     val orders = mutableListOf<Order>()
+    /** The sample bank account: last digits and balance. */
+    var bank = BankLink("01593000701", "কদম ব্যাংক", "Kadam Bank", "4721", "9012", 1_00_000_00)
+    var remittedToday = false
     /** What a refusal would say, for the next schedule, favourite or payment call. */
     var refuse: String? = null
 
@@ -215,7 +222,7 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             favourites.filterKeys { f -> SeedData.contacts.none { it.phone == f } }.map { (phone, n) -> Contact("fav:$phone", n.first, n.second, phone, onOmniPay = onOmniPay(phone), favourite = true) }
         return Snapshot(
             Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, contacts, agents, requests.toList(), asks.toList(),
-            Extras(schedules.toList(), limits, offers, orders.filter { it.paid }),
+            Extras(schedules.toList(), limits, offers, orders.filter { it.paid }, bank),
         )
     }
     private fun onOmniPay(phone: String) = phone in accounts || SeedData.contacts.any { it.phone == phone && it.onOmniPay != false }
@@ -227,11 +234,19 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         if (!online) return Answer.Unreachable
         val txn = done.getOrPut(draft.id) {
             refuse?.let { refuse = null; return Answer.Refused(it) }
-            if (draft.amount > balance) return Answer.Refused("balance")
+            if (draft.kind == DraftKind.ADD_MONEY) {
+                if (draft.amount > bank.balance) return Answer.Refused("bank_balance")
+                bank = bank.copy(balance = bank.balance - draft.amount)
+                balance += draft.amount
+            } else {
+                if (draft.total > balance) return Answer.Refused("balance")
+                balance -= draft.total
+                if (draft.kind == DraftKind.BANK) bank = bank.copy(balance = bank.balance + draft.amount)
+            }
             draft.scheduleId?.let { id -> schedules.replaceAll { if (it.id == id) it.copy(due = false, nextDue = it.nextDue.plusMonths(1)) else it } }
-            balance -= draft.amount
             paid += draft
             val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT; DraftKind.BILL -> TxnType.BILL; DraftKind.PURCHASE -> TxnType.PURCHASE; DraftKind.DONATION -> TxnType.DONATION
+                DraftKind.ADD_MONEY -> TxnType.ADD_MONEY; DraftKind.BANK -> TxnType.BANK; DraftKind.CASH_OUT -> TxnType.CASH_OUT
                 DraftKind.GROUP -> error("a group is paid one by one") }
             var note = draft.note
             draft.order?.let { o ->
@@ -318,11 +333,45 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     }
     override suspend fun findOrder(id: String): OrderAnswer = if (!online) OrderAnswer.Unreachable else
         orders.firstOrNull { it.id == id }?.let { OrderAnswer.Ok(it) } ?: OrderAnswer.Refused("no_order")
+    override suspend fun banking(): Banking? = if (!online) null else BANKING
+    override suspend fun cashIn(agent: String, amount: Long): Answer {
+        asked++
+        if (!online) return Answer.Unreachable
+        val a = BANKING.agent(agent) ?: return Answer.Refused("not_agent")
+        if (amount < BANKING.cashInMin) return Answer.Refused("cash_in_min")
+        balance += amount
+        val txn = Txn("TXNCASHIN${txns.size}", TxnType.CASH_IN, a.nameBn, a.nameEn, a.phone, amount, System.currentTimeMillis())
+        txns = listOf(txn) + txns
+        return Answer.Ok(now(), txn)
+    }
+    override suspend fun sampleRemittance(partner: String?): Answer {
+        asked++
+        if (!online) return Answer.Unreachable
+        if (remittedToday) return Answer.Refused("remit_today")
+        remittedToday = true
+        val p = BANKING.partners.firstOrNull { it.key == partner } ?: BANKING.partners.first()
+        balance += p.sample + p.incentive
+        val now = System.currentTimeMillis()
+        val txn = Txn("TXNREMIT", TxnType.REMITTANCE, "রফিকুল ইসলাম, ${p.nameBn}", "Rafiqul Islam, ${p.nameEn}", "01595000901", p.sample, now, note = "${p.currency} ${p.sampleAmount}")
+        txns = listOf(Txn("TXNREMITI", TxnType.INCENTIVE, "সরকারি প্রণোদনা", "Government incentive", "01595000901", p.incentive, now + 1, note = "2.5%"), txn) + txns
+        return Answer.Ok(now(), txn)
+    }
     override suspend fun rename(name: String) = answer { identity.here?.name = name }
     override suspend fun reset() = answer { balance = SeedData.account.balance; txns = SeedData.transactions(System.currentTimeMillis()) }
     override suspend fun logOut() { identity.here = null }
     override suspend fun openDemo() = answer()
 }
+
+val BANKING = Banking(
+    "01593000701", "কদম ব্যাংক", "Kadam Bank",
+    listOf(
+        CashAgent("a01", "01594000801", "নিউ সততা টেলিকম", "New Shototha Telecom", "মিরপুর ১০", "Mirpur 10", 23.8069, 90.3687, 8, 22),
+        CashAgent("a02", "01594000802", "বন্ধু স্টোর", "Bondhu Store", "ধানমন্ডি ২৭", "Dhanmondi 27", 23.7561, 90.3747, 9, 21),
+        CashAgent("a09", "01594000809", "জিইসি মোড় টেলিকম", "GEC Mor Telecom", "চট্টগ্রাম", "Chattogram", 22.3590, 91.8217, 8, 22),
+    ),
+    listOf(RemitPartner("morupoth", "মরুপথ রেমিট", "Morupoth Remit", "দুবাই", "Dubai", "AED", 33.10, 500, 16_550_00, 413_75)),
+    15, 50_00, 25,
+)
 
 val CATALOGUE = Catalogue(
     listOf(StoreCategory("bus", "বাসের টিকিট", "Bus tickets"), StoreCategory("game", "গেম টপ-আপ", "Game top-up")),
@@ -342,10 +391,17 @@ class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : 
     var lastBill: Bill? = null
     var lastSchedule: String? = null
     var lastOrder: String? = null
+    var lastSource: String? = null
     val assessed = mutableListOf<String>()
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?): Risk? {
-        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; lastOrder = orderId; assessed += phone
-        return risk?.let { if (kind == DraftKind.SEND && phone in held) it.copy(heldDays = 7) else it }
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?): Risk? {
+        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; lastOrder = orderId; lastSource = source; assessed += phone
+        return risk?.let {
+            when {
+                kind == DraftKind.SEND && phone in held -> it.copy(heldDays = 7)
+                kind == DraftKind.CASH_OUT -> it.copy(fee = -Math.floorDiv(-amount * 15, 1000L))  // 1.5%, like the server
+                else -> it
+            }
+        }
     }
     override suspend fun lookUp(phone: String) = risk
     override suspend fun report(phone: String): ReportResult { reported += phone; return ReportResult.SENT }
@@ -386,7 +442,7 @@ fun testBackend(url: String) = com.jumergeconflict.omnipay.net.Backend(url, test
 fun testContainer(
     bio: FakeBiometrics? = FakeBiometrics(), llm: LlmClient = FakeLlm(), speech: FakeSpeechOutput = FakeSpeechOutput(), shield: FraudShield = FakeShield(),
     identity: FakeIdentity = FakeIdentity(), sensor: FingerprintSensor = FakeSensor(), wallet: FakeWallet = FakeWallet(identity), loggedOut: Flow<Unit> = emptyFlow(),
-    phoneBook: PhoneBook = PhoneBook.NONE, sims: FakeSims = FakeSims(),
+    phoneBook: PhoneBook = PhoneBook.NONE, sims: FakeSims = FakeSims(), whereabouts: com.jumergeconflict.omnipay.util.Whereabouts = FakeWhereabouts(),
 ): AppContainer {
     bio?.identity = identity
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -402,8 +458,15 @@ fun testContainer(
         shield = shield,
         loggedOut = loggedOut,
         phoneBook = phoneBook,
+        whereabouts = whereabouts,
         sims = sims,
         testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
     ).also { runBlocking { it.account.refresh() } }
+}
+
+/** Where the phone is: [spot] null when the location isn't allowed. */
+class FakeWhereabouts(var spot: com.jumergeconflict.omnipay.util.Spot? = null) : com.jumergeconflict.omnipay.util.Whereabouts {
+    override fun allowed() = spot != null
+    override suspend fun here() = spot
 }

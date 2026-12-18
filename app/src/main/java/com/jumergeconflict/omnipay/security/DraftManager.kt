@@ -1,7 +1,9 @@
 package com.jumergeconflict.omnipay.security
 
 import com.jumergeconflict.omnipay.data.AppError
+import com.jumergeconflict.omnipay.data.BankLink
 import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.util.BanglaFormat
@@ -17,9 +19,12 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * [server] is the kind the server's fraud check and payment know it by. A [GROUP] is several sends, each its own payment.
  * A [PURCHASE] pays an order from the store or a web shop; a [DONATION] goes to one of the sample charities.
+ * [ADD_MONEY] brings money in from the owner's own sample bank account or card, [BANK] sends it there, and [CASH_OUT] pays an agent,
+ * who hands over the cash, plus a fee.
  */
 enum class DraftKind(val server: String) {
     SEND("send"), RECHARGE("recharge"), QR_PAYMENT("payment"), BILL("bill"), GROUP("send"), PURCHASE("purchase"), DONATION("donation"),
+    ADD_MONEY("add_money"), BANK("bank"), CASH_OUT("cash_out"),
 }
 
 data class Draft(
@@ -44,7 +49,16 @@ data class Draft(
     val parts: List<Draft> = emptyList(),
     /** For [DraftKind.PURCHASE]: what is bought. The seller is paid. */
     val order: Order? = null,
+    /** For [DraftKind.ADD_MONEY] and [DraftKind.BANK]: the owner's bank account and card. */
+    val bank: BankLink? = null,
+    /** For [DraftKind.ADD_MONEY]: "account" or "card", where the money comes from. */
+    val source: String? = null,
+    /** For [DraftKind.CASH_OUT]: the shop that hands over the cash. */
+    val agent: CashAgent? = null,
 ) {
+    /** What leaves the wallet: the amount, and cash out's fee. */
+    val total get() = amount + risk.fee
+
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
     /** Who is paid, in a few words: the company for a bill, otherwise the name, or the number when there is no name. */
@@ -70,6 +84,20 @@ data class Draft(
                 lang.pick("${o.seller(lang)} থেকে ${o.detail(lang)}। $money দেবেন?", "${o.detail(lang)}, from ${o.seller(lang)}. Pay $money?")
             }.orEmpty()
             DraftKind.DONATION -> lang.pick("${name(lang)}-কে $money দান করবেন?", "Give $money to ${name(lang)}?")
+            DraftKind.ADD_MONEY -> bank?.let { b ->
+                val from = b.source(source == "card", lang)
+                lang.pick("${b.nameBn}, $from থেকে $money আপনার OmniPay-তে আনবেন?", "Add $money to OmniPay from your ${b.nameEn} $from?")
+            }.orEmpty()
+            DraftKind.BANK -> bank?.let { b ->
+                val to = b.source(false, lang)
+                lang.pick("${b.nameBn}, আপনার $to-এ $money পাঠাবেন?", "Send $money to your ${b.nameEn} $to?")
+            }.orEmpty()
+            DraftKind.CASH_OUT -> {
+                val where = agent?.let { lang.pick("${it.nameBn}, ${it.areaBn}", "${it.nameEn}, ${it.areaEn}") } ?: who
+                val fee = BanglaFormat.money(risk.fee, lang)
+                val total = BanglaFormat.money(total, lang)
+                lang.pick("$where। $money ক্যাশ আউট। চার্জ $fee, মোট কাটা যাবে $total। করবেন?", "Cash out $money at $where. The charge is $fee, $total in all. Go ahead?")
+            }
             DraftKind.BILL -> bill?.let { b ->
                 val account = BanglaFormat.digits(b.account, lang)
                 lang.pick(
@@ -146,12 +174,19 @@ class DraftManager(
         bill: Bill? = null,
         scheduleId: String? = null,
         order: Order? = null,
+        bank: BankLink? = null,
+        source: String? = null,
+        agent: CashAgent? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId, order?.id) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId, order?.id, source) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
         risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
-        val draft = Draft("D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId, order = order)
+        if (risk.fee > 0 && amount + risk.fee > ledger.balance()) return DraftResult.Rejected(Errors.NO_ROOM_FOR_FEE)
+        val draft = Draft(
+            "D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId,
+            order = order, bank = bank, source = source, agent = agent,
+        )
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
     }
@@ -196,7 +231,7 @@ class DraftManager(
         val draft = drafts[id] ?: return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
         if (!userSaidYes) return PayResult.Failed(Errors.CONFIRMATION_REQUIRED)
-        check(draft.kind, draft.amount, all = draft.kind != DraftKind.GROUP)?.let { return PayResult.Failed(it) }
+        check(draft.kind, draft.amount, all = draft.kind != DraftKind.GROUP, fee = draft.risk.fee)?.let { return PayResult.Failed(it) }
         if (draft.risk.level == RiskLevel.DANGER && warned.add(id)) return PayResult.Failed(Errors.RISK_SECOND_YES)
 
         val money = BanglaFormat.money(draft.amount, lang)
@@ -224,13 +259,17 @@ class DraftManager(
 
     private fun isExpired(d: Draft) = clock() - d.createdAt > TTL_MS
 
-    /** [all]: also one payment's limit. A group's total may be over it; each of its sends may not. */
-    private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true): AppError? = when {
+    /**
+     * [all]: also one payment's limit. A group's total may be over it; each of its sends may not. Adding money fills the wallet, so the
+     * balance doesn't matter; the server checks the bank account has it. [fee]: cash out's charge, also taken from the balance.
+     */
+    private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true, fee: Long = 0): AppError? = when {
         amount <= 0 -> Errors.INVALID_AMOUNT
         kind == DraftKind.RECHARGE && amount !in RECHARGE_MIN..RECHARGE_MAX -> Errors.RECHARGE_LIMIT
         kind == DraftKind.DONATION && amount < DONATION_MIN -> Errors.DONATION_MIN
         all && amount > MAX_TXN -> Errors.LIMIT_EXCEEDED
-        amount > ledger.balance() -> Errors.INSUFFICIENT_BALANCE
+        kind == DraftKind.ADD_MONEY -> null
+        amount + fee > ledger.balance() -> if (fee > 0 && amount <= ledger.balance()) Errors.NO_ROOM_FOR_FEE else Errors.INSUFFICIENT_BALANCE
         else -> null
     }
 
@@ -294,6 +333,11 @@ object Errors {
         "one_only" -> ONE_ONLY
         "not_charity" -> NOT_CHARITY
         "donation_min" -> DONATION_MIN
+        "bank_balance" -> BANK_BALANCE
+        "bank_changed" -> BANK_CHANGED
+        "not_agent" -> NOT_AGENT
+        "cash_in_min" -> CASH_IN_MIN
+        "remit_today" -> REMIT_TODAY
         else -> REFUSED
     }
 
@@ -345,5 +389,11 @@ object Errors {
     val ONE_ONLY = AppError("ONE_ONLY", "এটা একবারে একটাই কেনা যায়।", "Only one of these can be bought at a time.")
     val NOT_CHARITY = AppError("NOT_CHARITY", "এই নম্বরটা OmniPay-র কোনো দাতব্য সংস্থার নয়।", "That number isn't one of OmniPay's charities.")
     val DONATION_MIN = AppError("DONATION_MIN", "কমপক্ষে ৳১০ দান করা যায়।", "The smallest donation is ৳10.")
+    val BANK_BALANCE = AppError("BANK_BALANCE", "ব্যাংক হিসাবে এত টাকা নেই। কম টাকা আনুন।", "Your bank account hasn't got that much. Try a smaller amount.")
+    val BANK_CHANGED = AppError("BANK_CHANGED", "ব্যাংকের তথ্য বদলে গেছে। আবার শুরু করুন।", "The bank details have changed. Please start again.")
+    val NOT_AGENT = AppError("NOT_AGENT", "এই নম্বরটা OmniPay-র কোনো এজেন্টের নয়। কাছের এজেন্ট খুঁজতে বলুন \"কাছের এজেন্ট\"।", "That number isn't an OmniPay agent. To find one, say \"nearest agent\".")
+    val NO_ROOM_FOR_FEE = AppError("NO_ROOM_FOR_FEE", "চার্জসহ এত টাকা আপনার ব্যালান্সে নেই। একটু কম টাকা ক্যাশ আউট করুন।", "Your balance doesn't cover this and the charge. Cash out a little less.")
+    val CASH_IN_MIN = AppError("CASH_IN_MIN", "কমপক্ষে ৳৫০ ক্যাশ ইন করা যায়।", "The smallest cash in is ৳50.")
+    val REMIT_TODAY = AppError("REMIT_TODAY", "আজকের নমুনা রেমিট্যান্স আগেই এসেছে। কাল আবার চেষ্টা করুন।", "Today's sample remittance has already arrived. Try again tomorrow.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

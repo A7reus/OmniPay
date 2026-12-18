@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, asks, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, store, wallet
+from vigil import agents, asks, banking, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, store, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, asks, bills, favourites, schedules, statements, store, agents, oauth, mcp_server, push):
+for module in (people, wallet, asks, bills, favourites, schedules, statements, store, banking, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -69,7 +69,7 @@ async def open_to_web_apps(request: Request, call_next):
     return response
 
 
-Kind = Literal["send", "payment", "recharge", "bill", "purchase", "donation"]
+Kind = Literal["send", "payment", "recharge", "bill", "purchase", "donation", "add_money", "bank", "cash_out"]
 Status = Literal["normal", "flagged", "frozen"]
 
 
@@ -82,6 +82,7 @@ class Transfer(BaseModel):
     bill: bills.BillRef | None = None  # what a bill payment is for (bills.py)
     schedule_id: UUID | None = None  # a repeating payment that is due (schedules.py)
     order_id: UUID | None = None  # what a purchase pays for (store.py)
+    source: Literal["account", "card"] | None = None  # where added money comes from (banking.py)
 
 
 class Report(BaseModel):
@@ -152,6 +153,8 @@ def assess(t: Transfer, request: Request, c: Conn, my: Mine):
         if not t.order_id:
             raise HTTPException(422, "A purchase needs the order")
         ref = store.check(c, my.owner, t.receiver, t.amount_poisha, t.order_id)
+    elif t.kind in ("add_money", "bank", "cash_out"):
+        ref = banking.check(c, my.owner, t.kind, t.receiver, t.amount_poisha, t.source)
     elif t.kind == "donation":
         store.charity(c, t.receiver, t.amount_poisha)
     elif t.kind == "bill":

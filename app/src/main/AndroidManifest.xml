@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Rough location, only to list the nearest cash agents first. It never leaves the phone. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- OmniPay only works with the SIM of the account's number in the phone. The SMS permissions send a data message to that
          number and see it come back; data messages never reach the Messages app, and OmniPay reads nothing else. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />

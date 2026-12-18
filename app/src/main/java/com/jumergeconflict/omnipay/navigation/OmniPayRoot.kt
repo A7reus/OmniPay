@@ -44,6 +44,7 @@ import com.jumergeconflict.omnipay.ui.components.LocalCameraPaused
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.rememberContactsAccess
 import com.jumergeconflict.omnipay.ui.components.rememberNotificationsAccess
+import com.jumergeconflict.omnipay.ui.components.rememberLocationAccess
 import com.jumergeconflict.omnipay.notify.Alerts
 import com.jumergeconflict.omnipay.ui.components.rememberMicAccess
 import com.jumergeconflict.omnipay.ui.components.talkBackOn
@@ -169,13 +170,20 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val onMic = { if (c.settings.current.speaks) mic.touch { assistant.onMic() } else assistant.openWithKeyboard() }
     val contacts = rememberContactsAccess(c)
     val notifications = rememberNotificationsAccess(c) { c.say(c.settings.current.language.pick("নোটিফিকেশন চালু আছে।", "Notifications are on.")) }
+    val location = rememberLocationAccess(c) {
+        c.say(c.settings.current.language.pick("ঠিক আছে, এখন কাছের এজেন্ট আগে দেখাবো। শুনতে বলুন \"কাছের এজেন্ট\"।", "Done. The nearest agents now come first. To hear them, say \"nearest agent\"."))
+    }
     LaunchedEffect(Unit) {
         c.ui.events.collect {
-            if (it is UiEvent.AskContacts || it is UiEvent.AskNotifications) {
+            if (it is UiEvent.AskContacts || it is UiEvent.AskNotifications || it is UiEvent.AskLocation) {
                 launch {
                     delay(500) // the assistant's answer, which says why, is on its way to the voice
                     withTimeoutOrNull(12_000) { c.speechOutput.speaking.first { talking -> !talking } }
-                    if (it is UiEvent.AskContacts) contacts.spoken() else notifications.spoken()
+                    when (it) {
+                        UiEvent.AskContacts -> contacts.spoken()
+                        UiEvent.AskLocation -> location.spoken()
+                        else -> notifications.spoken()
+                    }
                 }
                 return@collect
             }

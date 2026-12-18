@@ -2,6 +2,21 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.13.0 (2026-12-18)
+
+### New
+- **Add money** from your own sample bank account or debit card at a made-up bank, কদম ব্যাংক (Kadam Bank), which starts with ৳1,00,000 (Home → More → অ্যাড মানি, or "কার্ড থেকে ৫০০০ টাকা অ্যাড মানি করো"). It's read back and confirmed with a yes and an identity check, like a payment.
+- **Transfer to bank:** from OmniPay to that bank account ("ব্যাংকে ২০০০ টাকা পাঠাও").
+- **Cash out** at ten sample agent shops, with a 1.5% charge that the read-back says, with the total, before the yes ("কাছের এজেন্ট থেকে ১০০০ টাকা ক্যাশ আউট করো").
+- **Cash in:** a sample agent sends money to your OmniPay, from ৳50. In real life you'd hand them the cash.
+- **Nearby agents:** each shop's area, distance, hours and whether it's open now, and the way there in your map app. Allow the phone's rough location ("allow location") to see the nearest first; it is only used on the phone.
+- **Remittance:** once a day, a sample relative abroad sends money home through one of three sample companies, and the government's 2.5% incentive comes on top.
+
+### Changed
+- Activity shows the cash-out charge and the remittance incentive as their own entries, and the bank account or exchange rate on each.
+- Add money, transfer to bank, cash out and cash in each have daily and monthly limits.
+- Earlier versions of the app leave the charges and incentives out of Activity: update to this one.
+
 ## 0.12.0 (2026-12-18)
 
 ### New

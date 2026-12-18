@@ -62,6 +62,12 @@ import com.jumergeconflict.omnipay.ui.screens.recharge.RechargeScreen
 import com.jumergeconflict.omnipay.ui.screens.requests.RequestMoneyScreen
 import com.jumergeconflict.omnipay.ui.screens.bills.BillScreen
 import com.jumergeconflict.omnipay.ui.screens.store.DonateScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.AddMoneyScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.AgentsScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.BankTransferScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.CashInScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.CashOutScreen
+import com.jumergeconflict.omnipay.ui.screens.banking.RemittanceScreen
 import com.jumergeconflict.omnipay.ui.screens.store.PurchasesScreen
 import com.jumergeconflict.omnipay.ui.screens.store.StoreScreen
 import com.jumergeconflict.omnipay.ui.screens.send.SendMoneyScreen
@@ -178,6 +184,12 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             composable(Screen.STORE.key) { StoreScreen(c, back, open) }
             composable(Screen.DONATE.key) { DonateScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.PURCHASES.key) { PurchasesScreen(c, back, open) }
+            composable(Screen.ADD_MONEY.key) { AddMoneyScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.BANK_TRANSFER.key) { BankTransferScreen(c, back) { open(Screen.HOME) } }
+            composable(Screen.CASH_OUT.key) { CashOutScreen(c, back, open) }
+            composable(Screen.CASH_IN.key) { CashInScreen(c, back, open) }
+            composable(Screen.AGENTS.key) { AgentsScreen(c, back, open) }
+            composable(Screen.REMITTANCE.key) { RemittanceScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.QR_PAY.key) { QrPayScreen(c, back) { open(Screen.HOME) } }
             composable(Screen.MY_QR.key) { MyQrScreen(c, back) }
             composable(Screen.AI_AGENT.key) { AiAgentScreen(c, back) }

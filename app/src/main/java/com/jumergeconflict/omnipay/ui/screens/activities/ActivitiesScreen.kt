@@ -104,7 +104,7 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
                 IconBadge(txn.type.icon, size = 80.dp, shape = MaterialShapes.Cookie9Sided.toShape())
                 Text(BanglaFormat.money(txn.amount, lang), style = MaterialTheme.typography.displaySmallEmphasized)
                 Text(lang.pick(txn.type.bn, txn.type.en), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LabelValue(if (txn.type.isCredit) tr("প্রেরক", "From") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
+                LabelValue(if (txn.type.isCredit) tr("প্রেরক", "From") else if (txn.type in setOf(TxnType.CASH_OUT, TxnType.FEE)) tr("এজেন্ট", "Agent") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
                 if (txn.phone.isNotBlank()) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
                 LabelValue(tr("সময়", "Time"), BanglaFormat.dateTime(txn.timestamp, lang))
                 LabelValue(tr("স্ট্যাটাস", "Status"), lang.pick(txn.status.bn, txn.status.en))
@@ -113,6 +113,9 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
                     when (txn.type) {
                         TxnType.BILL -> LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang))
                         TxnType.PURCHASE -> LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang))
+                        TxnType.ADD_MONEY, TxnType.BANK -> LabelValue(tr("হিসাব", "Account"), BanglaFormat.digits(it, lang))
+                        TxnType.REMITTANCE -> LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang))
+                        TxnType.INCENTIVE -> LabelValue(tr("হার", "Rate"), BanglaFormat.digits(it, lang))
                         else -> LabelValue(tr("নোট", "Note"), it)
                     }
                 }

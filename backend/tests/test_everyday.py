@@ -124,7 +124,8 @@ def test_daily_limits_are_said_before_the_yes(client, owner, monkeypatch):
     assert reason(r) == "day_limit"
     send = next(x for x in me(client)["limits"] if x["kind"] == "send")
     assert (send["day"], send["day_used"], send["day_count_used"]) == (700_00, 500_00, 1)
-    assert {x["kind"]: x["per_payment"] for x in me(client)["limits"]} == {"send": 25_000_00, "payment": 25_000_00, "recharge": 1_000_00}
+    shown = {x["kind"]: x["per_payment"] for x in me(client)["limits"]}
+    assert {k: shown[k] for k in ("send", "payment", "recharge")} == {"send": 25_000_00, "payment": 25_000_00, "recharge": 1_000_00}
     assert assess(client, CONTACTS[1], 200)  # what is left still goes
 
 

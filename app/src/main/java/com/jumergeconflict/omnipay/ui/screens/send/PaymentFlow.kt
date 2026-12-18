@@ -32,6 +32,7 @@ import com.jumergeconflict.omnipay.agent.PendingAction
 import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
+import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.MoneyRequest
 import com.jumergeconflict.omnipay.data.Order
@@ -77,6 +78,10 @@ data class PayFlowState(
     val success: PayResult.Success? = null,
     /** The bill found for the account typed in, before it is paid. */
     val bill: Bill? = null,
+    /** Adding money: "account" or "card". */
+    val source: String? = null,
+    /** Cash out: the agent shop. */
+    val agent: CashAgent? = null,
 )
 
 /** What the recipient and amount steps need. Paying and asking for money both use them. */
@@ -147,6 +152,17 @@ class PaymentFlowViewModel(
         }
     }
 
+    /** Money in from the owner's own bank account or card ([source]), or out to the account (null): the bank is the other side. */
+    fun pickBank(source: String?) {
+        val b = c.banking.bank() ?: return fail(Errors.NO_SERVER)
+        _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(b.phone, b.nameBn, b.nameEn, b.phone), source = source, error = null) }
+    }
+
+    /** Cash out at [agent]. Any other number isn't an agent, and the server would say so. */
+    fun pickAgent(agent: CashAgent) {
+        _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(agent.phone, agent.nameBn, agent.nameEn, agent.phone), agent = agent, error = null) }
+    }
+
     /** Finds last month's bill of [account]. Paying it is a separate step, after the user has seen and heard it. */
     fun lookUp(biller: Biller, account: String) {
         if (state.value.busy) return
@@ -213,7 +229,11 @@ class PaymentFlowViewModel(
         val step = state.value.step
         _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
         val kind = if (order != null) DraftKind.PURCHASE else kind
-        when (val result = c.drafts.create(kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId, order = order)) {
+        val banked = kind == DraftKind.ADD_MONEY || kind == DraftKind.BANK
+        when (val result = c.drafts.create(
+            kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId, order = order,
+            bank = if (banked) c.banking.bank() else null, source = if (kind == DraftKind.ADD_MONEY) state.value.source else null, agent = state.value.agent.takeIf { kind == DraftKind.CASH_OUT },
+        )) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
                 // The user went back while the check was running.
@@ -243,8 +263,8 @@ class PaymentFlowViewModel(
         s.draft?.let { if (s.step == PayStep.CONFIRM) c.tools.cancelPayment(it.id) }
         val previous = when {
             s.step == PayStep.CONFIRM && kind in setOf(DraftKind.RECHARGE, DraftKind.BILL, DraftKind.PURCHASE) -> PayStep.RECIPIENT
-            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.SEND, DraftKind.DONATION) -> PayStep.AMOUNT
-            s.step == PayStep.AMOUNT && kind in setOf(DraftKind.SEND, DraftKind.DONATION) -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.BANK, DraftKind.CASH_OUT) -> PayStep.AMOUNT
+            s.step == PayStep.AMOUNT && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.CASH_OUT) -> PayStep.RECIPIENT
             else -> return false
         }
         _state.update { it.copy(step = previous, draft = null, error = null) }
@@ -280,7 +300,7 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
     val success = state.success ?: return
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        SuccessCard(success.txn, success.newBalance, more = success.more, missed = success.missed.map { it.first.payee(LocalLang.current) })
+        SuccessCard(success.txn, success.newBalance, more = success.more, missed = success.missed.map { it.first.payee(LocalLang.current) }, fee = state.draft?.risk?.fee ?: 0)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
         // They don't know yet that money is waiting for them. The owner tells them from their own phone.
         if (success.txn.status == TxnStatus.HELD) SecondaryButton(tr("মেসেজ দিয়ে ওনাকে জানান", "Tell them by SMS"), { c.ui.send(UiEvent.Invite(success.txn.phone, c.tools.inviteText(success.txn))) })
@@ -297,7 +317,7 @@ fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
 }
 
 @Composable
-fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next")) {
+fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null) {
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
@@ -309,6 +329,7 @@ fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiControll
         }
         Text("৳$shown", maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayMediumEmphasized.fontSize), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), color = MaterialTheme.colorScheme.primary)
         balance?.let { BalanceLine(it) }
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(next, vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)

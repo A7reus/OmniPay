@@ -76,6 +76,7 @@ class ToolExecutor(
     private val asks: RequestRepo,
     private val everydayRepo: EverydayRepo,
     private val storeRepo: StoreRepo,
+    private val bankingRepo: com.jumergeconflict.omnipay.data.repo.BankingRepo,
     private val settings: SettingsRepo,
     private val session: SessionRepo,
     private val drafts: DraftManager,
@@ -344,9 +345,12 @@ class ToolExecutor(
     /** The store, purchases, donations and web-shop orders. */
     val store = StoreTools(this, storeRepo, account, drafts)
 
+    /** Add money, transfer to bank, cash out and in, agents and remittance. */
+    val banking = BankingTools(this, bankingRepo, account, drafts, ui)
+
     private val all: Map<String, Handler> =
         navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + requestTools + billTools + qrTools +
-            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers + store.handlers
+            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers + store.handlers + banking.handlers
 
     val toolNames: Set<String> get() = all.keys
 
@@ -363,8 +367,9 @@ class ToolExecutor(
 
     // ---- Used by both the tools and the Confirm/Cancel buttons ----
 
-    suspend fun confirmPayment(draftId: String, userSaidYes: Boolean, sayBalance: Boolean = true): ToolResult =
-        when (val r = drafts.confirm(draftId, userSaidYes, lang)) {
+    suspend fun confirmPayment(draftId: String, userSaidYes: Boolean, sayBalance: Boolean = true): ToolResult {
+        val draft = drafts.get(draftId) // gone once paid, and cash out's charge and the bank's digits are in it
+        return when (val r = drafts.confirm(draftId, userSaidYes, lang)) {
             is PayResult.Success -> {
                 pending.clear(PendingAction.Pay(draftId))
                 val t = r.txn
@@ -381,6 +386,15 @@ class ToolExecutor(
                     t.type == TxnType.PURCHASE -> lang.pick("${t.nameBn} থেকে কেনা হয়েছে, ${money(t.amount)}।", "Bought from ${t.name(lang)} for ${money(t.amount)}.") +
                         (t.note?.let { code -> lang.pick(" কোড: ${StoreTools.spell(code, lang)}। এটা \"আমার কেনাকাটা\"-য় থাকবে।", " Your code is ${StoreTools.spell(code, lang)}. It stays in My purchases.") } ?: "")
                     t.type == TxnType.DONATION -> lang.pick("${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} দান করা হয়েছে। ধন্যবাদ।", "Gave ${money(t.amount)} to ${t.name(lang)}. Thank you.")
+                    t.type == TxnType.ADD_MONEY -> lang.pick("${t.nameBn} থেকে ${money(t.amount)} আপনার OmniPay-তে এসেছে।", "Added ${money(t.amount)} from ${t.name(lang)}.")
+                    t.type == TxnType.BANK -> lang.pick("${t.nameBn}-এ আপনার হিসাবে ${money(t.amount)} পাঠানো হয়েছে।", "Sent ${money(t.amount)} to your ${t.name(lang)} account.")
+                    t.type == TxnType.CASH_OUT -> {
+                        val fee = draft?.risk?.fee ?: 0
+                        lang.pick(
+                            "${t.nameBn} থেকে ${money(t.amount)} নগদ নিন। চার্জ ${money(fee)}, মোট কাটা হয়েছে ${money(t.amount + fee)}।",
+                            "Collect ${money(t.amount)} in cash from ${t.name(lang)}. The charge was ${money(fee)}, ${money(t.amount + fee)} in all.",
+                        )
+                    }
                     t.status == TxnStatus.HELD -> lang.pick(
                         "${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে। ওনার OmniPay খোলা পর্যন্ত টাকাটা অপেক্ষা করবে। মেসেজ দিয়ে জানাতে চাইলে বলুন \"ওনাকে জানাও\"।",
                         "Sent ${money(t.amount)} to ${t.name(lang)}. It waits until they join OmniPay. To text them about it, say \"tell them\".",
@@ -401,6 +415,7 @@ class ToolExecutor(
                 fail(r.error).copy(say = r.error.text(lang), final = true)
             }
         }
+    }
 
     fun cancelPayment(draftId: String): ToolResult {
         pending.clear(PendingAction.Pay(draftId))

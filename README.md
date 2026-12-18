@@ -64,6 +64,7 @@ The app locks again after two minutes in the background.
 - The account, its balance and its history are on the server, so they are the same on every phone. Each new account starts with the same sample balance and history.
 - A spoken NID number goes through the phone's speech service, which may be online. Typing or scanning keeps it on the phone.
 - If you allow the phone's contacts, only their numbers are sent to the server, to see which have OmniPay. The server doesn't keep them.
+- If you allow the phone's rough location, it is only used on the phone, to list the nearest agents first. It is never sent anywhere.
 
 Debug builds also have **open the demo account, no NID** on the first screen: the sample user 01710000000, for demos and emulators. Each install gets its own copy, which the server deletes after 30 days. Its money can't reach a real account.
 
@@ -88,6 +89,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 - **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay any of the nine kinds of bill, and text someone that money is waiting for them.
+- **Bank and cash:** add money from the sample bank account or card, send money to the bank, hear the nearest agents and whether they're open ("allow location" sorts them by distance), cash out and cash in, and get a sample remittance.
 - **Shopping and giving:** hear what the store sells, buy tickets, game top-ups, vouchers and packs, hear the codes of what you bought, pay a web shop's checkout code, and give to a charity.
 - **Everyday:** send to several people at once, set up, pay, skip or stop repeating payments, add favourites, hear the day's and month's limits, get a month's statement as a PDF, and hear the cashback offers.
 - **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
@@ -158,7 +160,7 @@ All of these are under Home → **আরও** (More) → **সব সেবা**
 - **Group send** ("রহিম আর করিমকে ৫০০ টাকা করে পাঠাও"): 2 to 7 people, the same amount or one each. It's read back once and needs one yes and one identity check, which the server ties to every payment of the group; the face alone isn't enough when they add up to ৳5,000. Each person still gets their own fraud check, and if one payment is refused the others still go, and OmniPay says who was missed.
 - **Repeating payments** ("প্রতি মাসের ১ তারিখে আম্মুকে ২০০০ টাকা"): every month (on day 1–28) or every week. **They never pay by themselves.** On the day, OmniPay sends a notification, shows it on Home and offers to pay it; it then goes like any payment, with a read-back, a yes and an identity check, and the next date moves on. You can also skip one date, or stop it. The demo account starts with its rent due today.
 - **Favourites** (প্রিয়): added after a payment, or by voice. They come first when choosing whom to pay, with a star.
-- **Limits:** each day and each month has a limit for sending (৳50,000 a day, ৳3,00,000 a month, 50 payments a day), paying (shops, bills: ৳1,00,000 / ৳5,00,000) and recharging (৳10,000 / ৳50,000), on top of ৳25,000 per payment. Days and months are in Bangladesh time. The Limits screen and "লিমিট কত?" say what's left; the server refuses anything over before asking for a yes.
+- **Limits:** each day and each month has a limit for sending (৳50,000 a day, ৳3,00,000 a month, 50 payments a day), paying (shops, bills: ৳1,00,000 / ৳5,00,000), recharging (৳10,000 / ৳50,000), adding money and sending to the bank (৳50,000 / ৳3,00,000 each), cash out (৳25,000 / ৳1,50,000) and cash in (৳30,000 / ৳2,00,000), on top of ৳25,000 per payment. Days and months are in Bangladesh time. The Limits screen and "লিমিট কত?" say what's left; the server refuses anything over before asking for a yes.
 - **Statements:** any of the last 12 months, from Activity → **স্টেটমেন্ট** or by voice. The server adds up the month (opening and closing balance, money in and out) and the app makes an A4 PDF in the app's language to save, print or send.
 - **Cashback offers:** 10% back on a bill of ৳200 or more (up to ৳50, once a month), ৳10 back on a recharge of ৳100 or more (once a day), and ৳25 back on a shop payment or store purchase of ৳500 or more (once a month). It comes by itself right after the payment, as a "ক্যাশব্যাক" entry and a notification. The offers are samples, like the money.
 
@@ -217,10 +219,23 @@ Under Home → **আরও** (More), in All services, and by voice. All sellers,
 
 AI apps connected over MCP can't buy or donate.
 
+## Money in and out
+
+Under Home → **আরও** (More) and All services → **ব্যাংক আর নগদ** (Bank and cash), and by voice. The bank (কদম ব্যাংক, Kadam Bank), the agent shops and the money transfer companies are made up, and the money is demo money.
+
+- **Add money** (অ্যাড মানি, "কার্ড থেকে ৫০০০ টাকা অ্যাড মানি করো"): every account has its own sample bank account and debit card at Kadam Bank, with ৳1,00,000 in it. Choose the account or the card and the amount; it's read back and confirmed with a yes and an identity check like a payment, because it is the owner's money too. The wallet's balance doesn't matter, the bank's does.
+- **Transfer to bank** (ব্যাংকে পাঠান, "ব্যাংকে ২০০০ টাকা পাঠাও"): from the wallet to that bank account, the same way.
+- **Cash out** (ক্যাশ আউট, "কাছের এজেন্ট থেকে ১০০০ টাকা ক্যাশ আউট করো"): choose one of ten sample agent shops and the amount. The read-back says the 1.5% charge and the total before the yes, and the charge is its own line in Activity. By voice, "nearest" means the nearest shop that is open now.
+- **Cash in** (ক্যাশ ইন): really, you hand an agent cash and they send it to your OmniPay. Here you choose a sample agent and the amount (from ৳50), and it arrives. Money only comes in, so there is no yes.
+- **Nearby agents** (কাছের এজেন্ট, "কাছের এজেন্ট কোথায়"): each shop's area, distance, hours and whether it is open now; tap one to see it in the phone's map app. With the phone's rough location allowed ("allow location"), the nearest come first. The location is only used on the phone.
+- **Remittance** (রেমিট্যান্স): three sample companies in Dubai, Kuala Lumpur and Riyadh, with sample rates. Once a day a sample relative sends money home, and the government's 2.5% incentive comes on top as its own entry.
+
+AI apps connected over MCP can't add money, send to the bank or cash out.
+
 ## How money is protected
 
 In the app, `security/DraftManager.kt` is the only code path that can ask for a payment, for voice and manual flows alike. In order, it requires:
-1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance; the server adds daily and monthly limits). For a bill or a purchase, the amount comes from the server; for a money request or a repeating payment, the receiver and amount are the request's or the schedule's and can't be changed. A group send is one draft of up to 7 payments, each with its own fraud check;
+1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance, with cash out's charge on top; adding money needs the bank to have it instead; the server adds daily and monthly limits). For a bill or a purchase, the amount comes from the server; for a money request or a repeating payment, the receiver and amount are the request's or the schedule's and can't be changed. A group send is one draft of up to 7 payments, each with its own fraud check;
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
@@ -238,6 +253,7 @@ Read-backs and success messages are built from the draft, not from model text.
 | `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
 | `ui/screens/requests/`, `ui/screens/bills/` | Request money (ask, answer, pay) and bill payment |
 | `ui/screens/everyday/`, `agent/EverydayTools.kt` | All services, group send, repeating payments, limits, offers, statements (and their PDF), and their voice tools |
+| `ui/screens/banking/`, `agent/BankingTools.kt` | Add money, transfer to bank, cash out and in, nearby agents (`util/Whereabouts.kt`: the phone's rough location, used only on the phone) and remittance, and their voice tools |
 | `ui/screens/store/`, `agent/StoreTools.kt` | The store, purchases and their codes, donations, and their voice tools. Web-shop orders come in as QR codes or `omnipay://pay` links (`util/QrPayload.kt`, `MainActivity`) |
 | `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `Sim` (the account's SIM in this phone), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
@@ -279,7 +295,8 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - Push notifications need Google Play services, so phones without them (some Huawei phones, for example) only see requests with the app open.
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
 - Account Health, Credit and Import Credit Data are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
-- The money isn't real. There is no way to add or withdraw it, and money sent to someone without OmniPay can only be collected by signing up. **Next:** a licensed payment partner.
+- The money isn't real. Adding money, transfers to the bank and cash out only move it between the wallet and a sample bank or agent shop, and money sent to someone without OmniPay can only be collected by signing up. **Next:** a licensed payment partner, real banks and an agent network.
+- The agent shops, their places and hours, and the remittance companies, rates and senders are samples. Whether a shop is open goes by its hours, not by whether it really is.
 - The bill companies are samples with made-up bills, and the cashback offers are samples too. **Next:** real billers and offers through a payment partner.
 - The store's sellers, tickets and codes are samples: a ticket can't be used on a real bus. Any website could show an OmniPay checkout link, but it only pays a sample seller's order that the server made, for that order's amount. **Next:** real merchants, with their own accounts and a merchant API.
 - Repeating payments need the owner each time, on purpose: OmniPay never moves money without a yes and an identity check for that payment. The reminder is checked every 10 minutes, so it can come a little after midnight.

@@ -25,6 +25,8 @@ enum class RiskLevel { SAFE, CAUTION, DANGER, BLOCKED }
 data class Risk(
     val level: RiskLevel, val bn: String = "", val en: String = "", val assessmentId: String? = null, val strong: Boolean = false,
     val refusal: AppError? = null, val heldDays: Int = 0,
+    /** Cash out's charge, in poisha, as the server worked it out. */
+    val fee: Long = 0,
 ) {
     fun text(lang: Lang) = lang.pick(bn, en)
     val held get() = heldDays > 0
@@ -37,9 +39,11 @@ interface FraudShield {
     /**
      * Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe".
      * [requestId]: the payment answers someone's request for money. [bill]: it pays that bill. [orderId]: the order a purchase pays.
+     * [source]: "account" or "card", where added money comes from.
      */
     suspend fun assess(
         kind: DraftKind, phone: String, amount: Long, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, orderId: String? = null,
+        source: String? = null,
     ): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
     suspend fun lookUp(phone: String): Risk?
@@ -47,13 +51,14 @@ interface FraudShield {
 }
 
 class VigilClient(private val backend: Backend, private val deviceId: String) : FraudShield {
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?): Risk? = attempt {
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?): Risk? = attempt {
         val body = buildJsonObject {
             put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
             put("kind", kind.server)
             requestId?.let { put("request_id", it) }
             scheduleId?.let { put("schedule_id", it) }
             orderId?.let { put("order_id", it) }
+            source?.let { put("source", it) }
             bill?.let { b -> put("bill", buildJsonObject { put("biller", b.biller.key); put("account", b.account) }) }
         }
         try {
@@ -99,7 +104,10 @@ class VigilClient(private val backend: Backend, private val deviceId: String) : 
             val reasons = json["reasons"]?.jsonArray?.map { it.jsonObject }.orEmpty()
             fun words(lang: String) = message?.text(lang) ?: reasons.joinToString(" ") { it.text(lang) }
             val held = if (json.text("held") == "true") json.text("held_days").toIntOrNull() ?: 7 else 0
-            return Risk(level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null }, json.text("strong") == "true", heldDays = held)
+            return Risk(
+                level, words("bn"), words("en"), json.text("assessment_id").ifEmpty { null }, json.text("strong") == "true", heldDays = held,
+                fee = json.text("fee_poisha").toLongOrNull() ?: 0,
+            )
         }
     }
 }

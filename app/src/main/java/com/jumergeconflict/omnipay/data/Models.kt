@@ -57,14 +57,18 @@ enum class TxnType(val key: String, val bn: String, val en: String) {
     CASH_IN("cash_in", "ক্যাশ ইন", "Cash in"),
     REMITTANCE("remittance", "রেমিট্যান্স", "Remittance"),
     LOAN("loan", "লোন", "Loan"),
-    SAVINGS_OUT("savings_out", "সঞ্চয় থেকে তোলা", "From savings");
+    SAVINGS_OUT("savings_out", "সঞ্চয় থেকে তোলা", "From savings"),
+    /** A charge, such as cash out's, as its own line next to what it was for. */
+    FEE("fee", "চার্জ", "Charge"),
+    /** The government's 2.5% on money sent home from abroad. */
+    INCENTIVE("incentive", "প্রণোদনা", "Incentive");
 
     /** Money in. Every other kind is money out. */
     val isCredit get() = this in CREDITS
 
     companion object {
         fun fromKey(key: String?) = entries.firstOrNull { it.key == key?.lowercase() }
-        private val CREDITS = setOf(RECEIVED, CASHBACK, ADD_MONEY, CASH_IN, REMITTANCE, LOAN, SAVINGS_OUT)
+        private val CREDITS = setOf(RECEIVED, CASHBACK, ADD_MONEY, CASH_IN, REMITTANCE, INCENTIVE, LOAN, SAVINGS_OUT)
     }
 }
 
@@ -269,10 +273,80 @@ data class Offer(val id: String, val bn: String, val en: String, val used: Boole
     fun text(lang: Lang) = lang.pick(bn, en)
 }
 
-/** What the server keeps besides the history: repeating payments, limits, offers and purchases. Only in memory; a refresh brings them back. */
+/** What the server keeps besides the history: repeating payments, limits, offers, purchases and the bank. Only in memory; a refresh brings them back. */
 data class Extras(
     val schedules: List<Schedule> = emptyList(), val limits: List<Limit> = emptyList(), val offers: List<Offer> = emptyList(), val orders: List<Order> = emptyList(),
+    val bank: BankLink? = null,
 )
+
+/**
+ * The owner's sample account and debit card at a fictional bank (the server's banking.py), with its own sample balance, so adding money
+ * and sending it to the bank move it between two places the owner can see. [account] and [card] are the last 4 digits only.
+ */
+data class BankLink(val phone: String, val nameBn: String, val nameEn: String, val account: String, val card: String, val balance: Long) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+
+    /** "account ••4721" or "debit card ••9012". */
+    fun source(card: Boolean, lang: Lang): String {
+        val digits = if (card) this.card else account
+        val shown = if (lang == Lang.BN) com.jumergeconflict.omnipay.util.BanglaFormat.toBangla(digits) else digits
+        return if (card) lang.pick("ডেবিট কার্ড ••$shown", "debit card ••$shown") else lang.pick("হিসাব ••$shown", "account ••$shown")
+    }
+}
+
+/** A sample agent shop for cash in and cash out, open from [opens] to [closes] o'clock, Bangladesh time. */
+data class CashAgent(
+    val key: String, val phone: String, val nameBn: String, val nameEn: String, val areaBn: String, val areaEn: String,
+    val lat: Double, val lng: Double, val opens: Int, val closes: Int,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun area(lang: Lang) = lang.pick(areaBn, areaEn)
+    fun openAt(hour: Int) = hour in opens until closes
+    val openNow get() = openAt(hourNow())
+
+    /** "8 AM to 10 PM", "সকাল ৮টা থেকে রাত ১০টা". */
+    fun hours(lang: Lang): String {
+        fun at(h: Int) = if (lang == Lang.BN) {
+            val part = when (h) { in 4..11 -> "সকাল"; in 12..15 -> "দুপুর"; in 16..17 -> "বিকেল"; in 18..19 -> "সন্ধ্যা"; else -> "রাত" }
+            "$part ${com.jumergeconflict.omnipay.util.BanglaFormat.toBangla("${(h + 11) % 12 + 1}")}টা"
+        } else "${(h + 11) % 12 + 1} ${if (h < 12) "AM" else "PM"}"
+        return lang.pick("${at(opens)} থেকে ${at(closes)}", "${at(opens)} to ${at(closes)}")
+    }
+
+    companion object {
+        /** The hour in Bangladesh. Tests set their own. */
+        @Volatile var hourNow: () -> Int = { java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Dhaka")).hour }
+    }
+
+    /** In metres, worked out on the phone, so where the owner is never leaves it. */
+    fun metresFrom(lat: Double, lng: Double): Double {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(this.lat - lat)
+        val dLng = Math.toRadians(this.lng - lng)
+        val a = Math.sin(dLat / 2).let { it * it } + Math.cos(Math.toRadians(lat)) * Math.cos(Math.toRadians(this.lat)) * Math.sin(dLng / 2).let { it * it }
+        return 2 * r * Math.asin(Math.sqrt(a))
+    }
+}
+
+/** A sample money transfer company abroad. [sample] is what one sample transfer brings, in poisha, and [incentive] the 2.5% on top. */
+data class RemitPartner(
+    val key: String, val nameBn: String, val nameEn: String, val cityBn: String, val cityEn: String, val currency: String,
+    val rate: Double, val sampleAmount: Int, val sample: Long, val incentive: Long,
+) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun city(lang: Lang) = lang.pick(cityBn, cityEn)
+}
+
+/** The bank, agents and remittance companies, the same for everyone. Fees in thousandths: 15 is 1.5%. */
+data class Banking(
+    val bankPhone: String, val bankBn: String, val bankEn: String, val agents: List<CashAgent>, val partners: List<RemitPartner>,
+    val cashOutFeePermille: Int, val cashInMin: Long, val incentivePermille: Int,
+) {
+    fun bankName(lang: Lang) = lang.pick(bankBn, bankEn)
+    /** The cash-out charge on [amount], rounded up to the poisha like the server does. */
+    fun fee(amount: Long) = -Math.floorDiv(-amount * cashOutFeePermille, 1000L)
+    fun agent(phone: String) = agents.firstOrNull { it.phone == phone }
+}
 
 /** Something a sample seller sells (the server's catalogue, store.py). [needs]: "none", "player_id" or "phone". [seats]: 1 to 4 can be bought. */
 data class StoreItem(

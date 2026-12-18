@@ -303,5 +303,6 @@ private fun CardView(card: AssistantCard, pending: PendingAction?, busy: Boolean
         is AssistantCard.Store -> StoreItemList(card.items)
         is AssistantCard.Purchases -> PurchaseList(card.items.take(5))
         is AssistantCard.Charities -> CharityList(card.items)
+        is AssistantCard.CashAgents -> com.jumergeconflict.omnipay.ui.screens.banking.AgentList(card.items)
     }
 }

@@ -51,6 +51,10 @@ limits:
   send:     {day_taka: 50000,  month_taka: 300000, day_count: 50}
   payment:  {day_taka: 100000, month_taka: 500000, day_count: 100}   # QR, bills, shops, tickets, donations
   recharge: {day_taka: 10000,  month_taka: 50000,  day_count: 30}
+  add_money: {day_taka: 50000, month_taka: 300000, day_count: 10}   # from the linked bank account or card
+  bank:     {day_taka: 50000,  month_taka: 300000, day_count: 10}   # transfer to the bank
+  cash_out: {day_taka: 25000,  month_taka: 150000, day_count: 10}
+  cash_in:  {day_taka: 30000,  month_taka: 200000, day_count: 10}
 favourites:
   most: 10
 store:
@@ -59,6 +63,12 @@ store:
   web_order_minutes: 30     # a web shop order waits this long for someone to scan and pay it
   web_orders_per_hour: 60   # web shop orders per address
   donation_min_taka: 10
+banking:
+  # The sample Kadam Bank account and card, agents and remittance (banking.py)
+  bank_start_taka: 100000       # each account's linked bank account starts with this
+  cash_out_fee_permille: 15     # 1.5% at an agent, rounded up to the poisha
+  cash_in_min_taka: 50
+  incentive_permille: 25        # the government's 2.5% on remittance
 schedules:
   most: 10            # repeating payments one account may have
   check_minutes: 10   # how often the server looks for ones that came due, to tell their owners

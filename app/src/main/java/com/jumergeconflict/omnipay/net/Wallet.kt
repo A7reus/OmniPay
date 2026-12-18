@@ -6,6 +6,10 @@ import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AgentScope
 import com.jumergeconflict.omnipay.data.Bill
+import com.jumergeconflict.omnipay.data.BankLink
+import com.jumergeconflict.omnipay.data.Banking
+import com.jumergeconflict.omnipay.data.CashAgent
+import com.jumergeconflict.omnipay.data.RemitPartner
 import com.jumergeconflict.omnipay.data.Catalogue
 import com.jumergeconflict.omnipay.data.Charity
 import com.jumergeconflict.omnipay.data.Biller
@@ -37,6 +41,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import java.io.IOException
@@ -99,6 +105,12 @@ interface Wallet {
     suspend fun order(item: String, quantity: Int, input: String?): OrderAnswer
     /** An order to pay: one's own, or a web shop's from a QR code. */
     suspend fun findOrder(id: String): OrderAnswer
+    /** The bank, the agents and the remittance companies. Null when it can't be had. */
+    suspend fun banking(): Banking?
+    /** A sample agent puts cash in. Money only comes in, so it needs no check. */
+    suspend fun cashIn(agent: String, amount: Long): Answer
+    /** Money from a sample relative abroad, with the incentive. Once a day. [partner] null: any company. */
+    suspend fun sampleRemittance(partner: String?): Answer
     suspend fun rename(name: String): Answer
     /** Back to the sample balance and history. */
     suspend fun reset(): Answer
@@ -180,6 +192,25 @@ class ServerWallet(private val backend: Backend) : Wallet {
     } catch (_: RuntimeException) {
         OrderAnswer.Unreachable
     }
+    override suspend fun banking(): Banking? = quietly {
+        val j = backend.call("v1/banking", null, WAIT)
+        val bank = j.getValue("bank").jsonObject
+        Banking(
+            bank.text("phone"), bank.text("name_bn"), bank.text("name_en"),
+            j.each("agents") {
+                CashAgent(it.text("key"), it.text("phone"), it.text("name_bn"), it.text("name_en"), it.text("area_bn"), it.text("area_en"),
+                    it.getValue("lat").jsonPrimitive.double, it.getValue("lng").jsonPrimitive.double, it.getValue("opens").jsonPrimitive.int,
+                    it.getValue("closes").jsonPrimitive.int)
+            },
+            j.each("partners") {
+                RemitPartner(it.text("key"), it.text("name_bn"), it.text("name_en"), it.text("city_bn"), it.text("city_en"), it.text("currency"),
+                    it.getValue("rate").jsonPrimitive.double, it.getValue("sample_amount").jsonPrimitive.int, it.number("sample_poisha"), it.number("sample_incentive_poisha"))
+            },
+            j.getValue("cash_out_fee_permille").jsonPrimitive.int, j.number("cash_in_min_poisha"), j.getValue("incentive_permille").jsonPrimitive.int,
+        )
+    }
+    override suspend fun cashIn(agent: String, amount: Long) = ask("v1/cash-in", buildJsonObject { put("agent", agent); put("amount_poisha", amount) })
+    override suspend fun sampleRemittance(partner: String?) = ask("v1/remittance/sample", buildJsonObject { partner?.let { put("partner", it) } })
     override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
     override suspend fun reset() = ask("v1/me/reset", NOTHING)
     override suspend fun logOut() { try { backend.call("v1/me/logout", NOTHING, WAIT) } catch (_: IOException) {} catch (_: IllegalArgumentException) {} }
@@ -271,6 +302,7 @@ class ServerWallet(private val backend: Backend) : Wallet {
                 limits = j["limits"]?.let { j.each("limits", ::limit) }.orEmpty(),
                 offers = j["offers"]?.let { j.each("offers") { o -> Offer(o.text("id"), o.text("bn"), o.text("en"), o.getValue("used").jsonPrimitive.boolean) } }.orEmpty(),
                 orders = j["orders"]?.let { j.each("orders", ::order) }.orEmpty(),
+                bank = (j["bank"] as? JsonObject)?.let { BankLink(it.text("phone"), it.text("name_bn"), it.text("name_en"), it.text("account"), it.text("card"), it.number("balance")) },
             ),
         )
 

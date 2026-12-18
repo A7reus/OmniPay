@@ -30,6 +30,12 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     STORE("store", "স্টোর", "Store"),
     DONATE("donate", "দান", "Donate"),
     PURCHASES("purchases", "আমার কেনাকাটা", "My purchases"),
+    ADD_MONEY("add_money", "অ্যাড মানি", "Add money"),
+    BANK_TRANSFER("bank_transfer", "ব্যাংকে পাঠান", "Transfer to bank"),
+    CASH_OUT("cash_out", "ক্যাশ আউট", "Cash out"),
+    CASH_IN("cash_in", "ক্যাশ ইন", "Cash in"),
+    AGENTS("agents", "কাছের এজেন্ট", "Nearby agents"),
+    REMITTANCE("remittance", "রেমিট্যান্স", "Remittance"),
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data");
 
     /** Not built yet: the screen only says what it will do. */

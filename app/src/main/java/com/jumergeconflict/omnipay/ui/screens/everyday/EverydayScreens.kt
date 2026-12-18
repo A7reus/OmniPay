@@ -13,6 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Groups
@@ -119,6 +123,14 @@ fun ServicesScreen(c: AppContainer, open: (Screen) -> Unit, onBack: () -> Unit) 
             Service(Screen.BILL_PAYMENT, Icons.AutoMirrored.Rounded.ReceiptLong, "বিদ্যুৎ, গ্যাস, পানি, স্কুল, বিমা আরও", "Power, gas, water, school, insurance and more"),
             Service(Screen.MOBILE_RECHARGE, Icons.Rounded.PhoneAndroid, "যে কোনো নম্বরে", "Any number"),
             Service(Screen.MY_QR, Icons.Rounded.QrCode2, "টাকা নিতে আপনার QR", "Your QR, to be paid"),
+        ),
+        tr("ব্যাংক আর নগদ", "Bank and cash") to listOf(
+            Service(Screen.ADD_MONEY, Icons.Rounded.AccountBalance, "ব্যাংক হিসাব বা কার্ড থেকে", "From your bank account or card"),
+            Service(Screen.BANK_TRANSFER, Icons.Rounded.AccountBalance, "আপনার ব্যাংক হিসাবে", "To your bank account"),
+            Service(Screen.CASH_OUT, Icons.Rounded.Payments, "এজেন্টের কাছ থেকে নগদ", "Cash from an agent"),
+            Service(Screen.CASH_IN, Icons.Rounded.Payments, "এজেন্টকে নগদ দিয়ে", "Hand cash to an agent"),
+            Service(Screen.AGENTS, Icons.Rounded.LocationOn, "কাছের দোকান, খোলা কি না", "Nearby shops, and if they're open"),
+            Service(Screen.REMITTANCE, Icons.Rounded.Public, "বিদেশ থেকে, ২.৫% প্রণোদনাসহ", "From abroad, with a 2.5% incentive"),
         ),
         tr("কেনাকাটা আর দান", "Shop and give") to listOf(
             Service(Screen.STORE, Icons.Rounded.ShoppingBag, "টিকিট, গেম, ভাউচার, প্যাক", "Tickets, games, vouchers, packs"),

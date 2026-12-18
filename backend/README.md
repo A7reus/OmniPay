@@ -94,7 +94,7 @@ The app judges each payment of a group with its own `POST /v1/assess`, then prov
 
 ### Limits
 
-`vigil/limits.py`, numbers under `limits:` in `thresholds.yaml`. Each day and month (Bangladesh time) has a limit for sending, for paying (shops, bills, purchases, donations) and for recharging, and a number of payments a day. They count from the person's own history, apart from money that came back. `POST /v1/assess` refuses a payment over one before the app asks for a yes (409 `day_limit` or `month_limit`), and `POST /v1/payments` checks again. `limits` in `GET /v1/me` has what's used and what's allowed.
+`vigil/limits.py`, numbers under `limits:` in `thresholds.yaml`. Each day and month (Bangladesh time) has a limit for sending, for paying (shops, bills, purchases, donations), for recharging, for adding money, for transfers to the bank, for cash out and for cash in, and a number of payments a day. They count from the person's own history, apart from money that came back. `POST /v1/assess` refuses a payment over one before the app asks for a yes (409 `day_limit` or `month_limit`), and `POST /v1/payments` checks again. `limits` in `GET /v1/me` has what's used and what's allowed.
 
 ### Cashback
 
@@ -111,6 +111,19 @@ The app judges each payment of a group with its own `POST /v1/assess`, then prov
 - `"kind": "donation"` pays one of the charities (`not_charity` otherwise), at least ৳10 (`donation_min`). The thank-you notice has the receipt number.
 
 Purchases and donations count as paying for the limits, and a purchase of ৳500 or more gets the shop cashback.
+
+### Bank, agents and remittance
+
+`vigil/banking.py`, numbers under `banking:` in `thresholds.yaml`. The bank (কদম ব্যাংক, Kadam Bank), the ten agent shops and the three money transfer companies are fictional.
+
+- Each account has its own sample bank account and debit card (`bank_links`), opened the first time they are needed, with ৳1,00,000 (`bank_start_taka`) in it. `bank` in `GET /v1/me` has the last 4 digits of each and the balance. Starting the demo over also starts the bank account over.
+- `GET /v1/banking` is the same for everyone: the bank, the agents (area, place, hours and whether each is open now), the companies with their sample rates, and the fees. The app sorts the agents by distance itself, so the phone's location never reaches the server.
+- `"kind": "add_money"` with `"source": "account"` or `"card"` moves money from the bank account to the wallet, and `"kind": "bank"` the other way; the receiver must be the bank's number (`bank_changed`). Both go through the usual check, yes and proof, but the fraud model is skipped: the money stays with its owner. Adding money needs the bank to have it (`bank_balance`), not the wallet. The entry's note is `A/C ••1234` or `Card ••1234`.
+- `"kind": "cash_out"` pays one of the agents (`not_agent` otherwise), and to the model it is a payment to a shop. `POST /v1/assess` returns `fee_poisha`, 1.5% (`cash_out_fee_permille`) rounded up; the payment takes the amount and the fee, which is an entry of its own (`fee`).
+- `POST /v1/cash-in` with `{"agent", "amount_poisha"}` is the agent's side: in real life the agent sends money for cash handed over; here the owner asks a sample agent, so it needs no check. At least ৳50 (`cash_in_min`), at most ৳25,000, within the cash-in limits, 20 an hour.
+- `POST /v1/remittance/sample` with an optional `{"partner"}` brings money from a sample relative abroad: the company's sample amount at its sample rate, plus a 2.5% government incentive (`incentive_permille`) as its own entry (`incentive`). Once a day, Bangladesh time (`remit_today`).
+
+Add money, transfer to bank, cash out and cash in each have their own daily and monthly limits.
 
 ### Favourites and statements
 
@@ -182,10 +195,13 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/money-requests/{id}/decline`, `DELETE /v1/money-requests/{id}` | Decline a request to you, or withdraw your own |
 | `POST /v1/bills/lookup` | Last month's bill of an account with a sample company |
 | `GET /v1/store`, `POST /v1/store/orders`, `GET /v1/orders/{id}` | The store's catalogue and charities; order something; look up an order |
+| `GET /v1/banking` | The sample bank, agents and remittance companies, and the fees |
+| `POST /v1/cash-in` | Cash in at a sample agent |
+| `POST /v1/remittance/sample` | Today's sample remittance, with the incentive |
 | `POST /v1/schedules`, `POST /v1/schedules/{id}/skip`, `DELETE /v1/schedules/{id}` | Keep, skip a date of, or stop a repeating payment |
 | `PUT /v1/me/favourites`, `DELETE /v1/me/favourites/{phone}` | Add, rename or remove a favourite |
 | `GET /v1/me/statement?month=YYYY-MM` | A month's statement |
-| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, favourites, repeating payments, limits, offers, paid orders, connected agents and what they are asking for |
+| `GET /v1/me` | Balance, history, contacts (demo only), notifications, requests for money, bill accounts, favourites, repeating payments, limits, offers, paid orders, the sample bank account, connected agents and what they are asking for |
 | `PUT /v1/me/name` | Change the name |
 | `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
 | `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |

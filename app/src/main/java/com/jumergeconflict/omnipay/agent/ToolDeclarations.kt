@@ -112,6 +112,23 @@ object ToolDeclarations {
                 "donate", "Give to one of the sample charities. Without a charity or an amount it lists the charities. With both it creates a payment draft; it does not move money.",
                 "charity" to str("Charity key or name from the list"), "amount" to num("Taka, at least 10"),
             ),
+            // Money in and out (a sample bank and sample agents)
+            fn(
+                "add_money", "Add money to OmniPay from the user's own sample bank account or debit card. Without a source or amount it says the bank balance and asks. With both it creates a draft; it does not move money.",
+                "source" to enum(listOf("account", "card")), "amount" to num("Taka"),
+            ),
+            fn("transfer_to_bank", "Send money from OmniPay to the user's own sample bank account. Creates a draft; it does not move money.", "amount" to num("Taka")),
+            fn("find_agents", "List the nearest sample cash agents, whether they are open and how far, for cash in or cash out."),
+            fn(
+                "cash_out", "Cash out at a sample agent, with a 1.5% charge. Creates a draft that says the charge and total; it does not move money. Without an agent it uses the nearest open one if the location is known, otherwise lists them.",
+                "agent" to str("Agent name, area or number, or \"nearest\""), "amount" to num("Taka"),
+            ),
+            fn(
+                "cash_in", "Cash in at a sample agent: in real life the user hands over cash; in this demo the money simply arrives. Money only comes in, so no yes is needed.",
+                "agent" to str("Agent name, area or number, or \"nearest\""), "amount" to num("Taka, at least 50"),
+            ),
+            fn("sample_remittance", "Get today's sample remittance from a relative abroad through a sample company, with the 2.5% government incentive. Once a day.", "partner" to enum(listOf("morupoth", "sagorpar", "duradesh"))),
+            fn("allow_location", "Ask the phone to let OmniPay know its rough location, only to list the nearest agents first. It never leaves the phone."),
             // Bills
             fn(
                 "prepare_bill_payment", "Look up last month's bill with a sample company and create a payment draft. Does not move money.",
