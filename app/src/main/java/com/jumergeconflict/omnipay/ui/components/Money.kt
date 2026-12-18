@@ -396,7 +396,7 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more:
         } else {
             LabelValue(if (txn.type.isCredit) tr("কোথা থেকে", "From") else if (txn.type == TxnType.CASH_OUT) tr("এজেন্ট", "Agent") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
             if (fee > 0) { LabelValue(tr("চার্জ", "Fee"), BanglaFormat.money(fee, lang)); LabelValue(tr("মোট কাটা হয়েছে", "Total taken"), BanglaFormat.money(txn.amount + fee, lang)) }
-            if (txn.type in setOf(TxnType.ADD_MONEY, TxnType.BANK)) txn.note?.let { LabelValue(tr("হিসাব", "Account"), BanglaFormat.digits(it, lang)) }
+            if (txn.type in setOf(TxnType.ADD_MONEY, TxnType.BANK)) txn.note?.let { LabelValue(if (txn.note?.startsWith("Card") == true) tr("কার্ড", "Card") else tr("হিসাব", "Account"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.REMITTANCE) txn.note?.let { LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.PURCHASE) txn.note?.let { LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang)) }

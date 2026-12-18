@@ -318,12 +318,12 @@ fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
 }
 
 @Composable
-fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null) {
+fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null, subtitle: String? = null) {
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
             Text(BanglaFormat.digits(it.name(lang), lang), style = MaterialTheme.typography.titleLarge)
-            if (it.name(lang) != it.phone) Text(BanglaFormat.digits(it.phone, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            (subtitle ?: BanglaFormat.digits(it.phone, lang).takeIf { _ -> it.name(lang) != it.phone })?.let { line -> Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         val shown = state.amount.ifEmpty { "0" }.let { a ->
             BanglaFormat.digits(BanglaFormat.group(a.substringBefore(".").toLong()) + (if ("." in a) "." + a.substringAfter(".") else ""), lang)

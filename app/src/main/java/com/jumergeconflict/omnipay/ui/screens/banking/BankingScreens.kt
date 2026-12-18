@@ -165,8 +165,8 @@ private fun BankCard(bank: BankLink) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
             Text(bank.name(lang), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
-            LabelValue(tr("হিসাব", "Account"), bank.source(false, lang))
-            LabelValue(tr("ডেবিট কার্ড", "Debit card"), bank.source(true, lang))
+            LabelValue(tr("হিসাব", "Account"), bank.last(false, lang))
+            LabelValue(tr("ডেবিট কার্ড", "Debit card"), bank.last(true, lang))
             LabelValue(tr("ব্যাংকে আছে", "In the bank"), BanglaFormat.money(bank.balance, lang))
         }
     }
@@ -203,7 +203,10 @@ fun AddMoneyScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
             when (state.step) {
                 PayStep.CONFIRM -> ConfirmStep(state, vm) { back() }
                 PayStep.SUCCESS -> SuccessStep(state, c, onDone)
-                PayStep.AMOUNT -> AmountStep(state, vm, null, c.ui, note = b?.let { tr("ব্যাংকে আছে ", "In the bank: ") + BanglaFormat.money(it.balance, lang) })
+                PayStep.AMOUNT -> AmountStep(
+                    state, vm, null, c.ui, note = b?.let { tr("ব্যাংকে আছে ", "In the bank: ") + BanglaFormat.money(it.balance, lang) },
+                    subtitle = b?.source(state.source == "card", lang),
+                )
                 PayStep.RECIPIENT -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
                     if (b == null) Loading(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
                     else {
@@ -249,7 +252,7 @@ fun BankTransferScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) 
                 PayStep.SUCCESS -> SuccessStep(state, c, onDone)
                 PayStep.AMOUNT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     b?.let { Column(Modifier.padding(horizontal = 16.dp)) { BankCard(it) } }
-                    AmountStep(state, vm, account?.balance, c.ui)
+                    AmountStep(state, vm, account?.balance, c.ui, subtitle = b?.source(false, lang))
                 }
                 PayStep.RECIPIENT -> Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp)) {
                     Loading(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))

@@ -287,6 +287,9 @@ data class BankLink(val phone: String, val nameBn: String, val nameEn: String, v
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
     /** "account ••4721" or "debit card ••9012". */
+    /** Just "••4721", where the label already says which. */
+    fun last(card: Boolean, lang: Lang) = "••" + com.jumergeconflict.omnipay.util.BanglaFormat.digits(if (card) this.card else account, lang)
+
     fun source(card: Boolean, lang: Lang): String {
         val digits = if (card) this.card else account
         val shown = if (lang == Lang.BN) com.jumergeconflict.omnipay.util.BanglaFormat.toBangla(digits) else digits

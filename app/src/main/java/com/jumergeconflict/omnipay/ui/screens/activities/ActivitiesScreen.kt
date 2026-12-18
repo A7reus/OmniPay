@@ -113,7 +113,7 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
                     when (txn.type) {
                         TxnType.BILL -> LabelValue(tr("হিসাব নম্বর", "Account number"), BanglaFormat.digits(it, lang))
                         TxnType.PURCHASE -> LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang))
-                        TxnType.ADD_MONEY, TxnType.BANK -> LabelValue(tr("হিসাব", "Account"), BanglaFormat.digits(it, lang))
+                        TxnType.ADD_MONEY, TxnType.BANK -> LabelValue(if (it.startsWith("Card")) tr("কার্ড", "Card") else tr("হিসাব", "Account"), BanglaFormat.digits(it, lang))
                         TxnType.REMITTANCE -> LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang))
                         TxnType.INCENTIVE -> LabelValue(tr("হার", "Rate"), BanglaFormat.digits(it, lang))
                         else -> LabelValue(tr("নোট", "Note"), it)
