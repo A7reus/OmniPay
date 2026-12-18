@@ -19,3 +19,7 @@ google-services.json
 __pycache__/
 .pytest_cache/
 backend/artifacts/
+
+# Firebase: the server key and the Android app settings (both from the Firebase console)
+backend/firebase-*.json
+*firebase-adminsdk*.json

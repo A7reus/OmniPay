@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, Form, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from vigil import db
+from vigil import db, push
 from vigil.access import Conn, hashed, limit, plain_phone
 from vigil.agents import SCOPES, clean_name, disconnect
 from vigil.config import RULES
@@ -167,11 +167,12 @@ def ask_owner(a: Annotated[AskWithPhone, Form()], request: Request, c: Conn):
     if recent >= RULE["link_requests_per_hour"]:
         return _phone_page(checked, ("এই অ্যাকাউন্টে অনেকবার চেষ্টা হয়েছে। এক ঘণ্টা পরে আবার চেষ্টা করুন।", "Too many tries for this account. Try again in an hour."), 429)
     code, ticket = f"{secrets.randbelow(10_000):04d}", secrets.token_urlsafe(32)
-    c.execute(
+    ident = c.execute(
         "INSERT INTO agent_requests (owner, kind, agent, client_id, code, scopes, ticket_hash, redirect_uri, challenge, state, expires_at) "
-        "VALUES (%s, 'link', %s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(mins => %s))",
+        "VALUES (%s, 'link', %s, %s, %s, %s, %s, %s, %s, %s, now() + make_interval(mins => %s)) RETURNING id",
         (phone, checked["client"]["name"], a.client_id, code, checked["scopes"], hashed(ticket), checked["redirect_uri"], a.code_challenge,
-         a.state or None, RULE["request_minutes"]))
+         a.state or None, RULE["request_minutes"])).fetchone()["id"]
+    push.agent_request(phone, ident, "link", checked["client"]["name"], RULE["request_minutes"])
     return _waiting_page(ticket, code)
 
 

@@ -254,6 +254,8 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (amount, other))
         _entry(c, other, ident, "received", my.name_bn, my.name_en, my.phone, amount, note)
         _notice(c, other, "টাকা পেয়েছেন", "Money received", f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
+        from vigil import push  # here, because push uses this module too
+        push.money_received(other, f"{my.name_bn} আপনাকে {bn} পাঠিয়েছেন", f"{my.name_en} sent you {en}")
     return _paid(c, my, ident)
 
 

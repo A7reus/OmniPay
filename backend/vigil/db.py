@@ -63,6 +63,7 @@ ALTER TABLE installs  -- the account this phone is logged in to, and its fingerp
   ADD COLUMN IF NOT EXISTS phone TEXT, ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS finger_key TEXT,
   ADD COLUMN IF NOT EXISTS challenge TEXT, ADD COLUMN IF NOT EXISTS challenge_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS demo BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE installs ADD COLUMN IF NOT EXISTS push_token TEXT;  -- where Firebase delivers this phone's notifications (push.py)
 ALTER TABLE assessments  -- whose payment it is, and when they approved it
   ADD COLUMN IF NOT EXISTS owner TEXT, ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS approved_by TEXT;
 CREATE INDEX IF NOT EXISTS transactions_assessment ON transactions (assessment_id);

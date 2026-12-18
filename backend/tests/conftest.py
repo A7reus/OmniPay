@@ -25,7 +25,8 @@ def url():
 def client(url, monkeypatch):
     with psycopg.connect(url, autocommit=True) as c:
         c.execute(f"DROP TABLE IF EXISTS {TABLES} CASCADE")
-    for k, v in {"DATABASE_URL": url, "GEMINI_API_KEY": "test-gemini", "VIGIL_ADMIN_KEY": "test-admin", "IDENTITY_KEY": "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=", "VIGIL_SEED_DEMO": "1"}.items():
+    for k, v in {"DATABASE_URL": url, "GEMINI_API_KEY": "test-gemini", "VIGIL_ADMIN_KEY": "test-admin", "IDENTITY_KEY": "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=", "VIGIL_SEED_DEMO": "1",
+                 "GROQ_API_KEY": "", "FIREBASE_SERVICE_ACCOUNT": "", "FIREBASE_APP": ""}.items():  # never the real ones from .env
         monkeypatch.setitem(os.environ, k, v)
     access.hits.clear()
     with TestClient(main.app) as t:

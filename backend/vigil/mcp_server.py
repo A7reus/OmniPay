@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import db, risk, wallet
+from vigil import db, push, risk, wallet
 from vigil.access import TypedPhone, hashed, limit
 from vigil.config import RULES
 from vigil.oauth import base
@@ -355,6 +355,7 @@ def _ask(request: Request, agent: dict, kind: str, phone: str, amount_taka: Deci
                      Jsonb({"level": check["level"], "message": check["message"]}), RULE["request_minutes"])).fetchone()["id"]
     if why:
         raise Refused(why, SAY[why].format(phone=phone, balance=wallet.money(balance or 0)[1]))
+    push.agent_request(my.owner, ident, kind, agent["agent"], RULE["request_minutes"], amount, phone)
     return _wait(request, agent, ident)
 
 

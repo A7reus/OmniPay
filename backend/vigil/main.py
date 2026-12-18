@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, db, mcp_server, oauth, people, risk, wallet
+from vigil import agents, db, mcp_server, oauth, people, push, risk, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -29,6 +29,9 @@ async def lifespan(app: FastAPI):
     app.state.gemini = Gemini()
     app.state.model = risk.Model()
     app.state.pool = db.open_pool(require("DATABASE_URL"))
+    push.current = push.Push(app.state.pool)
+    if not push.current.ready:
+        log.info("push notifications are off (no FIREBASE_SERVICE_ACCOUNT)")
     if os.getenv("VIGIL_SEED_DEMO") == "1":
         with app.state.pool.connection() as c:
             if seed_demo(c):
@@ -39,7 +42,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, agents, oauth, mcp_server):
+for module in (people, wallet, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -102,8 +105,8 @@ def _count_ai_call(request: Request) -> None:
     """Uses its own short connection, so a slow AI reply doesn't hold one."""
     with request.app.state.pool.connection() as c:
         install(request, c)
-        if not request.app.state.gemini.key:
-            raise HTTPException(503, "GEMINI_API_KEY is not set on the server")
+        if not request.app.state.gemini.ready:
+            raise HTTPException(503, "Neither GEMINI_API_KEY nor GROQ_API_KEY is set on the server")
         c.execute("SELECT pg_advisory_xact_lock(20261218)")  # so parallel calls can't beat the limits
         today = c.execute(
             "SELECT coalesce(sum(ai_calls), 0) total, coalesce(sum(ai_calls) FILTER (WHERE token_hash = %s), 0) mine FROM installs WHERE ai_day = current_date",
@@ -117,7 +120,7 @@ def _count_ai_call(request: Request) -> None:
 
 @app.post("/v1/assistant")
 async def assistant(request: Request):
-    """One turn of the voice assistant. Body: system, contents, tools (Gemini's formats). Returns Gemini's candidates."""
+    """One turn of the voice assistant. Body: system, contents, tools (Gemini's formats). Returns Gemini's candidates, from Groq when Gemini can't answer."""
     await run_in_threadpool(_count_ai_call, request)
     body = bytearray()
     async for chunk in request.stream():

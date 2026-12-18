@@ -2,7 +2,9 @@ import httpx
 import pytest
 from conftest import APP
 
-from vigil.assistant import Gemini
+import json
+
+from vigil.assistant import Gemini, to_gemini, to_openai, Turn
 from vigil.config import RULES
 
 TURN = {"system": "Be brief.", "contents": [{"role": "user", "parts": [{"text": "hello"}]}], "tools": [{"name": "get_balance", "description": "x"}]}
@@ -77,6 +79,49 @@ def test_daily_limits(client, gemini, monkeypatch):
 
 def test_without_a_key_the_rest_still_works(client, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
     client.app.state.gemini = Gemini()
     assert ask(client).status_code == 503
     assert client.get("/v1/accounts/01740000301", headers=APP).status_code == 200
+
+
+GROQ_OK = {"choices": [{"message": {"role": "assistant", "content": None,
+                                    "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_balance", "arguments": "{}"}}]}}]}
+
+
+def test_groq_answers_when_gemini_cant(client, monkeypatch):
+    """Out of quota everywhere at Gemini: Groq gets the same turn, translated, and its answer comes back in Gemini's format."""
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq")
+    sent = []
+
+    def answer(request):
+        sent.append(request)
+        if request.url.host == "api.groq.com":
+            return httpx.Response(200, json=GROQ_OK)
+        return httpx.Response(429, json={"error": {"message": "quota"}})
+    client.app.state.gemini = Gemini(httpx.MockTransport(answer))
+    r = ask(client)
+    assert r.status_code == 200
+    assert r.json() == {"candidates": [{"content": {"role": "model", "parts": [{"functionCall": {"id": "c1", "name": "get_balance", "args": {}}}]}}]}
+    groq = [x for x in sent if x.url.host == "api.groq.com"]
+    assert len(groq) == 1 and groq[0].headers["authorization"] == "Bearer test-groq"
+    body = json.loads(groq[0].content)
+    assert body["messages"][0] == {"role": "system", "content": "Be brief."}
+    assert body["tools"][0]["function"]["parameters"] == {"type": "object", "properties": {}}
+    assert "test-groq" not in r.text
+
+
+def test_a_conversation_survives_the_translation():
+    turn = Turn(system="s", tools=[], contents=[
+        {"role": "user", "parts": [{"text": "send 500 to Rahim"}]},
+        {"role": "model", "parts": [{"text": "", "thought": True}, {"functionCall": {"name": "prepare_send_money", "args": {"recipient": "রহিম", "amount": 500}}, "thoughtSignature": "x"}]},
+        {"role": "user", "parts": [{"functionResponse": {"name": "prepare_send_money", "response": {"ok": True}}}]},
+        {"role": "model", "parts": [{"text": "Which Rahim?"}]},
+        {"role": "user", "parts": [{"text": "রহিম উদ্দিন"}]},
+    ])
+    m = to_openai(turn)
+    assert [x["role"] for x in m] == ["system", "user", "assistant", "tool", "assistant", "user"]
+    call = m[2]["tool_calls"][0]
+    assert json.loads(call["function"]["arguments"]) == {"recipient": "রহিম", "amount": 500}
+    assert m[3]["tool_call_id"] == call["id"] and m[2]["content"] is None
+    assert to_gemini({"choices": [{"message": {"content": "হ্যাঁ"}}]}) == {"candidates": [{"content": {"role": "model", "parts": [{"text": "হ্যাঁ"}]}}]}
