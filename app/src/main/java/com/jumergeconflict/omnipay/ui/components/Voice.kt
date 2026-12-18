@@ -27,11 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumExtendedFloatingActionButton
+import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toPath
@@ -67,13 +66,13 @@ import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.ui.theme.cardColor
 import com.jumergeconflict.omnipay.ui.theme.tr
 
-/** The floating mic that is on almost every screen. [expanded] adds the words. */
+/** The floating mic that is on almost every screen: Material's standard 56 dp size, which doesn't crowd the content. [expanded] adds the words. */
 @Composable
 fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = false, listening: Boolean = false) {
     val label = if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak")
     val touch = rememberTouch()
-    MediumExtendedFloatingActionButton(
-        { Text(tr("কথা বলুন", "Speak")) }, { Icon(if (listening) Icons.Rounded.Stop else MicIcon, null, Modifier.size(FloatingActionButtonDefaults.MediumIconSize)) },
+    SmallExtendedFloatingActionButton(
+        { Text(tr("কথা বলুন", "Speak")) }, { Icon(if (listening) Icons.Rounded.Stop else MicIcon, null, Modifier.size(24.dp)) },
         onClick, modifier.bouncy(touch, 0.92f).semantics { contentDescription = label }, expanded = expanded, interactionSource = touch,
         containerColor = if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
     )
@@ -91,20 +90,22 @@ fun BigMic(onClick: () -> Unit, listening: Boolean, level: Float, modifier: Modi
     val turn = if (listening && !still) rememberInfiniteTransition(label = "turn").animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing)), label = "turn").value else 0f
     val color by animateColorAsState(if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "color")
     val shape = MorphShape(morph, progress.coerceIn(0f, 1f))
-    Box(modifier.size(128.dp).bouncy(touch, 0.9f), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn; scaleX = swell; scaleY = swell }.clip(shape).background(color.copy(alpha = 0.3f)))
-        Box(Modifier.size(96.dp).graphicsLayer { rotationZ = turn }.clip(shape).background(color))
-        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = if (listening) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(96.dp), interactionSource = touch) {
+    Box(modifier.size(104.dp).bouncy(touch, 0.9f), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(MIC).graphicsLayer { rotationZ = turn; scaleX = swell; scaleY = swell }.clip(shape).background(color.copy(alpha = 0.3f)))
+        Box(Modifier.size(MIC).graphicsLayer { rotationZ = turn }.clip(shape).background(color))
+        Surface(onClick = onClick, shape = CircleShape, color = Color.Transparent, contentColor = if (listening) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(MIC), interactionSource = touch) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     if (listening) Icons.Rounded.Stop else MicIcon,
                     if (listening) tr("শোনা বন্ধ করুন", "Stop listening") else tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak"),
-                    Modifier.size(40.dp),
+                    Modifier.size(28.dp),
                 )
             }
         }
     }
 }
+
+private val MIC = 80.dp
 
 /** Part of the way from one of Material's shapes to another. */
 private class MorphShape(private val morph: Morph, private val progress: Float) : Shape {

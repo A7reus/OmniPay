@@ -132,7 +132,8 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     }
 }
 
-private val SHOWS_MONEY = setOf(Screen.HOME, Screen.NOTIFICATIONS)
+/** Only the big balance card on Home hides its amount. */
+private val SHOWS_MONEY = setOf(Screen.HOME)
 
 /** Accessibility mode: announce each new screen, unless TalkBack is already doing that or the assistant is talking. */
 @Composable

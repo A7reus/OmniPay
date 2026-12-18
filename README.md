@@ -79,7 +79,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.
 - **Settings:** language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
-- **Getting around:** open any screen, show or hide amounts, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
+- **Getting around:** open any screen, show or hide the balance on Home, pick a QR picture from the gallery, call support, open the phone's permission, voice and fingerprint settings.
 
 Voice follows the same rules as touch. Deleting the account needs a yes and an identity check, and the PIN is typed, never spoken.
 
@@ -97,7 +97,7 @@ These are offered during sign-up, by touch or voice, and are in Settings afterwa
 - **Reduced motion:** nothing bounces, and screens fade instead of sliding. The phone's own "remove animations" setting does the same.
 - **Contrast** in three steps, and **accessibility mode** for larger text.
 
-**Your balance and the amounts in notifications are hidden** until you tap the balance or the eye, and again when you leave the app, so nobody can read them over your shoulder. Activity always shows its amounts. The assistant still answers in full when you ask.
+**Your balance on Home is hidden** until you slide the handle across it (a tap works too), and again when you leave the app, so nobody can read it over your shoulder. Every other amount, in notifications, Activity and payments, is always shown. The assistant still answers in full when you ask.
 
 ## Try these voice commands
 
@@ -155,7 +155,7 @@ Then rebuild the debug app; release builds only accept `https`. The API, analyst
 In the app, `security/DraftManager.kt` is the only code path that can ask for a payment, for voice and manual flows alike. In order, it requires:
 1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance);
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
-3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. It can't come from the same utterance that created the draft;
+3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
 
 The server doesn't take the app's word for any of it. In `backend/vigil/wallet.py` it needs its own fraud check of that exact payment, its own identity check made for that payment, and enough balance. Then it moves the money once, however often the request is repeated.
@@ -185,7 +185,7 @@ Read-backs and success messages are built from the draft, not from model text.
 
 ## Releases
 
-Versions follow [semantic versioning](https://semver.org): new features raise the middle number, fixes the last one, and 1.0.0 will be the first version for real users. [`CHANGELOG.md`](CHANGELOG.md) lists the changes.
+Versions follow [semantic versioning](https://semver.org): new features raise the middle number (0.6.1 → 0.7.0); fixes and small changes raise only the last one (0.6.0 → 0.6.1); 1.0.0 will be the first version for real users. [`CHANGELOG.md`](CHANGELOG.md) lists the changes.
 
 1. Set `omnipay.version` in `gradle.properties`. It is the only place: the app's version name and code, the tag and the file name come from it.
 2. Add a section for it to `CHANGELOG.md`. It becomes the release notes.

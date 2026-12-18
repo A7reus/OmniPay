@@ -138,7 +138,7 @@ class PaymentFlowViewModel(private val c: AppContainer, private val kind: DraftK
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             // Goes through the same tool path as a spoken yes, so both are worded and recorded alike.
-            val result = c.tools.confirmPayment(draft.id, userSaidYes = true, sayBalance = c.ui.moneyShown.value)
+            val result = c.tools.confirmPayment(draft.id, userSaidYes = true)
             _state.update { it.copy(busy = false) }
             result.error?.let { fail(it) } ?: c.say(result.say.orEmpty())
         }
@@ -187,7 +187,7 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 fun SuccessStep(state: PayFlowState, ui: UiController, onDone: () -> Unit) {
     val success = state.success ?: return
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        SuccessCard(success.txn, success.newBalance, ui = ui)
+        SuccessCard(success.txn, success.newBalance)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
     }
 }
@@ -204,7 +204,7 @@ fun AmountStep(state: PayFlowState, vm: PaymentFlowViewModel, balance: Long?, ui
             BanglaFormat.digits(BanglaFormat.group(a.substringBefore(".").toLong()) + (if ("." in a) "." + a.substringAfter(".") else ""), lang)
         }
         Text("৳$shown", maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayMediumEmphasized.fontSize), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), color = MaterialTheme.colorScheme.primary)
-        balance?.let { BalanceLine(it, ui) }
+        balance?.let { BalanceLine(it) }
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)

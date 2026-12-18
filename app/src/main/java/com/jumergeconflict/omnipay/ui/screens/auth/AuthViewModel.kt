@@ -336,8 +336,8 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("লিখব", "মুখে বলব", "type", "say it") && step == AuthStep.NID -> typeNid()
             said("ইংরেজি", "ইংলিশ", "english") -> language(Lang.EN)
             said("বাংলা", "bangla", "bengali") -> language(Lang.BN)
-            said("পেছনে", "পিছনে", "ফিরে যা", "go back") -> back(c.session.current.registered)
-            said("আবার বল", "কী বললে", "repeat", "say again") -> _state.update { it.copy(heard = "", error = null, turn = it.turn + 1) }
+            said("পেছনে", "পিছনে", "ফিরে যা", "ফিরে চল", "আগের ধাপ", "go back", "previous", "back up") -> back(c.session.current.registered)
+            said("আবার বল", "কী বললে", "কি বললে", "বুঝিনি", "বুঝতে পারিনি", "repeat", "say again", "again please", "pardon", "what did you say", "didn't hear", "didn't get") -> _state.update { it.copy(heard = "", error = null, turn = it.turn + 1) }
             said("নতুন অ্যাকাউন্ট", "নতুন একাউন্ট", "অ্যাকাউন্ট খুল", "একাউন্ট খুল", "new account", "sign up", "register") && step in setOf(AuthStep.WELCOME, AuthStep.LOGIN) -> go(AuthStep.CONSENT)
             said("লগ ইন", "লগইন", "log in", "login") && step == AuthStep.WELCOME -> go(AuthStep.LOGIN)
             said("মুখ", "ফেস", "face") && step == AuthStep.LOGIN -> next()
@@ -364,7 +364,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             said("কনট্রাস্ট", "কন্ট্রাস্ট", "contrast") -> comfort({ it.copy(contrast = if (on) Contrast.HIGH else Contrast.STANDARD) }, if (on) "হাই কনট্রাস্ট চালু" else "হাই কনট্রাস্ট বন্ধ", if (on) "High contrast is on" else "High contrast is off")
             said("নড়াচড়া", "অ্যানিমেশন", "motion", "animation", "movement") -> comfort({ it.copy(reducedMotion = on) }, if (on) "নড়াচড়া কম" else "নড়াচড়া আগের মতো", if (on) "Reduced motion is on" else "Reduced motion is off")
             vision != null -> comfort({ it.copy(colorVision = vision) }, vision.bn, vision.en)
-            said("পরে", "next", "skip", "continue") || Affirmation.isYes(words) || Affirmation.isNo(words) -> next()
+            said("পরে", "নেক্সট", "এগিয়ে", "শেষ", "next", "skip", "continue", "done", "that's all", "nothing else", "move on") || Affirmation.isYes(words) || Affirmation.isNo(words) -> next()
             else -> fail(NOT_A_COMFORT)
         }
     }

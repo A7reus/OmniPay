@@ -18,9 +18,11 @@ import androidx.compose.ui.test.performScrollTo
 import com.jumergeconflict.omnipay.data.repo.ColorVision
 import com.jumergeconflict.omnipay.data.repo.Session
 import com.jumergeconflict.omnipay.navigation.Screen
-import com.jumergeconflict.omnipay.ui.components.HIDDEN
 import com.jumergeconflict.omnipay.ui.components.HeldTouch
 import com.jumergeconflict.omnipay.ui.components.hideMoney
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.performTouchInput
+import com.jumergeconflict.omnipay.ui.screens.notifications.NotificationsScreen
 import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
 import com.jumergeconflict.omnipay.ui.screens.home.HomeScreen
 import com.jumergeconflict.omnipay.ui.screens.settings.AccountScreen
@@ -52,12 +54,16 @@ class ScreensTest {
         val opened = mutableListOf<Screen>()
         rule.setContent { OmniPayTheme { HomeScreen(c) { opened += it } } }
         wait("ডেমো")
-        val balance = rule.onNodeWithContentDescription("বর্তমান ব্যালান্স")
-        balance.assert(state("লুকানো আছে"))
-        balance.performClick(); rule.waitForIdle()
-        balance.assert(state("৳১২,৪৫০.৭৫"))
+        val slider = rule.onNodeWithContentDescription("বর্তমান ব্যালান্স")
+        slider.assert(state("টেনে ব্যালান্স দেখুন"))
+        slider.performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("৳১২,৪৫০.৭৫").assertExists()
+        rule.onNodeWithContentDescription("ব্যালান্স লুকান").performClick(); rule.waitForIdle()
+        slider.assert(state("টেনে ব্যালান্স দেখুন"))
+        slider.performTouchInput { swipeRight() }; rule.waitForIdle()
+        rule.onNodeWithContentDescription("৳১২,৪৫০.৭৫").assertExists()
         rule.runOnIdle { c.left(0) }; rule.waitForIdle()
-        balance.assert(state("লুকানো আছে"))
+        slider.assert(state("টেনে ব্যালান্স দেখুন"))
         rule.onNode(hasText("ডেমো", substring = true)).performClick()
         assertEquals(listOf(Screen.ACCOUNT), opened)
     }
@@ -65,7 +71,12 @@ class ScreensTest {
     @Test fun `Activity always shows its amounts`() {
         rule.setContent { OmniPayTheme { ActivitiesScreen(c) } }
         wait("৳")
-        rule.onAllNodesWithText(HIDDEN, substring = true).assertCountEquals(0)
+        rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").assertDoesNotExist()
+    }
+
+    @Test fun `notifications always show their amounts`() {
+        rule.setContent { OmniPayTheme { NotificationsScreen(c) {} } }
+        wait("আব্বু আপনাকে ৳৩,০০০ পাঠিয়েছেন")
         rule.onNodeWithContentDescription("টাকার অঙ্ক দেখান").assertDoesNotExist()
     }
 
@@ -86,7 +97,7 @@ class ScreensTest {
     }
 
     @Test fun `only amounts are taken out of a sentence`() {
-        assertEquals("রহিম $HIDDEN পাঠিয়েছেন, ৩টায়।", hideMoney("রহিম ৳১,২৫০.৫০ পাঠিয়েছেন, ৩টায়।"))
+        assertEquals("রহিম লুকানো পাঠিয়েছেন, ৩টায়।", hideMoney("রহিম ৳১,২৫০.৫০ পাঠিয়েছেন, ৩টায়।", "লুকানো"))
         assertEquals("Your balance is hidden. Send to 01712345678.", hideMoney("Your balance is ৳12,450.75. Send to 01712345678.", "hidden"))
     }
 

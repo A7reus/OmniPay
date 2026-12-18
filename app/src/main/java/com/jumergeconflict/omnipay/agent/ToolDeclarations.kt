@@ -39,7 +39,7 @@ object ToolDeclarations {
             fn("get_balance", "Get the current account balance."),
             fn("get_account_info", "Get the user's name, mobile number and balance.", "include_nid" to prop("boolean", "Also get the last 4 digits of the NID. Only if the user asks for them")),
             fn("change_name", "Change the name on the account.", "name!" to str("The new name, as the user said it")),
-            fn("show_amounts", "Show or hide the balance and other amounts on the screen. Not needed to answer questions about them.", "visible!" to prop("boolean")),
+            fn("show_amounts", "Show or hide the balance on the Home screen's big card, the only amount the app hides. Not needed to answer questions about it.", "visible!" to prop("boolean")),
             // Transactions
             fn("get_recent_transactions", "Get the latest transactions.", "limit" to int("1 to 20, default 5")),
             fn(

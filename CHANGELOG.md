@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.1 (2026-12-18)
+
+### Changed
+- **Only the balance on Home is hidden.** Slide the handle across the card to see it, or tap it. Notifications and payments always show their amounts.
+- **Yes and no in your own words.** "Okay", "go ahead", "sounds good", "ঠিক আছে, পাঠিয়ে দাও" and the like now count, still decided by the app, not the AI. Anything that adds something, such as "okay, but make it 600", is still not a yes.
+- Sign-up understands a few more ways to say "next", "go back" and "say that again".
+- **A smaller mic button,** Material's standard 56 dp size, and a smaller mic in the assistant.
+
 ## 0.6.0 (2026-12-17)
 
 ### New

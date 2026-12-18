@@ -10,7 +10,7 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 - **Never colour alone.** Errors and warnings have an icon and words.
 - **Material's own shape scale** (4, 8, 12, 16, 20, 28, 32, 48 dp). Its decorative shapes, such as the cookie and clover, are for icons, the mascot and big moments, not for text.
 - **Everything that can be pressed moves,** with the theme's springs (`MaterialTheme.motionScheme`): spatial ones for size and place, effects ones for colour and fading. See [Movement](#movement).
-- **Amounts are hidden by default.** See [Hidden amounts](#hidden-amounts).
+- **Only the balance on Home is hidden by default.** See [The hidden balance](#the-hidden-balance).
 - **Emphasized text styles** are for amounts, headlines and what is selected or new.
 
 ## What to use
@@ -24,7 +24,7 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 | Lists and settings | `ListGroup`, `ListRow`, `ActionRow`, `Toggle`, `ControlRow` | Segmented list |
 | Screen frame | `OmniScaffold(tall = …)` | Medium flexible app bar for lists, small one for tasks, one row with a large title for tabs without icons |
 | Tabs | `OmniNavGraph` | Short navigation bar |
-| Mic | `MicFab`, `BigMic` | Medium extended floating button |
+| Mic | `MicFab`, `BigMic` | Small (56 dp) extended floating button; an 80 dp shape in the assistant |
 | Icon buttons | `RoundButton`, `TonalRoundButton` | Icon buttons, change shape when pressed |
 | Filters | `PickChip` | Filter chip with a tick |
 | Mic icon | `MicIcon` | Material Symbols' outlined mic. The filled one looked heavy |
@@ -49,9 +49,9 @@ OmniPay uses **Material 3 Expressive** through Compose Material 3 1.5. The theme
 
 `ColorVisionTest` simulates each kind of sight (Machado and others, 2009) and checks that the three stay apart, better than in the standard scheme, and that text has a contrast of at least 4.5:1. It hasn't been tried by colour-blind people yet.
 
-## Hidden amounts
+## The hidden balance
 
-`UiController.moneyShown` hides or shows these amounts together: the balance on Home and in payments, and the amounts in notifications. Activity always shows its amounts, because they are what people open it for. It goes back to hidden when the app is left or locked. An amount being paid stays visible, because it has to be checked. TalkBack and the automatic screen descriptions say "hidden" too. Answers from the assistant are always complete, because someone asked.
+Only the big balance card on Home hides its amount (`UiController.moneyShown`). Notifications, Activity and payments always show theirs: hiding them looked broken and helped little. The card shows a slider instead of dots: drag the handle to the far end to show the balance; let go early and it springs back. A tap, or TalkBack's double-tap, does the same, so nobody has to drag. An eye-off button hides it again, and so does leaving or locking the app. The automatic screen description says "hidden" too. Answers from the assistant are always complete, because someone asked.
 
 ## Where we differ, and why
 

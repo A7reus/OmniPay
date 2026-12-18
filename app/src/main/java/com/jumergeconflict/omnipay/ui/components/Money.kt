@@ -1,5 +1,18 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -104,65 +117,87 @@ fun AnimatedMoney(amount: Long, style: TextStyle, modifier: Modifier = Modifier)
     )
 }
 
-/** Stands in for an amount that nobody has asked to see. The same length every time, so it gives nothing away. */
-const val HIDDEN = "৳ ••••"
 private val AMOUNT = Regex("""৳\s*[\d০-৯][\d০-৯,.]*""")
 
-/** Hides every amount inside a sentence. */
-fun hideMoney(text: String, with: String = HIDDEN): String = AMOUNT.replace(text) { m -> with + if (m.value.last() in ",.") m.value.last() else "" }
+/** Hides every amount inside a sentence, for the spoken summary of Home while its balance is hidden. */
+fun hideMoney(text: String, with: String): String = AMOUNT.replace(text) { m -> with + if (m.value.last() in ",.") m.value.last() else "" }
 
-/** Shows and hides every amount in the app at once. */
-@Composable
-fun MoneyEye(ui: UiController) {
-    val shown by ui.moneyShown.collectAsStateWithLifecycle()
-    RoundButton(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (shown) tr("টাকার অঙ্ক লুকান", "Hide amounts") else tr("টাকার অঙ্ক দেখান", "Show amounts"), { ui.moneyShown.value = !shown })
-}
-
-/** The most important thing in the app, so the largest type and the strongest container. With [ui] the amount is hidden until it is tapped. */
+/**
+ * The most important thing in the app, so the largest type and the strongest container.
+ * With [ui] it is the one place where an amount is hidden: sliding the handle across (or a tap, or TalkBack's double-tap) shows it.
+ */
 @Composable
 fun BalanceCard(balance: Long?, modifier: Modifier = Modifier, ui: UiController? = null, note: String? = null) {
     val lang = LocalLang.current
     val shown = ui == null || ui.moneyShown.collectAsStateWithLifecycle().value
-    val touch = rememberTouch()
     val label = tr("বর্তমান ব্যালান্স", "Current balance")
-    val state = if (shown) BanglaFormat.money(balance ?: 0, lang) else tr("লুকানো আছে", "hidden")
-    val action = if (shown) tr("লুকান", "hide it") else tr("দেখান", "show it")
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val content: @Composable ColumnScope.() -> Unit = {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (ui != null) Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null)
+    val color = MaterialTheme.colorScheme.primaryContainer
+    OmniCard(modifier.fillMaxWidth(), color = color, shape = MaterialTheme.shapes.extraLargeIncreased, padding = PaddingValues(24.dp, 20.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (ui != null && shown) RoundButton(Icons.Rounded.VisibilityOff, tr("ব্যালান্স লুকান", "Hide balance"), { ui.moneyShown.value = false })
         }
         AnimatedContent(shown, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "balance") { show ->
-            if (show) AnimatedMoney(balance ?: 0L, MaterialTheme.typography.displayMediumEmphasized)
-            else Text(HIDDEN, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), maxLines = 1)
+            if (show) AnimatedMoney(balance ?: 0L, MaterialTheme.typography.displayMediumEmphasized, Modifier.padding(vertical = 4.dp))
+            else RevealSlider(tr("টেনে ব্যালান্স দেখুন", "Slide to see balance"), label) { ui?.moneyShown?.value = true }
         }
         if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium)
     }
-    val color = MaterialTheme.colorScheme.primaryContainer
-    val shape = MaterialTheme.shapes.extraLargeIncreased
-    val padding = PaddingValues(24.dp, 20.dp)
-    if (ui == null) OmniCard(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, color = color, shape = shape, padding = padding, content = content)
-    else Card(
-        { ui.moneyShown.value = !shown }, modifier.fillMaxWidth().bouncy(touch, 0.97f).clearAndSetSemantics {
-            contentDescription = listOfNotNull(label, note).joinToString(". "); stateDescription = state; role = Role.Button
-            onClick(action) { ui.moneyShown.value = !ui.moneyShown.value; true }
-        }, shape = shape, colors = CardDefaults.cardColors(color, contentColorFor(color)), interactionSource = touch,
-    ) { Column(Modifier.padding(padding), content = content) }
 }
 
-/** The balance in a line of small text, for screens where an amount is chosen. Tap to show or hide it. */
+/**
+ * A handle in a pill, pulled to the far end to show the balance. Letting go early springs it back.
+ * A tap anywhere on it does the same, so nobody needs to drag, and TalkBack hears a button.
+ */
 @Composable
-fun BalanceLine(balance: Long, ui: UiController) {
-    val lang = LocalLang.current
-    val shown by ui.moneyShown.collectAsStateWithLifecycle()
-    val state = if (shown) BanglaFormat.money(balance, lang) else tr("লুকানো আছে", "hidden")
-    val label = tr("ব্যালান্স", "Balance")
-    TextButton({ ui.moneyShown.value = !shown }, ButtonDefaults.shapes(), Modifier.heightIn(min = 48.dp).semantics { stateDescription = state }, interactionSource = rememberTouch()) {
-        Text("$label ${if (shown) BanglaFormat.money(balance, lang) else HIDDEN}", Modifier.clearAndSetSemantics { contentDescription = label }, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.width(8.dp))
-        Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null, Modifier.size(20.dp))
+private fun RevealSlider(text: String, label: String, onReveal: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val still = LocalReducedMotion.current
+    val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val offset = remember { Animatable(0f) }
+    val thumb = 56.dp
+    val pad = 4.dp
+    val density = LocalDensity.current
+    var travel by remember { mutableFloatStateOf(0f) } // how far the handle can go, in pixels
+    fun finish() = scope.launch {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (!still) offset.animateTo(travel, spring)
+        onReveal()
     }
+    val action = tr("ব্যালান্স দেখান", "show balance")
+    Box(
+        Modifier.fillMaxWidth().height(thumb + pad * 2).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .onSizeChanged { travel = (it.width - with(density) { (thumb + pad * 2).toPx() }).coerceAtLeast(0f) }
+            .clickable(onClickLabel = action) { finish() }
+            .clearAndSetSemantics {
+                contentDescription = label; stateDescription = text; role = Role.Button
+                onClick(action) { finish(); true }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val progress = if (travel > 0f) (offset.value / travel).coerceIn(0f, 1f) else 0f
+        Text(
+            text, Modifier.fillMaxWidth().padding(start = thumb + pad * 3, end = 16.dp).graphicsLayer { alpha = 1f - progress },
+            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        )
+        Surface(
+            shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(pad).size(thumb).graphicsLayer { translationX = offset.value.coerceIn(0f, travel) }
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { offset.snapTo((offset.value + d).coerceIn(0f, travel)) } }, Orientation.Horizontal,
+                    onDragStopped = { if (offset.value >= travel * 0.7f) finish() else if (still) offset.snapTo(0f) else offset.animateTo(0f, spring) },
+                ),
+        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Visibility, null) } }
+    }
+}
+
+/** The balance in a line of small text, for screens where an amount is chosen. */
+@Composable
+fun BalanceLine(balance: Long) {
+    val lang = LocalLang.current
+    Text(tr("ব্যালান্স ", "Balance ") + BanglaFormat.money(balance, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 val TxnType.icon
@@ -261,7 +296,7 @@ fun SuccessCheck(size: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, ui: UiController? = null) {
+fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier) {
     val lang = LocalLang.current
     OmniCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -273,7 +308,6 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, ui: U
         LabelValue(tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
         if (txn.name(lang) != txn.phone) LabelValue(tr("নম্বর", "Number"), BanglaFormat.digits(txn.phone, lang))
         LabelValue(tr("রেফারেন্স", "Reference"), txn.id)
-        if (ui == null) LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
-        else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BalanceLine(newBalance, ui) }
+        LabelValue(tr("নতুন ব্যালান্স", "New balance"), BanglaFormat.money(newBalance, lang))
     }
 }

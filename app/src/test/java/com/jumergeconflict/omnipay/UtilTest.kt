@@ -92,6 +92,16 @@ class UtilTest {
         listOf("না করিমকে পাঠাও", "না, ৬০০ টাকা", "হ্যাঁ").forEach { assertFalse(it, Affirmation.isNo(it)) }
     }
 
+    @Test fun `a yes or no in the user's own words still counts`() {
+        listOf(
+            "Okay", "OK.", "okk", "okey", "ওকে", "ও কে", "ওক্কে", "okay go ahead", "go ahead", "sure, do it", "alright", "all right then", "sounds good", "of course",
+            "yes please", "no problem", "that's fine", "send it", "approve", "ঠিক আছে, পাঠিয়ে দাও", "পাঠিয়ে দিন", "জি, করে দিন", "আচ্ছা ঠিকাছে", "অবশ্যই", "হুম চলবে",
+        ).forEach { assertTrue(it, Affirmation.isYes(it)) }
+        listOf("nope", "not now", "never mind", "no, don't send it", "wait", "later", "না, লাগবে না", "দরকার নেই", "বাদ দাও", "পরে").forEach { assertTrue(it, Affirmation.isNo(it)) }
+        listOf("okay but make it 600", "okay open settings", "sure, what's my balance", "go", "send", "ok send 600 to karim").forEach { assertFalse(it, Affirmation.isYes(it)) }
+        listOf("not good", "no worries").forEach { assertFalse(it, Affirmation.isYes(it) && Affirmation.isNo(it)) }
+    }
+
     @Test fun `offline keywords map to safe tools only`() {
         assertEquals("get_balance", KeywordFallback.match("OmniPay, আমার ব্যালান্স কত?")?.tool)
         assertEquals("get_recent_transactions", KeywordFallback.match("আমার লাস্ট ট্রানজেকশনগুলো দেখাও")?.tool)

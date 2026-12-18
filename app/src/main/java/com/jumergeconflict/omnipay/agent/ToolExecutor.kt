@@ -130,7 +130,7 @@ class ToolExecutor(
         "show_amounts" to { a, _ ->
             a.bool("visible")?.let { on ->
                 ui.moneyShown.value = on
-                done(if (on) lang.pick("টাকার অঙ্ক এখন স্ক্রিনে দেখা যাচ্ছে।", "Amounts are showing on the screen now.") else lang.pick("টাকার অঙ্ক লুকিয়েছি।", "Amounts are hidden."))
+                done(if (on) lang.pick("হোমে ব্যালান্স এখন দেখা যাচ্ছে।", "Your balance is showing on Home now.") else lang.pick("হোমে ব্যালান্স লুকিয়েছি।", "Your balance is hidden on Home."))
             } ?: fail(INVALID_ARGUMENT)
         },
     )
