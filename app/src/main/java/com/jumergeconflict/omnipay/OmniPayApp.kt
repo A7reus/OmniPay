@@ -137,6 +137,7 @@ class AppContainer(
     val store = StoreRepo(books)
     /** The bank account, agents and remittance. */
     val banking = com.jumergeconflict.omnipay.data.repo.BankingRepo(books, whereabouts)
+    val credit = com.jumergeconflict.omnipay.data.repo.CreditRepo(books)
 
     val speechInput by speechInput
     val speechOutput by speechOutput
@@ -150,7 +151,7 @@ class AppContainer(
     val biometrics: BiometricAuthenticator = testBiometrics ?: SwitchableBiometrics(verifier) { pretending }
     val drafts = DraftManager(account, biometrics, shield, clock)
     val owner: OwnerActions = OwnerActions(identity, fingerprint, session, settings, biometrics, account, wallet, ui) { orchestrator.reset() }
-    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, everyday, this.store, banking, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
+    val tools = ToolExecutor(account, contacts, txns, notices, agents, asks, everyday, this.store, banking, credit, settings, session, drafts, biometrics, ui, pending, shield, owner, fingerprint, notificationsAllowed) { say(it) }
     val orchestrator: AgentOrchestrator = AgentOrchestrator(llm, tools, settings, ui, pending, clock)
 
     init {

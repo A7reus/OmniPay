@@ -152,7 +152,7 @@ def test_behind_render_the_limit_is_per_caller(client, monkeypatch):
 
 def test_bad_input_is_refused(client):
     good = {"receiver": STRANGER, "amount_poisha": 100, "kind": "send", "device_id": "d"}
-    for bad in ({"amount_poisha": 0}, {"amount_poisha": -5}, {"amount_poisha": 10**12}, {"receiver": "123"}, {"receiver": "' OR 1=1 --"}, {"kind": "loan"}, {"device_id": ""}):
+    for bad in ({"amount_poisha": 0}, {"amount_poisha": -5}, {"amount_poisha": 10**12}, {"receiver": "123"}, {"receiver": "' OR 1=1 --"}, {"kind": "mortgage"}, {"device_id": ""}):
         assert client.post("/v1/assess", headers=APP, json={**good, **bad}).status_code == 422, bad
 
 

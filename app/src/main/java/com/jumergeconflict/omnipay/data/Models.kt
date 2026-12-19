@@ -277,6 +277,10 @@ data class Offer(val id: String, val bn: String, val en: String, val used: Boole
 data class Extras(
     val schedules: List<Schedule> = emptyList(), val limits: List<Limit> = emptyList(), val offers: List<Offer> = emptyList(), val orders: List<Order> = emptyList(),
     val bank: BankLink? = null,
+    /** The loan running now, first, and the last few repaid. */
+    val loans: List<Loan> = emptyList(),
+    /** Savings plans open now, then the last few closed. */
+    val savings: List<Savings> = emptyList(),
 )
 
 /**
@@ -286,10 +290,10 @@ data class Extras(
 data class BankLink(val phone: String, val nameBn: String, val nameEn: String, val account: String, val card: String, val balance: Long) {
     fun name(lang: Lang) = lang.pick(nameBn, nameEn)
 
-    /** "account ••4721" or "debit card ••9012". */
     /** Just "••4721", where the label already says which. */
     fun last(card: Boolean, lang: Lang) = "••" + com.jumergeconflict.omnipay.util.BanglaFormat.digits(if (card) this.card else account, lang)
 
+    /** "account ••4721" or "debit card ••9012". */
     fun source(card: Boolean, lang: Lang): String {
         val digits = if (card) this.card else account
         val shown = if (lang == Lang.BN) com.jumergeconflict.omnipay.util.BanglaFormat.toBangla(digits) else digits
@@ -396,3 +400,79 @@ data class Statement(
     val month: String, val monthBn: String, val monthEn: String, val nameBn: String, val nameEn: String, val phone: String,
     val opening: Long, val closing: Long, val moneyIn: Long, val moneyOut: Long, val txns: List<Txn>,
 )
+
+/**
+ * A sample loan from the fictional bank (the server's credit.py). Interest is charged for each month started, so [payoff], what would
+ * settle it today, can be less than what is left of [total]. [due] is the next instalment, number [dueNumber], by [dueAt].
+ * A month is 30 days. Amounts in poisha.
+ */
+data class Loan(
+    val id: String, val code: String, val principal: Long, val months: Int, val ratePermille: Int, val interest: Long, val total: Long,
+    val instalment: Long, val paid: Long, val status: String, val startedAt: Long? = null, val closedAt: Long? = null,
+    val payoff: Long = 0, val saved: Long = 0, val dueNumber: Int = 0, val dueAt: Long? = null, val due: Long = 0, val overdue: Boolean = false,
+) {
+    val active get() = status == "active"
+
+    companion object {
+        /** What a loan of [principal] for [months] would cost, worked out as the server does, before asking for it. */
+        fun quote(principal: Long, months: Int, ratePermille: Int): Loan {
+            val perMonth = -Math.floorDiv(-principal * ratePermille, 12_000L)
+            val total = principal + perMonth * months
+            return Loan("", "", principal, months, ratePermille, perMonth * months, total, -Math.floorDiv(-total, months.toLong()), 0, "quote")
+        }
+    }
+}
+
+/**
+ * A sample DPS (the same deposit every month, [amount]) or FDR (one deposit of [amount]) at the fictional bank (savings.py).
+ * Closing before [maturesAt] pays back what was put in plus part of the profit: [payoutNow], of which [profitNow] is profit.
+ */
+data class Savings(
+    val id: String, val code: String, val type: String, val amount: Long, val months: Int, val ratePermille: Int, val paidCount: Int, val paid: Long,
+    val status: String, val maturityValue: Long, val startedAt: Long? = null, val closedAt: Long? = null, val payout: Long? = null,
+    val maturesAt: Long? = null, val profit: Long = 0, val matured: Boolean = false, val payoutNow: Long = 0, val profitNow: Long = 0, val nextDueAt: Long? = null,
+) {
+    val dps get() = type == "dps"
+    val active get() = status == "active"
+    /** Every DPS instalment is in. */
+    val full get() = dps && paidCount >= months
+
+    fun name(lang: Lang) = lang.pick(if (dps) "ডিপিএস" else "এফডিআর", if (dps) "DPS" else "FDR")
+    /** "DPS 7K2M4P", as the history writes it. */
+    fun title(lang: Lang) = "${name(lang)} $code"
+
+    companion object {
+        /** What it pays at the end if every deposit is on time, as the server works it out. */
+        fun promised(dps: Boolean, amount: Long, months: Int, ratePermille: Int): Long =
+            if (!dps) amount + amount * ratePermille * months * 30 / 365_000
+            else amount * months + amount * ratePermille * 30 * (months * (months + 1) / 2) / 365_000
+    }
+}
+
+/** One part of the credit score, in plain words: [points] of at most [max]. "record" has no max: it only takes points away. */
+data class CreditFactor(val key: String, val points: Int, val max: Int, val nameBn: String, val nameEn: String, val saidBn: String, val saidEn: String) {
+    fun name(lang: Lang) = lang.pick(nameBn, nameEn)
+    fun said(lang: Lang) = lang.pick(saidBn, saidEn)
+}
+
+/** What savings can be opened: DPS monthly amounts, and months with their yearly profit in permille. */
+data class SavingsTerms(
+    val dpsMonthly: List<Long>, val dps: List<Pair<Int, Int>>, val fdr: List<Pair<Int, Int>>, val fdrMin: Long, val fdrMax: Long, val most: Int,
+    val earlySharePermille: Int,
+)
+
+/**
+ * The sample credit score (credit.py), worked out on the server from the account's own history each time. [loanLimit] is what can be
+ * borrowed now: nothing while a loan runs. [nextScore] would allow [nextLimit].
+ */
+data class Credit(
+    val score: Int, val min: Int, val max: Int, val band: String, val bandBn: String, val bandEn: String, val factors: List<CreditFactor>,
+    val tips: List<Pair<String, String>>, val loanLimit: Long, val scoreLimit: Long, val loanActive: Boolean, val loanMin: Long, val loanMonths: List<Int>,
+    val loanRatePermille: Int, val nextScore: Int?, val nextLimit: Long?, val savings: SavingsTerms,
+) {
+    fun band(lang: Lang) = lang.pick(bandBn, bandEn)
+}
+
+/** "7%" or "৭.৫%" from a yearly rate in permille. */
+fun percent(permille: Int, lang: Lang): String =
+    com.jumergeconflict.omnipay.util.BanglaFormat.digits((if (permille % 10 == 0) "${permille / 10}" else "${permille / 10}.${permille % 10}") + "%", lang)

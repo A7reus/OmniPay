@@ -36,10 +36,13 @@ enum class Screen(val key: String, val bn: String, val en: String, val isTab: Bo
     CASH_IN("cash_in", "ক্যাশ ইন", "Cash in"),
     AGENTS("agents", "কাছের এজেন্ট", "Nearby agents"),
     REMITTANCE("remittance", "রেমিট্যান্স", "Remittance"),
+    LOAN("loan", "লোন নিন", "Take a loan"),
+    SAVINGS("savings", "সঞ্চয়", "Savings"),
+    OPEN_SAVINGS("open_savings", "সঞ্চয় খুলুন", "Open savings"),
     IMPORT_CREDIT("import_credit", "ক্রেডিট ডেটা ইমপোর্ট", "Import credit data");
 
     /** Not built yet: the screen only says what it will do. */
-    val isComingSoon get() = this == CREDIT || this == ACCOUNT_HEALTH || this == IMPORT_CREDIT
+    val isComingSoon get() = this == ACCOUNT_HEALTH || this == IMPORT_CREDIT
 
     fun title(lang: Lang) = lang.pick(bn, en)
 

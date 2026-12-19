@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.CreditScore
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Groups
@@ -131,6 +133,11 @@ fun ServicesScreen(c: AppContainer, open: (Screen) -> Unit, onBack: () -> Unit) 
             Service(Screen.CASH_IN, Icons.Rounded.Payments, "এজেন্টকে নগদ দিয়ে", "Hand cash to an agent"),
             Service(Screen.AGENTS, Icons.Rounded.LocationOn, "কাছের দোকান, খোলা কি না", "Nearby shops, and if they're open"),
             Service(Screen.REMITTANCE, Icons.Rounded.Public, "বিদেশ থেকে, ২.৫% প্রণোদনাসহ", "From abroad, with a 2.5% incentive"),
+        ),
+        tr("ক্রেডিট আর সঞ্চয়", "Credit and savings") to listOf(
+            Service(Screen.CREDIT, Icons.Rounded.CreditScore, "স্কোর আর কেন", "Your score, and why"),
+            Service(Screen.LOAN, Icons.Rounded.CreditScore, "স্কোর অনুযায়ী, আগে শোধে কম সুদ", "By your score; less interest if repaid early"),
+            Service(Screen.SAVINGS, Icons.Rounded.Savings, "ডিপিএস আর এফডিআর", "DPS and FDR"),
         ),
         tr("কেনাকাটা আর দান", "Shop and give") to listOf(
             Service(Screen.STORE, Icons.Rounded.ShoppingBag, "টিকিট, গেম, ভাউচার, প্যাক", "Tickets, games, vouchers, packs"),

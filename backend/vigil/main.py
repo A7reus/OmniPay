@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
-from vigil import agents, asks, banking, bills, db, favourites, limits, mcp_server, oauth, people, push, risk, schedules, statements, store, wallet
+from vigil import agents, asks, banking, bills, credit, db, favourites, limits, mcp_server, oauth, people, push, risk, savings, schedules, statements, store, wallet
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vigil for OmniPay", version="2.0.0", lifespan=lifespan)
-for module in (people, wallet, asks, bills, favourites, schedules, statements, store, banking, agents, oauth, mcp_server, push):
+for module in (people, wallet, asks, bills, favourites, schedules, statements, store, banking, credit, savings, agents, oauth, mcp_server, push):
     app.include_router(module.router)
 
 # What AI apps call, some of them from a web page (MCP Inspector, for one). They carry no cookies, so any site may.
@@ -69,13 +69,13 @@ async def open_to_web_apps(request: Request, call_next):
     return response
 
 
-Kind = Literal["send", "payment", "recharge", "bill", "purchase", "donation", "add_money", "bank", "cash_out"]
+Kind = Literal["send", "payment", "recharge", "bill", "purchase", "donation", "add_money", "bank", "cash_out", "loan", "loan_repay", "savings", "savings_out"]
 Status = Literal["normal", "flagged", "frozen"]
 
 
 class Transfer(BaseModel):
     receiver: Phone
-    amount_poisha: int = Field(gt=0, le=100_000_00)
+    amount_poisha: int = Field(gt=0, le=10_00_000_00)  # one payment out is at most max_taka (wallet.refusal); a savings plan can pay back more
     kind: Kind
     device_id: str = Field(min_length=1, max_length=64)
     request_id: UUID | None = None  # a send that pays someone's request for money (asks.py)
@@ -83,6 +83,7 @@ class Transfer(BaseModel):
     schedule_id: UUID | None = None  # a repeating payment that is due (schedules.py)
     order_id: UUID | None = None  # what a purchase pays for (store.py)
     source: Literal["account", "card"] | None = None  # where added money comes from (banking.py)
+    plan_id: UUID | None = None  # the loan (credit.py) or savings plan (savings.py) it takes, repays, fills or closes
 
 
 class Report(BaseModel):
@@ -155,6 +156,10 @@ def assess(t: Transfer, request: Request, c: Conn, my: Mine):
         ref = store.check(c, my.owner, t.receiver, t.amount_poisha, t.order_id)
     elif t.kind in ("add_money", "bank", "cash_out"):
         ref = banking.check(c, my.owner, t.kind, t.receiver, t.amount_poisha, t.source)
+    elif t.kind in ("loan", "loan_repay"):
+        ref = credit.check(c, my.owner, t.kind, t.receiver, t.amount_poisha, t.plan_id)
+    elif t.kind in ("savings", "savings_out"):
+        ref = savings.check(c, my.owner, t.kind, t.receiver, t.amount_poisha, t.plan_id)
     elif t.kind == "donation":
         store.charity(c, t.receiver, t.amount_poisha)
     elif t.kind == "bill":

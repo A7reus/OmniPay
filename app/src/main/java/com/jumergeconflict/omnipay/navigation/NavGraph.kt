@@ -47,6 +47,10 @@ import com.jumergeconflict.omnipay.ui.screens.activities.ActivitiesScreen
 import com.jumergeconflict.omnipay.ui.screens.agents.AiAgentScreen
 import com.jumergeconflict.omnipay.ui.screens.auth.FaceStep
 import com.jumergeconflict.omnipay.ui.screens.comingsoon.ComingSoonScreen
+import com.jumergeconflict.omnipay.ui.screens.credit.CreditScreen
+import com.jumergeconflict.omnipay.ui.screens.credit.LoanScreen
+import com.jumergeconflict.omnipay.ui.screens.credit.OpenSavingsScreen
+import com.jumergeconflict.omnipay.ui.screens.credit.SavingsScreen
 import com.jumergeconflict.omnipay.ui.screens.everyday.GroupSendScreen
 import com.jumergeconflict.omnipay.ui.screens.everyday.LimitsScreen
 import com.jumergeconflict.omnipay.ui.screens.everyday.OffersScreen
@@ -199,7 +203,10 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
                 c.scope.launch { val error = c.owner.saveFace(face); val l = c.settings.current.language; c.say(error?.text(l) ?: l.pick("হয়েছে। এখন থেকে মুখ দেখেই আপনাকে চিনব।", "Done. I'll recognise your face from now on.")) }
                 back()
             } }
-            composable(Screen.CREDIT.key) { ComingSoonScreen(c, Screen.CREDIT, null) }
+            composable(Screen.CREDIT.key) { CreditScreen(c, open) }
+            composable(Screen.LOAN.key) { LoanScreen(c, back) { open(Screen.CREDIT) } }
+            composable(Screen.SAVINGS.key) { SavingsScreen(c, back, open) }
+            composable(Screen.OPEN_SAVINGS.key) { OpenSavingsScreen(c, back) { open(Screen.SAVINGS) } }
             listOf(Screen.ACCOUNT_HEALTH, Screen.IMPORT_CREDIT).forEach { s ->
                 composable(s.key) { ComingSoonScreen(c, s, back) }
             }

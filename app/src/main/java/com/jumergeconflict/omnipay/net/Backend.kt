@@ -30,7 +30,9 @@ import java.util.concurrent.TimeUnit
 
 /** [body] is the server's explanation, when it sent one. */
 class HttpError(val code: Int, val body: JsonObject? = null) : IOException("HTTP $code") {
-    val reason: String? get() = ((body?.get("reason") ?: (body?.get("detail") as? JsonObject)?.get("reason")) as? JsonPrimitive)?.contentOrNull
+    val reason: String? get() = ((body?.get("reason") ?: detail?.get("reason")) as? JsonPrimitive)?.contentOrNull
+    /** What came with the reason, such as how much may be borrowed. */
+    val detail: JsonObject? get() = body?.get("detail") as? JsonObject ?: body?.takeIf { "reason" in it }
 }
 
 /**

@@ -116,6 +116,7 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
                         TxnType.ADD_MONEY, TxnType.BANK -> LabelValue(if (it.startsWith("Card")) tr("কার্ড", "Card") else tr("হিসাব", "Account"), BanglaFormat.digits(it, lang))
                         TxnType.REMITTANCE -> LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang))
                         TxnType.INCENTIVE -> LabelValue(tr("হার", "Rate"), BanglaFormat.digits(it, lang))
+                        TxnType.LOAN, TxnType.LOAN_REPAY, TxnType.SAVINGS, TxnType.SAVINGS_OUT -> LabelValue(com.jumergeconflict.omnipay.ui.components.planLabel(txn.type), it)
                         else -> LabelValue(tr("নোট", "Note"), it)
                     }
                 }

@@ -129,6 +129,23 @@ object ToolDeclarations {
             ),
             fn("sample_remittance", "Get today's sample remittance from a relative abroad through a sample company, with the 2.5% government incentive. Once a day.", "partner" to enum(listOf("morupoth", "sagorpar", "duradesh"))),
             fn("allow_location", "Ask the phone to let OmniPay know its rough location, only to list the nearest agents first. It never leaves the phone."),
+            // Credit score, loans and savings (sample, at the same sample bank)
+            fn("credit_score", "The user's sample credit score with the reasons for it, how much they may borrow, their loan if one runs, and how to raise the score."),
+            fn(
+                "take_loan", "Borrow from the sample bank. Without an amount or months it says the limit, terms and rate, and asks. With both it creates a draft that says the total and monthly instalment; it does not move money.",
+                "amount" to num("Taka"), "months" to int("1, 3 or 6"),
+            ),
+            fn(
+                "repay_loan", "Repay the running loan: the next instalment, all of it (less interest when early), or an amount. Without how or an amount it says both and asks. Creates a draft.",
+                "how" to enum(listOf("instalment", "full")), "amount" to num("Taka"),
+            ),
+            fn("my_savings", "The user's DPS and FDR savings plans: what is in each, profit so far and the next instalment."),
+            fn(
+                "open_savings", "Open a sample DPS (the same deposit each month, each one approved when asked) or FDR (one deposit for a fixed time). Without all of type, amount and months it says the options and asks. With all it creates a draft for the first deposit; it does not move money.",
+                "type" to enum(listOf("dps", "fdr")), "amount" to num("Taka: a DPS's monthly deposit, or an FDR's whole amount"), "months" to int("DPS 6, 12 or 24; FDR 3, 6 or 12"),
+            ),
+            fn("savings_deposit", "Pay the next instalment of a DPS. Creates a draft.", "plan" to str("Plan code, \"dps\", or its monthly amount. Leave out if there is only one")),
+            fn("close_savings", "Close a DPS or FDR and bring its money to OmniPay; before the end only part of the profit is paid. Creates a draft that says what comes back.", "plan" to str("Plan code, \"dps\", \"fdr\" or its amount. Leave out if there is only one")),
             // Bills
             fn(
                 "prepare_bill_payment", "Look up last month's bill with a sample company and create a payment draft. Does not move money.",

@@ -4,6 +4,9 @@ import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.BankLink
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.CashAgent
+import com.jumergeconflict.omnipay.data.Loan
+import com.jumergeconflict.omnipay.data.Savings
+import com.jumergeconflict.omnipay.data.percent
 import com.jumergeconflict.omnipay.data.Order
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.util.BanglaFormat
@@ -20,11 +23,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * [server] is the kind the server's fraud check and payment know it by. A [GROUP] is several sends, each its own payment.
  * A [PURCHASE] pays an order from the store or a web shop; a [DONATION] goes to one of the sample charities.
  * [ADD_MONEY] brings money in from the owner's own sample bank account or card, [BANK] sends it there, and [CASH_OUT] pays an agent,
- * who hands over the cash, plus a fee.
+ * who hands over the cash, plus a fee. [LOAN] brings in money borrowed from the bank, [LOAN_REPAY] pays it back, [SAVINGS] puts money
+ * into a DPS or FDR (its first deposit opens it), and [SAVINGS_OUT] closes one and brings the money back.
  */
 enum class DraftKind(val server: String) {
     SEND("send"), RECHARGE("recharge"), QR_PAYMENT("payment"), BILL("bill"), GROUP("send"), PURCHASE("purchase"), DONATION("donation"),
-    ADD_MONEY("add_money"), BANK("bank"), CASH_OUT("cash_out"),
+    ADD_MONEY("add_money"), BANK("bank"), CASH_OUT("cash_out"), LOAN("loan"), LOAN_REPAY("loan_repay"), SAVINGS("savings"), SAVINGS_OUT("savings_out");
+
+    /** Fills the wallet rather than taking from it, so the balance doesn't limit it. */
+    val incoming get() = this == ADD_MONEY || this == LOAN || this == SAVINGS_OUT
 }
 
 data class Draft(
@@ -55,6 +62,10 @@ data class Draft(
     val source: String? = null,
     /** For [DraftKind.CASH_OUT]: the shop that hands over the cash. */
     val agent: CashAgent? = null,
+    /** For [DraftKind.LOAN] (the offer) and [DraftKind.LOAN_REPAY] (the loan running). */
+    val loan: Loan? = null,
+    /** For [DraftKind.SAVINGS] and [DraftKind.SAVINGS_OUT]: the plan. Status "new" until its first deposit. */
+    val savings: Savings? = null,
 ) {
     /** What leaves the wallet: the amount, and cash out's fee. */
     val total get() = amount + risk.fee
@@ -98,6 +109,42 @@ data class Draft(
                 val total = BanglaFormat.money(total, lang)
                 lang.pick("$where। $money ক্যাশ আউট। চার্জ $fee, মোট কাটা যাবে $total। করবেন?", "Cash out $money at $where. The charge is $fee, $total in all. Go ahead?")
             }
+            DraftKind.LOAN -> loan?.let { l ->
+                val months = BanglaFormat.digits("${l.months}", lang)
+                lang.pick(
+                    "${nameBn} থেকে $money লোন নেবেন? $months মাসে মোট ${BanglaFormat.money(l.total, lang)} শোধ করবেন, মাসে ${BanglaFormat.money(l.instalment, lang)}, প্রথম কিস্তি ৩০ দিনের মধ্যে। আগে শোধ করলে কম লাগবে।",
+                    "Borrow $money from $nameEn? You repay ${BanglaFormat.money(l.total, lang)} in all over $months month${if (l.months != 1) "s" else ""}, ${BanglaFormat.money(l.instalment, lang)} a month, the first within 30 days. Paying early costs less.",
+                )
+            }.orEmpty()
+            DraftKind.LOAN_REPAY -> loan?.let { l ->
+                val left = l.payoff - amount
+                lang.pick("$nameBn-এর লোনে $money দেবেন? ", "Pay $money towards your $nameEn loan? ") + if (left <= 0) lang.pick("এতে লোন পুরো শোধ হবে।", "That repays it in full.")
+                else lang.pick("এরপর আজ পুরো শোধ করতে লাগবে ${BanglaFormat.money(left, lang)}।", "After this, ${BanglaFormat.money(left, lang)} would settle it today.")
+            }.orEmpty()
+            DraftKind.SAVINGS -> savings?.let { p ->
+                val months = BanglaFormat.digits("${p.months}", lang)
+                val rate = percent(p.ratePermille, lang)
+                when {
+                    p.status == "new" && p.dps -> lang.pick(
+                        "$nameBn-এ ডিপিএস খুলবেন? প্রতি মাসে $money, $months মাস, বছরে $rate মুনাফা। প্রথম কিস্তি এখন জমা হবে। প্রতিটা কিস্তির আগে আপনাকে জিজ্ঞেস করা হবে। সব কিস্তি দিলে শেষে পাবেন ${BanglaFormat.money(p.maturityValue, lang)}।",
+                        "Open a DPS at $nameEn? $money a month for $months months, $rate a year. The first instalment goes in now, and you'll be asked before each one. Pay them all and you get ${BanglaFormat.money(p.maturityValue, lang)} at the end.",
+                    )
+                    p.status == "new" -> lang.pick(
+                        "$nameBn-এ $money এফডিআর করবেন? $months মাসের জন্য, বছরে $rate মুনাফা। মেয়াদ শেষে পাবেন ${BanglaFormat.money(p.maturityValue, lang)}।",
+                        "Put $money in an FDR at $nameEn for $months months, at $rate a year? At the end you get ${BanglaFormat.money(p.maturityValue, lang)}.",
+                    )
+                    else -> lang.pick(
+                        "${p.title(lang)}-এ $money জমা দেবেন? এটা $months-টার মধ্যে ${BanglaFormat.digits("${p.paidCount + 1}", lang)} নম্বর কিস্তি।",
+                        "Pay $money into ${p.title(lang)}? It's instalment ${p.paidCount + 1} of ${p.months}.",
+                    )
+                }
+            }.orEmpty()
+            DraftKind.SAVINGS_OUT -> savings?.let { p ->
+                val profit = BanglaFormat.money(p.profitNow, lang)
+                lang.pick("${p.title(lang)} বন্ধ করে $money আপনার OmniPay-তে আনবেন? ", "Close ${p.title(lang)} and bring $money to your OmniPay? ") +
+                    if (p.matured) lang.pick("মেয়াদ শেষ, তাই পুরো মুনাফা $profit পাবেন।", "It has matured, so you get the full profit of $profit.")
+                    else lang.pick("মেয়াদের আগে বন্ধ করছেন, তাই এখন পর্যন্ত মুনাফার একটা অংশ পাবেন: $profit।", "It's before the end, so you get only part of the profit so far: $profit.")
+            }.orEmpty()
             DraftKind.BILL -> bill?.let { b ->
                 val account = BanglaFormat.digits(b.account, lang)
                 lang.pick(
@@ -177,15 +224,18 @@ class DraftManager(
         bank: BankLink? = null,
         source: String? = null,
         agent: CashAgent? = null,
+        loan: Loan? = null,
+        savings: Savings? = null,
     ): DraftResult {
         check(kind, amount)?.let { return DraftResult.Rejected(it) }
-        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId, order?.id, source) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
+        val plan = (loan?.id ?: savings?.id)?.ifEmpty { null }
+        val risk = shield.assess(kind, phone, amount, requestId, bill, scheduleId, order?.id, source, plan) ?: return DraftResult.Rejected(Errors.NOT_CHECKED)
         risk.refusal?.let { return DraftResult.Rejected(it) }
         if (risk.level == RiskLevel.BLOCKED) return DraftResult.Rejected(AppError(Errors.RISK_BLOCKED, risk.bn, risk.en))
         if (risk.fee > 0 && amount + risk.fee > ledger.balance()) return DraftResult.Rejected(Errors.NO_ROOM_FOR_FEE)
         val draft = Draft(
             "D${ids.incrementAndGet()}", kind, nameBn, nameEn, phone, amount, note, operator, clock(), risk, requestId, bill, scheduleId,
-            order = order, bank = bank, source = source, agent = agent,
+            order = order, bank = bank, source = source, agent = agent, loan = loan, savings = savings,
         )
         drafts[draft.id] = draft
         return DraftResult.Ok(draft)
@@ -260,15 +310,16 @@ class DraftManager(
     private fun isExpired(d: Draft) = clock() - d.createdAt > TTL_MS
 
     /**
-     * [all]: also one payment's limit. A group's total may be over it; each of its sends may not. Adding money fills the wallet, so the
-     * balance doesn't matter; the server checks the bank account has it. [fee]: cash out's charge, also taken from the balance.
+     * [all]: also one payment's limit. A group's total may be over it; each of its sends may not. Adding money, a loan and closing savings
+     * fill the wallet, so the balance doesn't matter; the server checks the rest. Savings come back whole, over the limit or not.
+     * [fee]: cash out's charge, also taken from the balance.
      */
     private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true, fee: Long = 0): AppError? = when {
         amount <= 0 -> Errors.INVALID_AMOUNT
         kind == DraftKind.RECHARGE && amount !in RECHARGE_MIN..RECHARGE_MAX -> Errors.RECHARGE_LIMIT
         kind == DraftKind.DONATION && amount < DONATION_MIN -> Errors.DONATION_MIN
-        all && amount > MAX_TXN -> Errors.LIMIT_EXCEEDED
-        kind == DraftKind.ADD_MONEY -> null
+        all && amount > MAX_TXN && kind != DraftKind.SAVINGS_OUT -> Errors.LIMIT_EXCEEDED
+        kind.incoming -> null
         amount + fee > ledger.balance() -> if (fee > 0 && amount <= ledger.balance()) Errors.NO_ROOM_FOR_FEE else Errors.INSUFFICIENT_BALANCE
         else -> null
     }
@@ -339,6 +390,18 @@ object Errors {
         "cash_in_min" -> CASH_IN_MIN
         "remit_today" -> REMIT_TODAY
         "agent_closed" -> AGENT_CLOSED
+        "loan_active" -> LOAN_ACTIVE
+        "loan_limit" -> LOAN_LIMIT
+        "loan_min" -> LOAN_MIN
+        "loan_term" -> LOAN_TERM
+        "loan_changed" -> LOAN_CHANGED
+        "loan_amount" -> LOAN_AMOUNT
+        "savings_changed" -> SAVINGS_CHANGED
+        "savings_done" -> SAVINGS_DONE
+        "savings_amount", "savings_term" -> SAVINGS_TERMS
+        "fdr_min" -> FDR_MIN
+        "savings_most" -> SAVINGS_MOST
+        "try_again" -> TRY_AGAIN
         else -> REFUSED
     }
 
@@ -402,5 +465,23 @@ object Errors {
     )
     val CASH_IN_MIN = AppError("CASH_IN_MIN", "কমপক্ষে ৳৫০ ক্যাশ ইন করা যায়।", "The smallest cash in is ৳50.")
     val REMIT_TODAY = AppError("REMIT_TODAY", "আজকের নমুনা রেমিট্যান্স আগেই এসেছে। কাল আবার চেষ্টা করুন।", "Today's sample remittance has already arrived. Try again tomorrow.")
+    val LOAN_ACTIVE = AppError("LOAN_ACTIVE", "একটা লোন এখনো চলছে। একবারে একটাই লোন নেওয়া যায়, আগে সেটা শোধ করুন।", "A loan is still running. You can have one at a time, so repay it first.")
+    val LOAN_LIMIT = AppError("LOAN_LIMIT", "আপনার ক্রেডিট স্কোরে এত টাকা লোন হবে না। কত পাবেন জানতে বলুন \"আমার ক্রেডিট স্কোর\"।", "Your credit score doesn't allow a loan that large. To hear how much it does, ask \"what's my credit score\".")
+    /** The same, saying how much may be borrowed. */
+    fun loanLimit(limit: Long) = if (limit <= 0) AppError(
+        "LOAN_LIMIT", "আপনার ক্রেডিট স্কোরে এখনো লোন হবে না। কীভাবে বাড়াবেন জানতে বলুন \"আমার ক্রেডিট স্কোর\"।", "Your credit score doesn't allow a loan yet. To hear how to raise it, ask \"what's my credit score\".",
+    ) else AppError(
+        "LOAN_LIMIT", "আপনার ক্রেডিট স্কোরে সর্বোচ্চ ${BanglaFormat.money(limit, Lang.BN)} লোন হবে।", "Your credit score allows a loan of up to ${BanglaFormat.money(limit, Lang.EN)}.",
+    )
+    val LOAN_MIN = AppError("LOAN_MIN", "কমপক্ষে ৳৫০০ লোন নেওয়া যায়।", "The smallest loan is ৳500.")
+    val LOAN_TERM = AppError("LOAN_TERM", "লোন ১, ৩ বা ৬ মাসের জন্য নেওয়া যায়।", "A loan can be for 1, 3 or 6 months.")
+    val LOAN_CHANGED = AppError("LOAN_CHANGED", "লোনের তথ্য বদলে গেছে বা সময় পার হয়ে গেছে। আবার শুরু করুন।", "The loan has changed or the offer timed out. Please start again.")
+    val LOAN_AMOUNT = AppError("LOAN_AMOUNT", "লোনে যত বাকি তার চেয়ে বেশি দেওয়া যায় না।", "That's more than is owed on the loan.")
+    val SAVINGS_CHANGED = AppError("SAVINGS_CHANGED", "সঞ্চয়ের তথ্য বদলে গেছে বা সময় পার হয়ে গেছে। আবার শুরু করুন।", "The savings plan has changed or timed out. Please start again.")
+    val SAVINGS_DONE = AppError("SAVINGS_DONE", "এই ডিপিএস-এর সব কিস্তি জমা হয়ে গেছে।", "Every instalment of this DPS is already in.")
+    val SAVINGS_TERMS = AppError("SAVINGS_TERMS", "ডিপিএস মাসে ৳৫০০, ৳১,০০০, ৳২,০০০ বা ৳৫,০০০, আর ৬, ১২ বা ২৪ মাসের জন্য হয়। এফডিআর ৩, ৬ বা ১২ মাসের।", "A DPS is ৳500, ৳1,000, ৳2,000 or ৳5,000 a month, for 6, 12 or 24 months. An FDR is for 3, 6 or 12 months.")
+    val FDR_MIN = AppError("FDR_MIN", "এফডিআর কমপক্ষে ৳৫,০০০ দিয়ে খুলতে হয়।", "An FDR needs at least ৳5,000.")
+    val SAVINGS_MOST = AppError("SAVINGS_MOST", "একসাথে সর্বোচ্চ ৫টা সঞ্চয় চালু রাখা যায়।", "You can have at most 5 savings plans at once.")
+    val TRY_AGAIN = AppError("TRY_AGAIN", "কিছু একটা মেলেনি, টাকা কাটা হয়নি। আবার চেষ্টা করুন।", "Something didn't match, and no money was moved. Please try again.")
     val SELF_TRANSFER = AppError("SELF_TRANSFER", "নিজের নম্বরে টাকা পাঠানো যায় না।", "You can't send money to your own number.")
 }

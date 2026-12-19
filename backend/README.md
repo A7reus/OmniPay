@@ -125,6 +125,17 @@ Purchases and donations count as paying for the limits, and a purchase of ৳500
 
 Add money, transfer to bank, cash out and cash in each have their own daily and monthly limits.
 
+### Credit score, loans and savings
+
+`vigil/credit.py` and `vigil/savings.py`, numbers under `credit:` and `savings:` in `thresholds.yaml`. The loans and savings are the same fictional bank's. A month is 30 days.
+
+- `GET /v1/credit` works the score out from the account's own history each time: 300 plus points for how long it has been used, money coming in (`received`, `remittance`, `cash_in` in the last 90 days), bills and payments in the last 6 months, loans repaid (none overdue), savings open, and the balance, less points for reports or a flag on the number. It returns the score, its band, each part with its points and plain words (`factors`), up to two `tips`, the `loan` terms (`limit` is 0 while a loan runs; `next` is the score that would allow more) and the `savings` terms.
+- `POST /v1/loans` with `{"amount_poisha", "months"}` makes an offer for 10 minutes: 1, 3 or 6 months (`loan_term`), from ৳500 (`loan_min`), within the score's limit (`loan_limit`, with `limit`), one loan at a time (`loan_active`). Interest is 9% a year on the amount, for each month started: `total`, `instalment`, and once it runs, `due`, `due_at`, `overdue` and `payoff` (what settles it today).
+- To take it, the app sends `"kind": "loan"` with the offer's id as `"plan_id"` and its exact amount (`loan_changed` otherwise). The bank is the receiver (`bank_changed`). `"kind": "loan_repay"` pays up to `payoff` (`loan_amount`); paying exactly `payoff` repays it.
+- `POST /v1/savings` with `{"type": "dps" | "fdr", "amount_poisha", "months"}` makes a plan for 10 minutes: a DPS of ৳500, ৳1,000, ৳2,000 or ৳5,000 a month (`savings_amount`) for 6, 12 or 24 months, or an FDR from ৳5,000 (`fdr_min`) for 3, 6 or 12 months (`savings_term`); at most 5 open (`savings_most`). `"kind": "savings"` with its `plan_id` pays the first deposit, which opens it, and each later DPS instalment (`savings_done` when all are in). Nothing is ever taken by itself.
+- `"kind": "savings_out"` closes a plan for exactly its `payout_now` (`savings_changed` otherwise): what was put in, plus the profit earned by the day, all of it at the end, `early_share_permille` of it before. It may be more than one payment's limit.
+- `loans` and `savings` in `GET /v1/me` list the running loan and open plans, then the last few closed. All four kinds skip the fraud model, like add money, and have no daily limits of their own; their entries' note is `Loan`, `DPS` or `FDR` and the code.
+
 ### Favourites and statements
 
 `PUT /v1/me/favourites` with `{"phone", "name_bn", "name_en"}` keeps a favourite (at most 10, `too_many_favourites`; again renames it), `DELETE /v1/me/favourites/{phone}` removes one; `favourites` in `GET /v1/me` lists them with `on_omnipay`. `GET /v1/me/statement?month=YYYY-MM` adds up a month: opening and closing balance, money in and out, and its entries oldest first, each with its `change`; money that came back counts as no change. A month in the future is a 422. The app draws the PDF.
@@ -198,6 +209,9 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `GET /v1/banking` | The sample bank, agents and remittance companies, and the fees |
 | `POST /v1/cash-in` | Cash in at a sample agent |
 | `POST /v1/remittance/sample` | Today's sample remittance, with the incentive |
+| `GET /v1/credit` | The credit score with its reasons, the loan terms and the savings terms |
+| `POST /v1/loans` | An offer for a loan, taken as a payment of kind `loan` |
+| `POST /v1/savings` | A new DPS or FDR, opened by a payment of kind `savings` |
 | `POST /v1/schedules`, `POST /v1/schedules/{id}/skip`, `DELETE /v1/schedules/{id}` | Keep, skip a date of, or stop a repeating payment |
 | `PUT /v1/me/favourites`, `DELETE /v1/me/favourites/{phone}` | Add, rename or remove a favourite |
 | `GET /v1/me/statement?month=YYYY-MM` | A month's statement |

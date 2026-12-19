@@ -96,15 +96,19 @@ def test_a_remittance_comes_with_its_incentive_once_a_day(client):
 
 
 def test_money_in_shows_in_the_statement_and_a_fresh_start_forgets_the_bank(client):
-    client.post("/v1/remittance/sample", headers=APP, json={"partner": "sagorpar"})
-    a = money(client, "cash_out", 100, receiver=AGENT.phone).json()
-    pay(client, a)
     from datetime import datetime
 
     from vigil.bills import DHAKA
-    s = client.get(f"/v1/me/statement?month={datetime.now(DHAKA):%Y-%m}", headers=APP).json()
+
+    def net():  # this month's, which includes some of the sample history, depending on the date
+        s = client.get(f"/v1/me/statement?month={datetime.now(DHAKA):%Y-%m}", headers=APP).json()
+        return s["money_in"] - s["money_out"]
+    before = net()
+    client.post("/v1/remittance/sample", headers=APP, json={"partner": "sagorpar"})
+    a = money(client, "cash_out", 100, receiver=AGENT.phone).json()
+    pay(client, a)
     remit = round(600 * 27.40 * 100)
-    assert s["money_in"] - s["money_out"] >= remit + remit * 25 // 1000 - 101_50 - 1  # the sample history may add more
+    assert net() - before == remit + remit * 25 // 1000 - 101_50
     pay(client, money(client, "bank", 100).json())
     assert client.post("/v1/me/reset", headers=APP).status_code == 200
     assert me(client)["bank"]["balance"] == BANK_START

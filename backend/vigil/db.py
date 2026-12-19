@@ -165,6 +165,22 @@ CREATE TABLE IF NOT EXISTS bank_links (  -- each account's sample Kadam Bank acc
   owner TEXT PRIMARY KEY, account TEXT NOT NULL, card TEXT NOT NULL, balance BIGINT NOT NULL CHECK (balance >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS loans (  -- sample loans from Kadam Bank: credit.py. 'offered' waits for its yes, then it runs until 'repaid'
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), owner TEXT NOT NULL, code TEXT NOT NULL,
+  principal BIGINT NOT NULL CHECK (principal > 0), months INT NOT NULL, rate_permille INT NOT NULL, paid BIGINT NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'offered' CHECK (status IN ('offered', 'active', 'repaid')), transaction_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, started_at TIMESTAMPTZ, closed_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS loans_one_running ON loans (owner) WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS savings (  -- sample DPS and FDR at Kadam Bank: savings.py. 'new' waits for its first deposit
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), owner TEXT NOT NULL, code TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('dps', 'fdr')),
+  amount BIGINT NOT NULL CHECK (amount > 0), months INT NOT NULL, rate_permille INT NOT NULL,
+  paid_count INT NOT NULL DEFAULT 0, paid BIGINT NOT NULL DEFAULT 0,
+  deposit_days BIGINT NOT NULL DEFAULT 0,  -- the sum of each deposit times the day it was made, so profit by the day is one sum
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'active', 'closed')), payout BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL, started_at TIMESTAMPTZ, closed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS savings_owner ON savings (owner, status);
 CREATE TABLE IF NOT EXISTS rewards (  -- cashback given, once per offer and period: offers.py
   owner TEXT NOT NULL, offer TEXT NOT NULL, period TEXT NOT NULL, transaction_id TEXT NOT NULL, amount BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner, offer, period)
@@ -176,7 +192,7 @@ CREDITS = ("received", "cashback", "add_money", "cash_in", "remittance", "incent
 TYPES = ("sent", "recharge", "payment", "bill", "purchase", "donation", "bank", "cash_out", "fee", "loan_repay", "savings", *CREDITS)
 SCHEMA = SCHEMA.replace("{types}", ", ".join(f"'{t}'" for t in TYPES))
 TABLES = ("accounts", "account_events", "devices", "assessments", "transactions", "reports", "installs", "people", "wallets", "entries", "notices",
-          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments", "favourites", "schedules", "rewards", "orders", "bank_links")
+          "agent_clients", "agent_links", "agent_tokens", "agent_requests", "held", "money_requests", "bill_payments", "favourites", "schedules", "rewards", "orders", "bank_links", "loans", "savings")
 
 
 def open_pool(url: str) -> ConnectionPool:

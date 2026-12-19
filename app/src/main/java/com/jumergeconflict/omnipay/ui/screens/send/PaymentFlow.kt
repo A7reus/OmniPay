@@ -35,7 +35,10 @@ import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.MoneyRequest
+import com.jumergeconflict.omnipay.data.Loan
 import com.jumergeconflict.omnipay.data.Order
+import com.jumergeconflict.omnipay.data.Savings
+import com.jumergeconflict.omnipay.net.PlanAnswer
 import com.jumergeconflict.omnipay.data.StoreItem
 import com.jumergeconflict.omnipay.data.repo.error
 import com.jumergeconflict.omnipay.net.OrderAnswer
@@ -82,6 +85,10 @@ data class PayFlowState(
     val source: String? = null,
     /** Cash out: the agent shop. */
     val agent: CashAgent? = null,
+    /** A loan or an FDR: over how many months. */
+    val months: Int? = null,
+    /** "fdr" while an FDR's amount is typed in. */
+    val savingsType: String? = null,
 )
 
 /** What the recipient and amount steps need. Paying and asking for money both use them. */
@@ -164,6 +171,45 @@ class PaymentFlowViewModel(
         _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(agent.phone, agent.nameBn, agent.nameEn, agent.phone), agent = agent, error = null) }
     }
 
+    /** A loan over [months]: the amount comes next, then the offer is asked for and read back. */
+    fun pickLoan(months: Int) {
+        val b = c.banking.bank() ?: return fail(Errors.NO_SERVER)
+        _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(b.phone, b.nameBn, b.nameEn, b.phone), months = months, error = null) }
+    }
+
+    /** An FDR for [months]: the amount comes next, then the plan is made and its deposit read back. */
+    fun pickFdr(months: Int) {
+        val b = c.banking.bank() ?: return fail(Errors.NO_SERVER)
+        _state.update { it.copy(step = PayStep.AMOUNT, recipient = Contact(b.phone, b.nameBn, b.nameEn, b.phone), months = months, savingsType = "fdr", error = null) }
+    }
+
+    /** Pays [amount] towards the running loan, the next instalment or what settles it. */
+    fun repay(loan: Loan, amount: Long) = toBank { prepare(amount, loan = loan, asKind = DraftKind.LOAN_REPAY) }
+
+    /** The next DPS instalment. */
+    fun deposit(plan: Savings) = toBank { prepare(plan.amount, savings = plan, asKind = DraftKind.SAVINGS) }
+
+    /** Closes [plan]: what it pays back now comes to the wallet. */
+    fun close(plan: Savings) = toBank { prepare(plan.payoutNow, savings = plan, asKind = DraftKind.SAVINGS_OUT) }
+
+    /** A new DPS or FDR, then its first deposit, read back. */
+    fun openSavings(type: String, amount: Long, months: Int) {
+        if (state.value.busy) return
+        toBank {
+            _state.update { it.copy(busy = true, error = null) }
+            val plan = c.credit.open(type, amount, months)
+            _state.update { it.copy(busy = false) }
+            plan.error()?.let { return@toBank fail(it) }
+            prepare(amount, savings = (plan as PlanAnswer.Ok).plan, asKind = DraftKind.SAVINGS)
+        }
+    }
+
+    private fun toBank(then: suspend () -> Unit) {
+        val b = c.banking.bank() ?: return fail(Errors.NO_SERVER)
+        _state.update { it.copy(recipient = Contact(b.phone, b.nameBn, b.nameEn, b.phone), error = null) }
+        viewModelScope.launch { then() }
+    }
+
     /** Finds last month's bill of [account]. Paying it is a separate step, after the user has seen and heard it. */
     fun lookUp(biller: Biller, account: String) {
         if (state.value.busy) return
@@ -210,7 +256,21 @@ class PaymentFlowViewModel(
 
     override fun toConfirm() {
         val amount = BanglaFormat.parseAmount(state.value.amount) ?: return fail(Errors.INVALID_AMOUNT)
-        viewModelScope.launch { prepare(amount) }
+        val months = state.value.months
+        if (kind == DraftKind.SAVINGS && months != null && state.value.savingsType == "fdr") return openSavings("fdr", amount, months)
+        if (kind != DraftKind.LOAN || months == null) {
+            viewModelScope.launch { prepare(amount) }
+            return
+        }
+        // A loan is first offered for this amount and term, then read back with what it costs.
+        if (state.value.busy) return
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            val offer = c.credit.offer(amount, months)
+            _state.update { it.copy(busy = false) }
+            offer.error()?.let { return@launch fail(it) }
+            prepare(amount, loan = (offer as PlanAnswer.Ok).plan)
+        }
     }
 
     fun recharge(rawNumber: String, operator: PhoneOperator?, amountText: String) {
@@ -224,16 +284,18 @@ class PaymentFlowViewModel(
 
     private suspend fun prepare(
         amount: Long, operator: PhoneOperator? = null, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, note: String? = null, order: Order? = null,
+        loan: Loan? = null, savings: Savings? = null, asKind: DraftKind? = null,
     ) {
         val r = state.value.recipient ?: return
         if (state.value.busy) return
         val step = state.value.step
         _state.update { it.copy(busy = true, error = null) } // the fraud check needs the network
-        val kind = if (order != null) DraftKind.PURCHASE else kind
+        val kind = asKind ?: if (order != null) DraftKind.PURCHASE else kind
         val banked = kind == DraftKind.ADD_MONEY || kind == DraftKind.BANK
         when (val result = c.drafts.create(
             kind, r.nameBn, r.nameEn, r.phone, amount, note = bill?.account ?: note, operator = operator, requestId = requestId, bill = bill, scheduleId = scheduleId, order = order,
             bank = if (banked) c.banking.bank() else null, source = if (kind == DraftKind.ADD_MONEY) state.value.source else null, agent = state.value.agent.takeIf { kind == DraftKind.CASH_OUT },
+            loan = loan, savings = savings,
         )) {
             is DraftResult.Rejected -> fail(result.error)
             is DraftResult.Ok -> {
@@ -264,11 +326,15 @@ class PaymentFlowViewModel(
         s.draft?.let { if (s.step == PayStep.CONFIRM) c.tools.cancelPayment(it.id) }
         val previous = when {
             s.step == PayStep.CONFIRM && kind in setOf(DraftKind.RECHARGE, DraftKind.BILL, DraftKind.PURCHASE) -> PayStep.RECIPIENT
-            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.BANK, DraftKind.CASH_OUT) -> PayStep.AMOUNT
-            s.step == PayStep.AMOUNT && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.CASH_OUT) -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.BANK, DraftKind.CASH_OUT, DraftKind.LOAN) -> PayStep.AMOUNT
+            s.step == PayStep.AMOUNT && kind in setOf(DraftKind.SEND, DraftKind.DONATION, DraftKind.ADD_MONEY, DraftKind.CASH_OUT, DraftKind.LOAN) -> PayStep.RECIPIENT
+            // Repaying, saving and closing start from the screen's own overview, which is the first step.
+            s.step == PayStep.CONFIRM && s.savingsType == "fdr" -> PayStep.AMOUNT
+            s.step == PayStep.AMOUNT && s.savingsType == "fdr" -> PayStep.RECIPIENT
+            s.step == PayStep.CONFIRM && kind in setOf(DraftKind.LOAN_REPAY, DraftKind.SAVINGS, DraftKind.SAVINGS_OUT) -> PayStep.RECIPIENT
             else -> return false
         }
-        _state.update { it.copy(step = previous, draft = null, error = null) }
+        _state.update { it.copy(step = previous, draft = null, error = null, savingsType = it.savingsType.takeUnless { previous == PayStep.RECIPIENT }) }
         return true
     }
 

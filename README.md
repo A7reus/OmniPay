@@ -90,6 +90,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay any of the nine kinds of bill, and text someone that money is waiting for them.
 - **Bank and cash:** add money from the sample bank account or card, send money to the bank, hear the nearest agents and whether they're open ("allow location" sorts them by distance), cash out and cash in, and get a sample remittance.
+- **Credit and savings:** hear the credit score and why it is what it is, take a loan and repay it, open a DPS or an FDR, pay its instalments, hear what's in it and close it.
 - **Shopping and giving:** hear what the store sells, buy tickets, game top-ups, vouchers and packs, hear the codes of what you bought, pay a web shop's checkout code, and give to a charity.
 - **Everyday:** send to several people at once, set up, pay, skip or stop repeating payments, add favourites, hear the day's and month's limits, get a month's statement as a PDF, and hear the cashback offers.
 - **AI agents:** hear and answer what Claude or another AI app is asking for, list and disconnect connected apps, and hear how to connect one.
@@ -138,7 +139,10 @@ Open the demo account (above) so the numbers match. To start again: Settings →
 | 15 | "চট্টগ্রামের বাসের টিকিট কী আছে?", then "নন-এসিটা, দুটো সিট" → "হ্যাঁ" | Lists the sample buses, orders two seats on সোনার তরী পরিবহন, reads it back, then says the ticket number (PNR) one character at a time. Balance down ৳১,৩৬০, then ৳২৫ cashback |
 | 16 | "আশার আলো ফাউন্ডেশনে ১০০ টাকা দান করো" → "হ্যাঁ" | Reads the donation back, then thanks you; the receipt is in Notifications |
 | 17 | Open the [web shop](https://omnipay-vigil.onrender.com/shop) on a computer, pick something, scan its QR | A purchase of exactly that order. The shop's page says "Paid" by itself |
-| 18 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
+| 18 | "আমার ক্রেডিট স্কোর কত?" | Says the score out of ৯০০ (the demo account starts in the 500s, "মোটামুটি"), that up to ৳৫,০০০ can be borrowed, and how to raise it |
+| 19 | "৫০০০ টাকা লোন নেব ৩ মাসের জন্য" → "হ্যাঁ" | Reads back the total of ৳৫,১১২.৫০ at ৳১,৭০৪.১৭ a month, checks it's you, then the loan arrives. Balance up ৳৫,০০০. "পুরো লোন শোধ করো" pays it back for less, since only one month has started |
+| 20 | "মাসে ১০০০ টাকার ডিপিএস খুলব ১২ মাসের জন্য" → "হ্যাঁ" | Reads back the DPS and what it pays at the end, then takes the first ৳১,০০০. Each later instalment is asked for ("ডিপিএস-এর কিস্তি দাও") |
+| 21 | "সেটিংসে যাও", then "ইংরেজিতে কথা বলো" | Opens Settings, then the app and voice switch to English |
 
 After a question the mic reopens by itself, so there is no need to tap it again.
 
@@ -232,10 +236,22 @@ Under Home → **আরও** (More) and All services → **ব্যাংক �
 
 AI apps connected over MCP can't add money, send to the bank or cash out.
 
+## Credit and savings
+
+The **ক্রেডিট** (Credit) tab, All services → **ক্রেডিট আর সঞ্চয়** (Credit and savings), and by voice. The loans and savings are from the same made-up bank, Kadam Bank, and the money is demo money.
+
+- **Credit score** ("আমার ক্রেডিট স্কোর কত"): 300 to 900, worked out on the server from the account's own OmniPay history each time it is asked for, and it goes nowhere else. Each part is shown and said in plain words: how long the account has been used, money coming in, bills and payments, loans repaid, savings and the balance, with points taken away if the number has been reported. It also says the one or two things that would raise it the most. The score decides the loan: from 550 up to ৳5,000, from 620 ৳10,000, from 700 ৳15,000, and from 780 ৳25,000.
+- **Loan** (লোন নিন, "৫০০০ টাকা লোন নেব ৩ মাসের জন্য"): for 1, 3 or 6 months at 9% a year. The read-back says the total and the monthly instalment before the yes and the identity check. Interest is charged for each month started, so repaying early costs less. One loan at a time; the Credit tab shows the next instalment and its date, and pays it or all of it ("লোনের কিস্তি দাও", "পুরো লোন শোধ করো"). An overdue instalment lowers the score, and a repaid loan raises it.
+- **DPS** (ডিপিএস): the same deposit every month, ৳500 to ৳5,000, for 6, 12 or 24 months at 6–7.5% a year. The first deposit opens it; each later one is asked for and approved like a payment, never taken by itself.
+- **FDR** (এফডিআর): one deposit of ৳5,000 or more for 3, 6 or 12 months at 6.5–8% a year.
+- **Closing** a plan brings its money back to OmniPay. Profit is earned by the day. At the end the whole profit is paid; before the end, half of what has been earned so far, and the read-back says how much.
+
+AI apps connected over MCP can't take loans or move savings.
+
 ## How money is protected
 
 In the app, `security/DraftManager.kt` is the only code path that can ask for a payment, for voice and manual flows alike. In order, it requires:
-1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance, with cash out's charge on top; adding money needs the bank to have it instead; the server adds daily and monthly limits). For a bill or a purchase, the amount comes from the server; for a money request or a repeating payment, the receiver and amount are the request's or the schedule's and can't be changed. A group send is one draft of up to 7 payments, each with its own fraud check;
+1. a live draft (2-minute expiry) within the limits (৳25,000 per transaction, recharge ৳20–1,000, never above the balance, with cash out's charge on top; adding money needs the bank to have it instead, and a loan or closing savings brings money in, so the balance doesn't matter either; the server adds daily and monthly limits). For a bill or a purchase, the amount comes from the server; for a money request or a repeating payment, the receiver and amount are the request's or the schedule's and can't be changed. A group send is one draft of up to 7 payments, each with its own fraud check;
 2. a fraud check that isn't "blocked" (and for "danger", two separate yeses);
 3. an explicit yes. It is tapped, or detected in code by `agent/Affirmation.kt`, never judged by the model. Everyday wording counts ("okay", "go ahead", "ঠিক আছে, পাঠিয়ে দাও"), but only when every word is a known one, so "okay, but make it 600" is not a yes. It can't come from the same utterance that created the draft;
 4. a passed identity check (face, fingerprint or PIN; not face alone from ৳5,000), after which the draft is checked again.
@@ -254,6 +270,7 @@ Read-backs and success messages are built from the draft, not from model text.
 | `ui/screens/requests/`, `ui/screens/bills/` | Request money (ask, answer, pay) and bill payment |
 | `ui/screens/everyday/`, `agent/EverydayTools.kt` | All services, group send, repeating payments, limits, offers, statements (and their PDF), and their voice tools |
 | `ui/screens/banking/`, `agent/BankingTools.kt` | Add money, transfer to bank, cash out and in, nearby agents (`util/Whereabouts.kt`: the phone's rough location, used only on the phone) and remittance, and their voice tools |
+| `ui/screens/credit/`, `agent/CreditTools.kt` | The Credit tab (score and loan), taking a loan, savings (DPS and FDR), and their voice tools |
 | `ui/screens/store/`, `agent/StoreTools.kt` | The store, purchases and their codes, donations, and their voice tools. Web-shop orders come in as QR codes or `omnipay://pay` links (`util/QrPayload.kt`, `MainActivity`) |
 | `security/` | `DraftManager`, `Identity` (face, fingerprint and PIN), `Sim` (the account's SIM in this phone), `OwnerActions` (changes to the account), `FraudShield` (fraud checks) |
 | `net/` | `Backend`: the server connection and this install's token. `Wallet`: balance, history and payments |
@@ -294,7 +311,8 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - An AI app's request waits 5 minutes. With notifications turned off, you only see it while OmniPay is open.
 - Push notifications need Google Play services, so phones without them (some Huawei phones, for example) only see requests with the app open.
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.
-- Account Health, Credit and Import Credit Data are "শীঘ্রই আসছে" screens. **Next:** alternative-data credit scoring.
+- Account Health and Import Credit Data are "শীঘ্রই আসছে" screens.
+- The credit score only looks at the account's own OmniPay history, with simple fixed weights, and the loans and savings are a sample bank's. A month is 30 days, and instalments are never taken by themselves, so a DPS only matures if each one is paid. **Next:** a scoring model checked against real repayment data, and a licensed lender.
 - The money isn't real. Adding money, transfers to the bank and cash out only move it between the wallet and a sample bank or agent shop, and money sent to someone without OmniPay can only be collected by signing up. **Next:** a licensed payment partner, real banks and an agent network.
 - The agent shops, their places and hours, and the remittance companies, rates and senders are samples. Whether a shop is open goes by its hours, not by whether it really is.
 - The bill companies are samples with made-up bills, and the cashback offers are samples too. **Next:** real billers and offers through a payment partner.

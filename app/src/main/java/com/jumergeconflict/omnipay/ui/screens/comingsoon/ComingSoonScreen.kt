@@ -26,7 +26,6 @@ import com.jumergeconflict.omnipay.ui.theme.tr
 fun ComingSoonScreen(c: AppContainer, screen: Screen, onBack: (() -> Unit)?) {
     val lang = LocalLang.current
     val about = when (screen) {
-        Screen.CREDIT -> tr("ব্যাংকের ক্রেডিট হিস্ট্রি না থাকলেও, লেনদেন আর রিচার্জের ডেটা থেকে ন্যায্য ক্রেডিট স্কোর পাবেন।", "Get a fair credit score from your payments and recharges, even with no bank credit history.")
         Screen.ACCOUNT_HEALTH -> tr("আপনার আয়, খরচ আর সঞ্চয় কেমন চলছে, সহজ ভাষায় জানবেন।", "See how your income, spending and savings are doing, in plain words.")
         else -> tr("অন্য অ্যাপ বা সার্ভিসের লেনদেনের ডেটা এনে ক্রেডিট স্কোর বাড়াতে পারবেন।", "Bring in payment data from other services to build your credit score.")
     }

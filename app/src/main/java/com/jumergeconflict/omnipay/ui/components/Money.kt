@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.TxnStatus
 import com.jumergeconflict.omnipay.data.TxnType
+import com.jumergeconflict.omnipay.data.percent
 import com.jumergeconflict.omnipay.security.Draft
 import com.jumergeconflict.omnipay.security.DraftKind
 import com.jumergeconflict.omnipay.security.Risk
@@ -264,6 +265,10 @@ fun TxnRow(txn: Txn, shapes: ListItemShapes, onClick: (() -> Unit)? = null) {
     )
 }
 
+/** What a loan's or savings plan's code is called, by the entry's type. */
+@Composable
+fun planLabel(type: TxnType) = if (type == TxnType.LOAN || type == TxnType.LOAN_REPAY) tr("লোন", "Loan") else tr("সঞ্চয়", "Savings")
+
 @Composable
 fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.SEND -> tr("টাকা পাঠানো", "Send money")
@@ -276,6 +281,10 @@ fun draftTitle(kind: DraftKind) = when (kind) {
     DraftKind.ADD_MONEY -> tr("অ্যাড মানি", "Add money")
     DraftKind.BANK -> tr("ব্যাংকে পাঠানো", "Transfer to bank")
     DraftKind.CASH_OUT -> tr("ক্যাশ আউট", "Cash out")
+    DraftKind.LOAN -> tr("লোন", "Loan")
+    DraftKind.LOAN_REPAY -> tr("লোন শোধ", "Loan repayment")
+    DraftKind.SAVINGS -> tr("সঞ্চয়ে জমা", "Savings deposit")
+    DraftKind.SAVINGS_OUT -> tr("সঞ্চয় তোলা", "Close savings")
 }
 
 /** Something to know before saying yes that isn't a warning, such as money that will wait for its receiver. */
@@ -320,7 +329,33 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         val order = draft.order
         val bank = draft.bank
         val agent = draft.agent
-        if (bank != null) {
+        val loan = draft.loan
+        val plan = draft.savings
+        if (loan != null) {
+            LabelValue(tr("ব্যাংক", "Bank"), draft.name(lang))
+            if (draft.kind == DraftKind.LOAN) {
+                LabelValue(tr("মেয়াদ", "Term"), BanglaFormat.digits("${loan.months}", lang) + tr(" মাস", if (loan.months == 1) " month" else " months"))
+                LabelValue(tr("সুদ", "Interest"), "${BanglaFormat.money(loan.interest, lang)} (${tr("বছরে", "a year:")} ${percent(loan.ratePermille, lang)})")
+                LabelValue(tr("মোট শোধ", "Total to repay"), BanglaFormat.money(loan.total, lang))
+                LabelValue(tr("মাসিক কিস্তি", "Each month"), BanglaFormat.money(loan.instalment, lang))
+            } else {
+                LabelValue(tr("আজ পুরো শোধে লাগে", "Settles it today"), BanglaFormat.money(loan.payoff, lang))
+                LabelValue(tr("এরপর বাকি", "Left after this"), BanglaFormat.money((loan.payoff - draft.amount).coerceAtLeast(0), lang))
+            }
+        } else if (plan != null) {
+            LabelValue(tr("ব্যাংক", "Bank"), draft.name(lang))
+            LabelValue(tr("সঞ্চয়", "Plan"), if (plan.status == "new") plan.name(lang) else plan.title(lang))
+            if (draft.kind == DraftKind.SAVINGS_OUT) {
+                LabelValue(tr("জমা করেছেন", "Put in"), BanglaFormat.money(plan.paid, lang))
+                LabelValue(tr("মুনাফা", "Profit"), BanglaFormat.money(plan.profitNow, lang))
+                if (!plan.matured) InfoNotice(tr("মেয়াদের আগে বন্ধ করলে এখন পর্যন্ত মুনাফার একটা অংশ পাবেন।", "Closing before the end pays only part of the profit so far."))
+            } else {
+                if (plan.dps) LabelValue(tr("কিস্তি", "Instalment"), BanglaFormat.digits("${plan.paidCount + 1}/${plan.months}", lang))
+                else LabelValue(tr("মেয়াদ", "Term"), BanglaFormat.digits("${plan.months}", lang) + tr(" মাস", " months"))
+                LabelValue(tr("মুনাফা", "Profit"), tr("বছরে ", "") + percent(plan.ratePermille, lang) + tr("", " a year"))
+                LabelValue(tr("শেষে পাবেন", "At the end"), BanglaFormat.money(plan.maturityValue, lang))
+            }
+        } else if (bank != null) {
             LabelValue(tr("ব্যাংক", "Bank"), bank.name(lang))
             LabelValue(if (draft.kind == DraftKind.ADD_MONEY) tr("কোথা থেকে", "From") else tr("কোথায়", "To"), bank.source(draft.source == "card", lang))
         } else if (agent != null) {
@@ -347,7 +382,7 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
         if (draft.risk.fee > 0) {
             LabelValue(tr("চার্জ", "Fee"), BanglaFormat.money(draft.risk.fee, lang))
             LabelValue(tr("মোট কাটা যাবে", "Total taken"), BanglaFormat.money(draft.total, lang))
-        } else LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
+        } else if (loan == null && plan == null) LabelValue(tr("চার্জ", "Fee"), tr("ফ্রি", "Free"))
         draft.risk.takeIf { it.text(lang).isNotEmpty() }?.let { Spacer(Modifier.height(12.dp)); RiskNotice(it) }
         if (draft.risk.held) { Spacer(Modifier.height(12.dp)); InfoNotice(draft.waits(lang).trim()) }
         Spacer(Modifier.height(16.dp))
@@ -397,6 +432,7 @@ fun SuccessCard(txn: Txn, newBalance: Long, modifier: Modifier = Modifier, more:
             LabelValue(if (txn.type.isCredit) tr("কোথা থেকে", "From") else if (txn.type == TxnType.CASH_OUT) tr("এজেন্ট", "Agent") else tr("প্রাপক", "To"), BanglaFormat.digits(txn.name(lang), lang))
             if (fee > 0) { LabelValue(tr("চার্জ", "Fee"), BanglaFormat.money(fee, lang)); LabelValue(tr("মোট কাটা হয়েছে", "Total taken"), BanglaFormat.money(txn.amount + fee, lang)) }
             if (txn.type in setOf(TxnType.ADD_MONEY, TxnType.BANK)) txn.note?.let { LabelValue(if (txn.note?.startsWith("Card") == true) tr("কার্ড", "Card") else tr("হিসাব", "Account"), BanglaFormat.digits(it, lang)) }
+            else if (txn.type in setOf(TxnType.LOAN, TxnType.LOAN_REPAY, TxnType.SAVINGS, TxnType.SAVINGS_OUT)) txn.note?.let { LabelValue(planLabel(txn.type), it) }
             else if (txn.type == TxnType.REMITTANCE) txn.note?.let { LabelValue(tr("বিনিময়", "Exchange"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.BILL) txn.note?.let { LabelValue(tr("হিসাব নম্বর", "Account"), BanglaFormat.digits(it, lang)) }
             else if (txn.type == TxnType.PURCHASE) txn.note?.let { LabelValue(tr("কোড", "Code"), it, big = true, spoken = com.jumergeconflict.omnipay.agent.StoreTools.spell(it, lang)) }

@@ -14,6 +14,11 @@ import com.jumergeconflict.omnipay.data.Catalogue
 import com.jumergeconflict.omnipay.data.Charity
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Credit
+import com.jumergeconflict.omnipay.data.CreditFactor
+import com.jumergeconflict.omnipay.data.Loan
+import com.jumergeconflict.omnipay.data.Savings
+import com.jumergeconflict.omnipay.data.SavingsTerms
 import com.jumergeconflict.omnipay.data.Extras
 import com.jumergeconflict.omnipay.data.Limit
 import com.jumergeconflict.omnipay.data.Offer
@@ -36,6 +41,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -53,6 +60,14 @@ data class Snapshot(
     val agents: List<AgentLink> = emptyList(), val requests: List<AgentRequest> = emptyList(), val asks: List<MoneyRequest> = emptyList(),
     val extras: Extras = Extras(),
 )
+
+/** A loan offer or a new savings plan, waiting for its yes ([T]), or why there isn't one. */
+sealed interface PlanAnswer<out T> {
+    data class Ok<T>(val plan: T) : PlanAnswer<T>
+    /** [limit]: for "loan_limit", the most that may be borrowed. */
+    data class Refused(val reason: String, val limit: Long? = null) : PlanAnswer<Nothing>
+    data object Unreachable : PlanAnswer<Nothing>
+}
 
 sealed interface OrderAnswer {
     data class Ok(val order: Order) : OrderAnswer
@@ -111,6 +126,12 @@ interface Wallet {
     suspend fun cashIn(agent: String, amount: Long): Answer
     /** Money from a sample relative abroad, with the incentive. Once a day. [partner] null: any company. */
     suspend fun sampleRemittance(partner: String?): Answer
+    /** The credit score with its reasons, what can be borrowed and what savings can be opened. Null when it can't be had. */
+    suspend fun credit(): Credit?
+    /** An offer to borrow [amount] over [months]. Taking it is a payment draft of kind LOAN. */
+    suspend fun offerLoan(amount: Long, months: Int): PlanAnswer<Loan>
+    /** A new DPS or FDR ([type] "dps" or "fdr"). Its first deposit is a payment draft of kind SAVINGS. */
+    suspend fun openSavings(type: String, amount: Long, months: Int): PlanAnswer<Savings>
     suspend fun rename(name: String): Answer
     /** Back to the sample balance and history. */
     suspend fun reset(): Answer
@@ -211,6 +232,26 @@ class ServerWallet(private val backend: Backend) : Wallet {
     }
     override suspend fun cashIn(agent: String, amount: Long) = ask("v1/cash-in", buildJsonObject { put("agent", agent); put("amount_poisha", amount) })
     override suspend fun sampleRemittance(partner: String?) = ask("v1/remittance/sample", buildJsonObject { partner?.let { put("partner", it) } })
+    override suspend fun credit(): Credit? = quietly { credit(backend.call("v1/credit", null, WAIT)) }
+    override suspend fun offerLoan(amount: Long, months: Int) = plan({ loan(it) }) {
+        backend.call("v1/loans", buildJsonObject { put("amount_poisha", amount); put("months", months) }, WAIT)
+    }
+    override suspend fun openSavings(type: String, amount: Long, months: Int) = plan({ savings(it) }) {
+        backend.call("v1/savings", buildJsonObject { put("type", type); put("amount_poisha", amount); put("months", months) }, WAIT)
+    }
+
+    private suspend fun <T> plan(read: (JsonObject) -> T, call: suspend () -> JsonObject): PlanAnswer<T> = try {
+        PlanAnswer.Ok(read(call()))
+    } catch (e: HttpError) {
+        e.reason?.let { PlanAnswer.Refused(it, e.detail?.get("limit")?.jsonPrimitive?.longOrNull) } ?: PlanAnswer.Unreachable
+    } catch (_: IOException) {
+        PlanAnswer.Unreachable
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) {
+        PlanAnswer.Unreachable
+    }
+
     override suspend fun rename(name: String) = ask("v1/me/name", buildJsonObject { put("name", name) }, "PUT")
     override suspend fun reset() = ask("v1/me/reset", NOTHING)
     override suspend fun logOut() { try { backend.call("v1/me/logout", NOTHING, WAIT) } catch (_: IOException) {} catch (_: IllegalArgumentException) {} }
@@ -268,6 +309,42 @@ class ServerWallet(private val backend: Backend) : Wallet {
             code = j.maybe("code"), transactionId = j.maybe("transaction_id"), paidAt = j.maybe("paid_at")?.toLongOrNull(),
         )
 
+        private fun JsonObject.opt(key: String) = this[key]?.jsonPrimitive?.longOrNull
+
+        fun loan(j: JsonObject) = Loan(
+            j.text("id"), j.text("code"), j.number("principal"), j.number("months").toInt(), j.number("rate_permille").toInt(), j.number("interest"),
+            j.number("total"), j.number("instalment"), j.number("paid"), j.text("status"), j.opt("started_at"), j.opt("closed_at"),
+            payoff = j.opt("payoff") ?: 0, saved = j.opt("saved") ?: 0, dueNumber = j.opt("due_number")?.toInt() ?: 0, dueAt = j.opt("due_at"),
+            due = j.opt("due") ?: 0, overdue = j["overdue"]?.jsonPrimitive?.booleanOrNull == true,
+        )
+
+        fun savings(j: JsonObject) = Savings(
+            j.text("id"), j.text("code"), j.text("type"), j.number("amount"), j.number("months").toInt(), j.number("rate_permille").toInt(),
+            j.number("paid_count").toInt(), j.number("paid"), j.text("status"), j.number("maturity_value"), j.opt("started_at"), j.opt("closed_at"),
+            payout = j.opt("payout"), maturesAt = j.opt("matures_at"), profit = j.opt("profit") ?: 0, matured = j["matured"]?.jsonPrimitive?.booleanOrNull == true,
+            payoutNow = j.opt("payout_now") ?: 0, profitNow = j.opt("profit_now") ?: 0, nextDueAt = j.opt("next_due_at"),
+        )
+
+        private fun terms(j: JsonArray) = j.map { it.jsonObject.let { t -> t.number("months").toInt() to t.number("rate_permille").toInt() } }
+
+        fun credit(j: JsonObject): Credit {
+            val loan = j.getValue("loan").jsonObject
+            val next = loan["next"] as? JsonObject
+            val s = j.getValue("savings").jsonObject
+            return Credit(
+                j.number("score").toInt(), j.number("min").toInt(), j.number("max").toInt(), j.text("band"), j.text("band_bn"), j.text("band_en"),
+                j.each("factors") { f -> CreditFactor(f.text("key"), f.number("points").toInt(), f.number("max").toInt(), f.text("name_bn"), f.text("name_en"), f.text("said_bn"), f.text("said_en")) },
+                j.each("tips") { it.text("bn") to it.text("en") },
+                loan.number("limit"), loan.number("score_limit"), loan.getValue("active").jsonPrimitive.boolean, loan.number("min"),
+                loan.getValue("months").jsonArray.map { it.jsonPrimitive.int }, loan.number("rate_permille").toInt(),
+                next?.number("score")?.toInt(), next?.number("limit"),
+                SavingsTerms(
+                    s.getValue("dps_monthly").jsonArray.map { it.jsonPrimitive.long }, terms(s.getValue("dps").jsonArray), terms(s.getValue("fdr").jsonArray),
+                    s.number("fdr_min"), s.number("fdr_max"), s.number("most").toInt(), s.number("early_share_permille").toInt(),
+                ),
+            )
+        }
+
         private fun limit(j: JsonObject) = Limit(
             j.text("kind"), j.text("name_bn"), j.text("name_en"), j.number("per_payment"), j.number("day"), j.number("day_used"),
             j.number("day_count").toInt(), j.number("day_count_used").toInt(), j.number("month"), j.number("month_used"),
@@ -303,6 +380,8 @@ class ServerWallet(private val backend: Backend) : Wallet {
                 offers = j["offers"]?.let { j.each("offers") { o -> Offer(o.text("id"), o.text("bn"), o.text("en"), o.getValue("used").jsonPrimitive.boolean) } }.orEmpty(),
                 orders = j["orders"]?.let { j.each("orders", ::order) }.orEmpty(),
                 bank = (j["bank"] as? JsonObject)?.let { BankLink(it.text("phone"), it.text("name_bn"), it.text("name_en"), it.text("account"), it.text("card"), it.number("balance")) },
+                loans = j["loans"]?.let { j.each("loans", ::loan) }.orEmpty(),
+                savings = j["savings"]?.let { j.each("savings", ::savings) }.orEmpty(),
             ),
         )
 

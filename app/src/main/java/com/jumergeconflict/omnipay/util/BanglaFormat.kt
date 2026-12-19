@@ -68,6 +68,13 @@ object BanglaFormat {
         if (lang == Lang.BN) toBangla("${day.dayOfMonth} ${BN_MONTHS[day.monthValue - 1]} ${day.year}")
         else "${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} ${day.year}"
 
+    /** "১৮ জানুয়ারি" or "18 January": a day this year or next, where the year goes without saying. */
+    fun dayMonth(millis: Long, lang: Lang): String {
+        val day = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.of("Asia/Dhaka")).toLocalDate()
+        return if (lang == Lang.BN) toBangla("${day.dayOfMonth} ${BN_MONTHS[day.monthValue - 1]}")
+        else "${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}"
+    }
+
     /** Adds the Bangla object suffix: রহিমকে, but ০১৭…-কে. */
     fun ke(name: String): String = toBangla(name).let { if (it.lastOrNull() in '\u0981'..'\u09DF') "${it}কে" else "$it-কে" }
 

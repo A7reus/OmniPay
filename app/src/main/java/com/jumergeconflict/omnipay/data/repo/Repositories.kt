@@ -10,6 +10,9 @@ import com.jumergeconflict.omnipay.data.AppError
 import com.jumergeconflict.omnipay.data.Bill
 import com.jumergeconflict.omnipay.data.Biller
 import com.jumergeconflict.omnipay.data.Contact
+import com.jumergeconflict.omnipay.data.Credit
+import com.jumergeconflict.omnipay.data.Loan
+import com.jumergeconflict.omnipay.data.Savings
 import com.jumergeconflict.omnipay.data.Catalogue
 import com.jumergeconflict.omnipay.data.BankLink
 import com.jumergeconflict.omnipay.data.Banking
@@ -25,6 +28,7 @@ import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.data.db.OmniPayDb
 import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.net.OrderAnswer
+import com.jumergeconflict.omnipay.net.PlanAnswer
 import com.jumergeconflict.omnipay.net.Snapshot
 import com.jumergeconflict.omnipay.net.Wallet
 import com.jumergeconflict.omnipay.security.Draft
@@ -288,6 +292,31 @@ class BankingRepo(private val books: Books, private val whereabouts: Whereabouts
 
     suspend fun cashIn(agent: String, amount: Long): Answer = books.ask { cashIn(agent, amount) }
     suspend fun remittance(partner: String?): Answer = books.ask { sampleRemittance(partner) }
+}
+
+/**
+ * The sample credit score, loans and savings (the server's credit.py and savings.py). The score is asked for fresh each time: it
+ * changes with every payment. Taking a loan, repaying it and every savings deposit or closing is a payment draft, approved like any other.
+ */
+class CreditRepo(private val books: Books) {
+    val loans: Flow<List<Loan>> = books.extras.map { it.loans }
+    val savings: Flow<List<Savings>> = books.extras.map { it.savings }
+
+    /** The loan running now. */
+    fun loan() = books.extras.value.loans.firstOrNull { it.active }
+    fun plans() = books.extras.value.savings.filter { it.active }
+    fun plan(code: String) = plans().firstOrNull { it.code.equals(code.trim(), ignoreCase = true) || it.id == code }
+
+    suspend fun score(): Credit? = books.quick { credit() }
+    suspend fun offer(amount: Long, months: Int): PlanAnswer<Loan> = books.quick { offerLoan(amount, months) }
+    suspend fun open(type: String, amount: Long, months: Int): PlanAnswer<Savings> = books.quick { openSavings(type, amount, months) }
+}
+
+/** Null when it worked. */
+fun <T> PlanAnswer<T>.error(): AppError? = when (this) {
+    is PlanAnswer.Ok -> null
+    is PlanAnswer.Refused -> if (reason == "loan_limit" && limit != null) Errors.loanLimit(limit) else Errors.refused(reason)
+    PlanAnswer.Unreachable -> Errors.NO_SERVER
 }
 
 /** Null when it worked. */

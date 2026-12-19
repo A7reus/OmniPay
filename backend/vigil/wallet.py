@@ -91,7 +91,7 @@ def delete(c: db.Connection, owner: str) -> None:
     c.execute("DELETE FROM wallets WHERE owner = %s", (owner,))  # its entries and notices go with it. Connected agents stay
     c.execute("UPDATE held SET status = 'returned', settled_at = now() WHERE owner = %s AND status = 'held'", (owner,))  # the balance starts again anyway
     asks.forget(c, owner)
-    for table in ("favourites", "schedules", "rewards", "orders", "bank_links"):  # a fresh start earns the cashback again, and a fresh bank balance
+    for table in ("favourites", "schedules", "rewards", "orders", "bank_links", "loans", "savings"):  # a fresh start earns the cashback again, and a fresh bank
         c.execute(f"DELETE FROM {table} WHERE owner = %s", (owner,))
 
 
@@ -113,7 +113,7 @@ def agent_requests(c: db.Connection, owner: str) -> list[dict]:
 
 def snapshot(c: db.Connection, my: Me) -> dict:
     """Everything the app shows about the account, in one answer."""
-    from vigil import asks, banking, bills, favourites, limits, offers, schedules, store
+    from vigil import asks, banking, bills, credit, favourites, limits, offers, savings, schedules, store
     ensure(c, my.owner, my.phone)
     give_back(c, my.owner)
 
@@ -136,10 +136,17 @@ def snapshot(c: db.Connection, my: Me) -> dict:
         "offers": offers.listed(c, my.owner),
         "orders": store.listed(c, my.owner),
         "bank": banking.shown(c, my.owner),
+        "loans": credit.listed(c, my.owner),
+        "savings": savings.listed(c, my.owner),
     }
 
 
 # ---- Paying ----
+
+# Money between the wallet and the owner's own Kadam Bank account, loan or savings. Those that bring money in are INCOMING.
+OWN_BANK = ("add_money", "bank", "loan", "loan_repay", "savings", "savings_out")
+INCOMING = ("add_money", "loan", "savings_out")
+
 
 def needs_strong(amount_poisha: int) -> bool:
     """A face can be fooled more easily than a PIN or a finger, so it isn't enough for a large payment."""
@@ -156,7 +163,7 @@ def on_omnipay(c: db.Connection, my: Me, phone: str) -> bool:
 def assess(c: db.Connection, model: risk.Model, my: Me, receiver: str, amount_poisha: int, kind: str, device_id: str, ref: str | None = None) -> dict:
     """Judges a payment before it happens and keeps the check. Nothing here changes anyone's record. A payment needs the id this returns.
     [ref] is what it settles: a request for money or a bill. "held" says the receiver has no OmniPay account yet, so the money would wait."""
-    if kind in ("add_money", "bank"):  # between the owner's own wallet and bank account: nobody else to be tricked into paying
+    if kind in OWN_BANK:  # between the owner's own wallet and their bank: nobody else to be tricked into paying
         features, result = {}, {"level": "safe", "score": 0.0, "reasons": [], "message": risk.speech("safe", [])}
     else:
         features = compute(db.history(c, my.phone, receiver), now=time.time(), amount=amount_poisha / 100, receiver=receiver,
@@ -184,7 +191,7 @@ def refusal(c: db.Connection, my: Me, kind: str, other: str, amount: int, level:
         return "blocked"
     if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
         return "recharge_limit"
-    if amount > RULE["max_taka"] * 100:
+    if amount > RULE["max_taka"] * 100 and kind != "savings_out":  # the owner's own savings come back whole
         return "limit"
     if kind != "recharge" and other == my.phone:
         return "self"
@@ -242,7 +249,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
              accepted_risk: bool = False, agent: str | None = None) -> dict:
     """The one way money moves, for the app's own payments and for those an AI agent asked for (agents.py). Raises 409 with the reason.
     Money sent to a number without OmniPay waits for it (see give_back and claim). AI agents may only pay OmniPay accounts."""
-    from vigil import asks, banking, bills, offers, push, schedules, store  # here, because they use this module too
+    from vigil import asks, banking, bills, credit, offers, push, savings, schedules, store  # here, because they use this module too
     a = c.execute(
         "SELECT *, created_at > now() - interval '5 minutes' AS fresh, coalesce(approved_at > now() - interval '2 minutes', false) AS approved "
         "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
@@ -284,8 +291,10 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         name_bn, name_en, note = order["seller_bn"], order["seller_en"], order["code"]
     if charity:
         name_bn, name_en = charity.name_bn, charity.name_en
+    if kind in OWN_BANK and other != banking.BANK.phone:
+        raise _no("bank_changed")
     if kind in ("add_money", "bank"):
-        if other != banking.BANK.phone or not (ref or "").startswith("bank:"):
+        if not (ref or "").startswith("bank:"):
             raise _no("bank_changed")
         name_bn, name_en = banking.BANK.name_bn, banking.BANK.name_en
         note = banking.note(c, my.owner, ref.split(":", 1)[1])
@@ -295,7 +304,14 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     if agent_shop:
         name_bn, name_en = agent_shop.name_bn, agent_shop.name_en
     charge = banking.fee(amount) if agent_shop else 0
-    incoming = kind == "add_money"  # the only kind that fills the wallet, from the owner's own bank account
+    incoming = kind in INCOMING  # money from the owner's own bank account, a loan or savings
+    plan_news = None
+    if kind in ("loan", "loan_repay", "savings", "savings_out"):  # the loan or plan changes in the same transaction as the money
+        if not (ref or "").startswith(("loan:", "savings:")):
+            raise _no("loan_changed" if kind.startswith("loan") else "savings_changed")
+        ident = _new_id()
+        note, plan_news = credit.settle(c, my, kind, ref, amount, ident) if kind.startswith("loan") else savings.settle(c, my, kind, ref, amount)
+        name_bn, name_en = banking.BANK.name_bn, banking.BANK.name_en
 
     # Another OmniPay user gets the money. The demo account's money never reaches a real account.
     payee = not my.demo and not held and kind in ("send", "payment") and on_omnipay(c, my, other)
@@ -304,7 +320,8 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         ensure(c, owner, owners[owner])
     c.execute("SELECT 1 FROM wallets WHERE owner = ANY(%s) ORDER BY owner FOR UPDATE", (list(owners),))
     if incoming:
-        banking.take(c, my.owner, amount)
+        if kind == "add_money":
+            banking.take(c, my.owner, amount)
         c.execute("UPDATE wallets SET balance = balance + %s WHERE owner = %s", (amount, my.owner))
     elif not c.execute("UPDATE wallets SET balance = balance - %s WHERE owner = %s AND balance >= %s", (amount + charge, my.owner, amount + charge)).rowcount:
         raise _no("balance")
@@ -314,10 +331,14 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     for phone in sorted({my.phone, other}):
         db.ensure_account(c, phone)
     c.execute("INSERT INTO devices (phone, device_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (my.phone, a["device_id"]))
+    if not plan_news:
+        ident = _new_id()
     while not c.execute(  # the fraud record, which every later check looks at
             "INSERT INTO transactions (id, sender, receiver, amount_poisha, kind, assessment_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-            (ident := _new_id(), *((other, my.phone) if incoming else (my.phone, other)), amount, kind, a["id"])).rowcount:
-        pass
+            (ident, *((other, my.phone) if incoming else (my.phone, other)), amount, kind, a["id"])).rowcount:
+        if plan_news:  # the loan already knows this id. A clash is one in a billion: say so rather than leave it pointing at nothing
+            raise _no("try_again")
+        ident = _new_id()
 
     bn, en = money(amount)
     number = other.translate(_BN)
@@ -325,7 +346,9 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     _entry(c, my.owner, ident, {"send": "sent"}.get(kind, kind), name_bn, name_en, other, amount, note, status="held" if held else "done")
     if charge:  # the agent's fee, as its own line, so the cash and the charge are both plain to see
         _entry(c, my.owner, f"{ident}F", "fee", "ক্যাশ আউট চার্জ", "Cash out charge", other, charge, None, at=datetime.now(timezone.utc))
-    if kind == "add_money":
+    if plan_news:
+        notice(c, my.owner, *plan_news)
+    elif kind == "add_money":
         notice(c, my.owner, "অ্যাড মানি সফল", "Money added", f"{name_bn}, {banking.source_name(c, my.owner, ref.split(':', 1)[1])[0]} থেকে {bn} আপনার OmniPay-তে এসেছে",
                f"{en} added from {name_en}, {banking.source_name(c, my.owner, ref.split(':', 1)[1])[1]}")
     elif kind == "bank":

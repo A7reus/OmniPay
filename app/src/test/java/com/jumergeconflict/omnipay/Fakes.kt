@@ -212,6 +212,10 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     /** The sample bank account: last digits and balance. */
     var bank = BankLink("01593000701", "কদম ব্যাংক", "Kadam Bank", "4721", "9012", 1_00_000_00)
     var remittedToday = false
+    /** The credit score as the server would say it; whether a loan runs is worked out from [loans]. */
+    var credit = CREDIT
+    val loans = mutableListOf<com.jumergeconflict.omnipay.data.Loan>()
+    val plans = mutableListOf<com.jumergeconflict.omnipay.data.Savings>()
     /** What a refusal would say, for the next schedule, favourite or payment call. */
     var refuse: String? = null
 
@@ -222,7 +226,7 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             favourites.filterKeys { f -> SeedData.contacts.none { it.phone == f } }.map { (phone, n) -> Contact("fav:$phone", n.first, n.second, phone, onOmniPay = onOmniPay(phone), favourite = true) }
         return Snapshot(
             Account(nameBn = me?.name ?: SeedData.account.nameBn, nameEn = me?.name ?: SeedData.account.nameEn, phone = phone, balance = balance), txns, notices, contacts, agents, requests.toList(), asks.toList(),
-            Extras(schedules.toList(), limits, offers, orders.filter { it.paid }, bank),
+            Extras(schedules.toList(), limits, offers, orders.filter { it.paid }, bank, loans.filter { it.status != "offered" }, plans.filter { it.status != "new" }),
         )
     }
     private fun onOmniPay(phone: String) = phone in accounts || SeedData.contacts.any { it.phone == phone && it.onOmniPay != false }
@@ -234,9 +238,12 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         if (!online) return Answer.Unreachable
         val txn = done.getOrPut(draft.id) {
             refuse?.let { refuse = null; return Answer.Refused(it) }
+            plan(draft)?.let { return Answer.Refused(it) }
             if (draft.kind == DraftKind.ADD_MONEY) {
                 if (draft.amount > bank.balance) return Answer.Refused("bank_balance")
                 bank = bank.copy(balance = bank.balance - draft.amount)
+                balance += draft.amount
+            } else if (draft.kind.incoming) {
                 balance += draft.amount
             } else {
                 if (draft.total > balance) return Answer.Refused("balance")
@@ -247,6 +254,7 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
             paid += draft
             val type = when (draft.kind) { DraftKind.SEND -> TxnType.SENT; DraftKind.RECHARGE -> TxnType.RECHARGE; DraftKind.QR_PAYMENT -> TxnType.PAYMENT; DraftKind.BILL -> TxnType.BILL; DraftKind.PURCHASE -> TxnType.PURCHASE; DraftKind.DONATION -> TxnType.DONATION
                 DraftKind.ADD_MONEY -> TxnType.ADD_MONEY; DraftKind.BANK -> TxnType.BANK; DraftKind.CASH_OUT -> TxnType.CASH_OUT
+                DraftKind.LOAN -> TxnType.LOAN; DraftKind.LOAN_REPAY -> TxnType.LOAN_REPAY; DraftKind.SAVINGS -> TxnType.SAVINGS; DraftKind.SAVINGS_OUT -> TxnType.SAVINGS_OUT
                 DraftKind.GROUP -> error("a group is paid one by one") }
             var note = draft.note
             draft.order?.let { o ->
@@ -268,6 +276,76 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
         if (lostAnswers > 0) { lostAnswers--; return Answer.Unreachable }
         return Answer.Ok(now(), txn)
     }
+    /** The loan or savings side of a payment, as the server's credit.py and savings.py do it. A refusal's reason, or null. */
+    private fun plan(d: Draft): String? {
+        val now = System.currentTimeMillis()
+        val month = 30 * 86_400_000L
+        d.loan?.let { offer ->
+            val i = loans.indexOfFirst { it.id == offer.id }.takeIf { it >= 0 } ?: return "loan_changed"
+            val l = loans[i]
+            if (d.kind == DraftKind.LOAN) {
+                if (l.status != "offered" || loans.any { it.active }) return "loan_changed"
+                val perMonth = l.interest / l.months
+                loans[i] = l.copy(status = "active", startedAt = now, payoff = l.principal + perMonth, due = minOf(l.instalment, l.principal + perMonth), dueNumber = 1, dueAt = now + month)
+            } else {
+                if (!l.active) return "loan_changed"
+                if (d.amount > l.payoff) return "loan_amount"
+                val done = d.amount == l.payoff
+                val left = l.payoff - d.amount
+                loans[i] = l.copy(paid = l.paid + d.amount, status = if (done) "repaid" else "active", payoff = left, due = minOf(l.instalment, left), dueNumber = l.dueNumber + 1)
+            }
+        }
+        d.savings?.let { s ->
+            val i = plans.indexOfFirst { it.id == s.id }.takeIf { it >= 0 } ?: return "savings_changed"
+            val p = plans[i]
+            if (d.kind == DraftKind.SAVINGS_OUT) {
+                if (!p.active || d.amount != p.payoutNow) return "savings_changed"
+                plans[i] = p.copy(status = "closed", payout = d.amount, closedAt = now)
+            } else {
+                if (d.amount != p.amount || (p.active && !p.dps)) return "savings_changed"
+                if (p.full) return "savings_done"
+                val count = p.paidCount + 1
+                plans[i] = p.copy(
+                    status = "active", paidCount = count, paid = p.paid + d.amount, payoutNow = p.paid + d.amount, startedAt = p.startedAt ?: now,
+                    maturesAt = (p.startedAt ?: now) + p.months * month, nextDueAt = if (p.dps && count < p.months) (p.startedAt ?: now) + count * month else null,
+                )
+            }
+        }
+        return null
+    }
+
+    override suspend fun credit(): com.jumergeconflict.omnipay.data.Credit? {
+        asked++
+        if (!online) return null
+        val running = loans.any { it.active }
+        return credit.copy(loanActive = running, loanLimit = if (running) 0 else credit.scoreLimit)
+    }
+    override suspend fun offerLoan(amount: Long, months: Int): com.jumergeconflict.omnipay.net.PlanAnswer<com.jumergeconflict.omnipay.data.Loan> {
+        asked++
+        if (!online) return com.jumergeconflict.omnipay.net.PlanAnswer.Unreachable
+        if (months !in credit.loanMonths) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("loan_term")
+        if (loans.any { it.active }) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("loan_active")
+        if (amount < credit.loanMin) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("loan_min")
+        if (amount > credit.scoreLimit) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("loan_limit", credit.scoreLimit)
+        val l = com.jumergeconflict.omnipay.data.Loan.quote(amount, months, credit.loanRatePermille).copy(id = "loan${loans.size + 1}", code = "LOAN0${loans.size + 1}", status = "offered")
+        loans += l
+        return com.jumergeconflict.omnipay.net.PlanAnswer.Ok(l)
+    }
+    override suspend fun openSavings(type: String, amount: Long, months: Int): com.jumergeconflict.omnipay.net.PlanAnswer<com.jumergeconflict.omnipay.data.Savings> {
+        asked++
+        if (!online) return com.jumergeconflict.omnipay.net.PlanAnswer.Unreachable
+        val terms = credit.savings
+        val rate = (if (type == "dps") terms.dps else terms.fdr).firstOrNull { it.first == months }?.second ?: return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("savings_term")
+        if (type == "dps" && amount !in terms.dpsMonthly) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("savings_amount")
+        if (type == "fdr" && amount < terms.fdrMin) return com.jumergeconflict.omnipay.net.PlanAnswer.Refused("fdr_min")
+        val p = com.jumergeconflict.omnipay.data.Savings(
+            "plan${plans.size + 1}", "PLAN0${plans.size + 1}", type, amount, months, rate, 0, 0, "new",
+            com.jumergeconflict.omnipay.data.Savings.promised(type == "dps", amount, months, rate),
+        )
+        plans += p
+        return com.jumergeconflict.omnipay.net.PlanAnswer.Ok(p)
+    }
+
     override suspend fun markRead(ids: List<Long>?) = answer { notices = notices.map { if (ids == null || it.id in ids) it.copy(read = true) else it } }
     override suspend fun lookup(phones: List<String>): Set<String>? {
         lookups++
@@ -362,6 +440,17 @@ class FakeWallet(private val identity: FakeIdentity = FakeIdentity()) : Wallet {
     override suspend fun openDemo() = answer()
 }
 
+val CREDIT = com.jumergeconflict.omnipay.data.Credit(
+    556, 300, 900, "fair", "মোটামুটি", "fair",
+    listOf(
+        com.jumergeconflict.omnipay.data.CreditFactor("history", 29, 80, "কত দিনের লেনদেন", "History", "২৯ দিন ধরে OmniPay ব্যবহার করছেন", "29 days of history"),
+        com.jumergeconflict.omnipay.data.CreditFactor("savings", 0, 80, "সঞ্চয়", "Savings", "কোনো সঞ্চয় চালু নেই", "No savings plan"),
+    ),
+    listOf("একটা DPS বা FDR খুলুন।" to "Open a DPS or an FDR."),
+    5_000_00, 5_000_00, false, 500_00, listOf(1, 3, 6), 90, 620, 10_000_00,
+    com.jumergeconflict.omnipay.data.SavingsTerms(listOf(500_00, 1_000_00, 2_000_00, 5_000_00), listOf(6 to 60, 12 to 70, 24 to 75), listOf(3 to 65, 6 to 70, 12 to 80), 5_000_00, 25_000_00, 5, 500),
+)
+
 val BANKING = Banking(
     "01593000701", "কদম ব্যাংক", "Kadam Bank",
     listOf(
@@ -392,9 +481,10 @@ class FakeShield(var risk: Risk? = Risk(RiskLevel.SAFE, assessmentId = "a1")) : 
     var lastSchedule: String? = null
     var lastOrder: String? = null
     var lastSource: String? = null
+    var lastPlan: String? = null
     val assessed = mutableListOf<String>()
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?): Risk? {
-        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; lastOrder = orderId; lastSource = source; assessed += phone
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?, plan: String?): Risk? {
+        lastRequest = requestId; lastBill = bill; lastSchedule = scheduleId; lastOrder = orderId; lastSource = source; lastPlan = plan; assessed += phone
         return risk?.let {
             when {
                 kind == DraftKind.SEND && phone in held -> it.copy(heldDays = 7)

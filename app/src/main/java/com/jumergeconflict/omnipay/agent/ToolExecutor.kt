@@ -77,6 +77,7 @@ class ToolExecutor(
     private val everydayRepo: EverydayRepo,
     private val storeRepo: StoreRepo,
     private val bankingRepo: com.jumergeconflict.omnipay.data.repo.BankingRepo,
+    private val creditRepo: com.jumergeconflict.omnipay.data.repo.CreditRepo,
     private val settings: SettingsRepo,
     private val session: SessionRepo,
     private val drafts: DraftManager,
@@ -347,10 +348,11 @@ class ToolExecutor(
 
     /** Add money, transfer to bank, cash out and in, agents and remittance. */
     val banking = BankingTools(this, bankingRepo, account, drafts, ui)
+    val credit = CreditTools(this, creditRepo, bankingRepo, account, drafts)
 
     private val all: Map<String, Handler> =
         navigation + voice + accountTools + transactionTools + sendTools + fraudTools + rechargeTools + requestTools + billTools + qrTools +
-            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers + store.handlers + banking.handlers
+            biometricTools + agentTools + notificationTools + settingsTools + helpTools + everyday.handlers + store.handlers + banking.handlers + credit.handlers
 
     val toolNames: Set<String> get() = all.keys
 
@@ -395,6 +397,8 @@ class ToolExecutor(
                             "Collect ${money(t.amount)} in cash from ${t.name(lang)}. The charge was ${money(fee)}, ${money(t.amount + fee)} in all.",
                         )
                     }
+                    draft != null && draft.kind in setOf(DraftKind.LOAN, DraftKind.LOAN_REPAY, DraftKind.SAVINGS, DraftKind.SAVINGS_OUT) ->
+                        CreditTools.done(draft.kind, t.amount, draft.savings, creditRepo.loan(), lang)
                     t.status == TxnStatus.HELD -> lang.pick(
                         "${BanglaFormat.ke(t.nameBn)} ${money(t.amount)} পাঠানো হয়েছে। ওনার OmniPay খোলা পর্যন্ত টাকাটা অপেক্ষা করবে। মেসেজ দিয়ে জানাতে চাইলে বলুন \"ওনাকে জানাও\"।",
                         "Sent ${money(t.amount)} to ${t.name(lang)}. It waits until they join OmniPay. To text them about it, say \"tell them\".",
@@ -991,6 +995,7 @@ internal class Args(private val json: JsonObject) {
     fun str(key: String): String? = (json[key] as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
     fun num(key: String): Double? = str(key)?.let { BanglaFormat.toLatin(it).replace(",", "").toDoubleOrNull() }?.takeIf { it.isFinite() }
     fun money(key: String): Long? = num(key)?.takeIf { it > 0 && it < 1e9 }?.let { Math.round(it * 100) }
+    fun int(key: String): Int? = num(key)?.takeIf { it > 0 && it < 1000 && it == Math.floor(it) }?.toInt()
     fun bool(key: String): Boolean? = when (str(key)?.lowercase()) { "true", "on", "1" -> true; "false", "off", "0" -> false; else -> null }
     fun lang(key: String): Lang? = Lang.entries.firstOrNull { it.code == str(key)?.lowercase() }
     fun strings(key: String): List<String> = (json[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()

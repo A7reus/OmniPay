@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.14.0 (2026-12-19)
+
+### New
+- **Credit score.** The ক্রেডিট (Credit) tab is no longer "coming soon". It shows a score from 300 to 900, worked out from your own OmniPay history, with each part of it in plain words and what would raise it most ("আমার ক্রেডিট স্কোর কত?").
+- **Loans** from the sample bank, কদম ব্যাংক (Kadam Bank), for 1, 3 or 6 months at 9% a year, up to what your score allows ("৫০০০ টাকা লোন নেব ৩ মাসের জন্য"). The read-back says the total and the monthly instalment before the yes and the identity check. Repaying early costs less, since interest is only for the months started. Repaying a loan raises the score; an overdue instalment lowers it.
+- **Savings:** a DPS (the same deposit every month, each one asked for and approved) or an FDR (one deposit for a fixed time), with profit by the day. Closing one brings the money back, with half the profit earned so far if it's before the end ("মাসে ১০০০ টাকার ডিপিএস খুলব ১২ মাসের জন্য", "আমার সঞ্চয়").
+- All services has a new group, ক্রেডিট আর সঞ্চয় (Credit and savings).
+
+### Changed
+- Activity and receipts show the loan or savings plan each entry belongs to.
+
 ## 0.13.0 (2026-12-18)
 
 ### New

@@ -39,11 +39,11 @@ interface FraudShield {
     /**
      * Null when the check didn't work. Then nothing can be paid, because silence would sound like "safe".
      * [requestId]: the payment answers someone's request for money. [bill]: it pays that bill. [orderId]: the order a purchase pays.
-     * [source]: "account" or "card", where added money comes from.
+     * [source]: "account" or "card", where added money comes from. [plan]: the loan or savings plan it takes, repays, fills or closes.
      */
     suspend fun assess(
         kind: DraftKind, phone: String, amount: Long, requestId: String? = null, bill: Bill? = null, scheduleId: String? = null, orderId: String? = null,
-        source: String? = null,
+        source: String? = null, plan: String? = null,
     ): Risk?
     /** What others have reported about a number. Null when it can't be looked up. */
     suspend fun lookUp(phone: String): Risk?
@@ -51,7 +51,7 @@ interface FraudShield {
 }
 
 class VigilClient(private val backend: Backend, private val deviceId: String) : FraudShield {
-    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?): Risk? = attempt {
+    override suspend fun assess(kind: DraftKind, phone: String, amount: Long, requestId: String?, bill: Bill?, scheduleId: String?, orderId: String?, source: String?, plan: String?): Risk? = attempt {
         val body = buildJsonObject {
             put("receiver", phone); put("amount_poisha", amount); put("device_id", deviceId)
             put("kind", kind.server)
@@ -59,6 +59,7 @@ class VigilClient(private val backend: Backend, private val deviceId: String) : 
             scheduleId?.let { put("schedule_id", it) }
             orderId?.let { put("order_id", it) }
             source?.let { put("source", it) }
+            plan?.let { put("plan_id", it) }
             bill?.let { b -> put("bill", buildJsonObject { put("biller", b.biller.key); put("account", b.account) }) }
         }
         try {
