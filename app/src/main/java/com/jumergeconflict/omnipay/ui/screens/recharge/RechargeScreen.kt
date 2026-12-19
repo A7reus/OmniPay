@@ -1,5 +1,11 @@
 package com.jumergeconflict.omnipay.ui.screens.recharge
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import com.jumergeconflict.omnipay.ui.components.Keypad
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.selection.selectableGroup
 import com.jumergeconflict.omnipay.ui.components.PickChip
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -79,20 +85,23 @@ private fun RechargeForm(state: PayFlowState, vm: PaymentFlowViewModel, myNumber
         PlainButton(tr("আমার নম্বর ব্যবহার করুন", "Use my number"), { number = myNumber; picked = null })
 
         Text(tr("অপারেটর", "Operator"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PhoneOperator.entries.forEach { PickChip(lang.pick(it.bn, it.en), operator == it, { picked = it }) }
         }
 
         Text(tr("টাকার পরিমাণ", "Amount"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(20L, 50L, 100L, 200L, 500L).forEach { v ->
-                PickChip(BanglaFormat.money(v * 100, lang), BanglaFormat.parseAmount(amount) == v * 100, { amount = BanglaFormat.digits("$v", lang) })
+                PickChip(BanglaFormat.money(v * 100, lang), BanglaFormat.parseAmount(amount) == v * 100, { amount = "$v" })
             }
         }
-        OutlinedTextField(
-            amount, { amount = it.take(7) }, Modifier.fillMaxWidth(), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true, prefix = { Text("৳") },
-            label = { Text(tr("অন্য পরিমাণ (২০–১,০০০)", "Other amount (20–1,000)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        // Any other amount on the same keys as every other flow, not the phone's keyboard.
+        Text(tr("অন্য পরিমাণ (২০–১,০০০)", "Other amount (20–1,000)"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "৳" + BanglaFormat.digits(amount.ifEmpty { "0" }, lang), Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
         )
+        Keypad(amount, { if (it.isEmpty() || Regex("""\d{1,4}""").matches(it)) amount = it.trimStart('0') }, point = false)
         ErrorText(state.error?.text(lang))
         PrimaryButton(tr("পরের ধাপ", "Next"), { vm.recharge(number, operator, amount) }, enabled = number.isNotBlank() && amount.isNotBlank(), loading = state.busy)
     }

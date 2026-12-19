@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.bills
 
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -93,7 +94,7 @@ private fun BillForm(state: PayFlowState, vm: PaymentFlowViewModel, me: Account?
 
     Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
         Text(tr("কোম্পানি", "Company"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Biller.entries.forEach { b ->
                 PickChip("${lang.pick(b.kindBn, b.kindEn)}: ${b.name(lang)}", biller == b, { biller = b; vm.forgetBill() })
             }

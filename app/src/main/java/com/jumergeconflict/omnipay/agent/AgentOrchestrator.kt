@@ -17,7 +17,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-data class AgentReply(val text: String, val expectsReply: Boolean = false)
+/** [locks]: the reply is to locking the app (or logging out), so it is spoken even though the app is now locked. Nothing else is. */
+data class AgentReply(val text: String, val expectsReply: Boolean = false, val locks: Boolean = false)
 
 /** One user utterance in, one spoken reply out, with tool calls (and their cards) in between. */
 class AgentOrchestrator(
@@ -44,6 +45,7 @@ class AgentOrchestrator(
         val contents = mutableListOf(textTurn("user", utterance))
         var lastSay: String? = null
         var toolsRan = false
+        var locks = false
         var answer: String? = null
 
         try {
@@ -61,6 +63,7 @@ class AgentOrchestrator(
                 val responses = reply.calls.map { call ->
                     val result = tools.execute(call.name, call.args, turn)
                     toolsRan = true
+                    locks = locks || result.locks
                     result.card?.let(onCard)
                     result.say?.let { lastSay = it }
                     if (result.final || (quick && result.quick)) final = result.say
@@ -84,7 +87,7 @@ class AgentOrchestrator(
         val text = answer ?: lastSay ?: lang.pick("বুঝতে পারিনি, আবার বলুন।", "I didn't get that. Please say it again.")
         if (contents.last()["role"] != JsonPrimitive("model")) contents += textTurn("model", text)
         remember(contents)
-        AgentReply(text, expectsReply = pending.current.value != null || text.trimEnd().endsWith("?"))
+        AgentReply(text, expectsReply = pending.current.value != null || text.trimEnd().endsWith("?"), locks = locks)
     }
 
     /** The Confirm / Cancel buttons and a bare spoken yes / no end up in the same place. */
@@ -108,7 +111,8 @@ class AgentOrchestrator(
             Affirmation.isYes(utterance) -> resolveLocked(action, true, utterance, onCard)
             Affirmation.isNo(utterance) -> resolveLocked(action, false, utterance, onCard)
             else -> {
-                // The user moved on, so a later bare "yes" no longer means this action.
+                // The user moved on, so a later bare "yes" no longer means this action. Nor can the model confirm it afterwards: a yes may
+                // only answer OmniPay's own read-back (see confirm_transaction), so the model drafts it again and the app reads it back again.
                 pending.clear(action)
                 null
             }
@@ -132,7 +136,7 @@ class AgentOrchestrator(
         val text = result.say.orEmpty()
         remember(listOf(textTurn("user", userText), textTurn("model", text)))
         // A risky payment asks once more, and paying a request reads the payment back: keep listening.
-        return AgentReply(text, expectsReply = result.error == Errors.RISK_SECOND_YES || pending.current.value != null)
+        return AgentReply(text, expectsReply = result.error == Errors.RISK_SECOND_YES || pending.current.value != null, locks = result.locks)
     }
 
     private suspend fun offline(utterance: String, onCard: (AssistantCard) -> Unit): AgentReply {
@@ -140,7 +144,7 @@ class AgentOrchestrator(
         if (command != null) {
             val result = tools.execute(command.tool, command.args, TurnContext(userSaidYes = false))
             result.card?.let(onCard)
-            return AgentReply(result.say.orEmpty(), expectsReply = pending.current.value != null)
+            return AgentReply(result.say.orEmpty(), expectsReply = pending.current.value != null, locks = result.locks)
         }
         return AgentReply(
             lang.pick(

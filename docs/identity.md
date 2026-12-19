@@ -37,7 +37,9 @@ Code: `security/Sim.kt` (`SimProof`, `AndroidSimCards`), `ui/screens/auth/SimScr
 
 Each proof for a payment counts for that payment only. A group send (up to 7 people) is proved once for all of its payments, named one by one, and a face alone isn't enough when they add up to ৳5,000. A login lasts 24 hours on the server, and the app locks after two minutes in the background.
 
-Limits: 5 wrong PINs lock the PIN for 15 minutes. After 10 refused faces in a row, the face stays off until the PIN or fingerprint is used. The numbers are in `backend/thresholds.yaml`.
+**Changing how the account is proved needs more than a face.** A new PIN, a new face, adding or removing the fingerprint, and deleting the account all need the PIN or this phone's fingerprint from the last 10 minutes. A face login is enough to use the account and pay under ৳5,000, but not to lock the owner out of it. Someone who forgot the PIN and has no fingerprint needs the team to reset the account.
+
+Limits: 5 wrong PINs lock the PIN for 15 minutes. Wrong PINs on the owner's own logged-in phone are counted apart from those on other phones, so a stranger who knows the number can't lock the owner out. After 10 refused faces in a row, the face stays off until the PIN or fingerprint is used. The numbers are in `backend/thresholds.yaml`.
 
 ## Where it is
 

@@ -16,6 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UtilTest {
+    @Test fun `every kind of money is under exactly one Activity filter`() {
+        val parts = com.jumergeconflict.omnipay.ui.screens.activities.ACTIVITY_FILTERS.drop(1) // after All
+        com.jumergeconflict.omnipay.data.TxnType.entries.forEach { t -> assertEquals("$t", 1, parts.count { t in it.types }) }
+    }
+
     @Test fun `money uses Bangla digits and Indian grouping`() {
         assertEquals("৳১২,৪৫০.৭৫", BanglaFormat.money(12_450_75, Lang.BN))
         assertEquals("৳12,450.75", BanglaFormat.money(12_450_75, Lang.EN))
@@ -98,6 +103,13 @@ class UtilTest {
             .forEach { assertFalse(it, Affirmation.isYes(it)) }
         listOf("না", "বাতিল করো", "cancel it", "না থাক").forEach { assertTrue(it, Affirmation.isNo(it)) }
         listOf("না করিমকে পাঠাও", "না, ৬০০ টাকা", "হ্যাঁ").forEach { assertFalse(it, Affirmation.isNo(it)) }
+    }
+
+    @Test fun `fix it and questions are not a yes`() {
+        listOf("ঠিক করে দাও", "ঠিক করো", "is that right?", "is that right", "right?", "ঠিক আছে কি", "ঠিক আছে?", "কত টাকা? ঠিক আছে", "what, okay")
+            .forEach { assertFalse(it, Affirmation.isYes(it)) }
+        listOf("no?", "না কেন").forEach { assertFalse(it, Affirmation.isNo(it)) }
+        listOf("ঠিক", "yes it is", "that's right").forEach { assertTrue(it, Affirmation.isYes(it)) }
     }
 
     @Test fun `a yes or no in the user's own words still counts`() {

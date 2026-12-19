@@ -93,6 +93,16 @@ def test_money_received_reaches_the_receiver(client, google):
     assert all(isinstance(v, str) for v in message["data"].values())  # FCM data must be strings
 
 
+def test_a_logged_out_phone_hears_nothing(client, google):
+    sign_up(client)
+    friend = logged_in(client, FRIEND, "Friend")
+    client.put("/v1/me/push-token", headers=friend, json={"token": TOKEN})
+    client.post("/v1/me/logout", headers=friend)
+    pay(client, approved(client, FRIEND, 750))
+    time.sleep(0.5)
+    assert google == []
+
+
 def test_an_agent_request_reaches_the_owner(client, google, monkeypatch):
     from vigil.config import RULES
     monkeypatch.setitem(RULES["agents"], "wait_seconds", 0)

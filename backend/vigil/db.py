@@ -64,6 +64,11 @@ ALTER TABLE installs  -- the account this phone is logged in to, and its fingerp
   ADD COLUMN IF NOT EXISTS challenge TEXT, ADD COLUMN IF NOT EXISTS challenge_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS demo BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE installs ADD COLUMN IF NOT EXISTS push_token TEXT;  -- where Firebase delivers this phone's notifications (push.py)
+-- How this phone last proved who it is (people.py: changing the PIN, face or fingerprint needs the PIN or the fingerprint), and its own
+-- wrong tries, so a stranger who knows the number can't lock the owner's own phone out.
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS paid_id TEXT;  -- the payment it became, so a retry returns it (wallet.transfer)
+ALTER TABLE installs ADD COLUMN IF NOT EXISTS verified_by TEXT, ADD COLUMN IF NOT EXISTS pin_fails INT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS face_fails INT NOT NULL DEFAULT 0;
 ALTER TABLE assessments  -- whose payment it is, and when they approved it
   ADD COLUMN IF NOT EXISTS owner TEXT, ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS approved_by TEXT;
 CREATE INDEX IF NOT EXISTS transactions_assessment ON transactions (assessment_id);

@@ -12,6 +12,7 @@ import com.jumergeconflict.omnipay.data.Txn
 import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
 import com.jumergeconflict.omnipay.util.PhoneOperator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
@@ -248,7 +249,9 @@ class DraftManager(
     suspend fun createGroup(people: List<Recipient>): DraftResult {
         if (people.size !in 2..MAX_GROUP) return DraftResult.Rejected(Errors.GROUP_SIZE)
         if (people.map { it.phone }.toSet().size != people.size) return DraftResult.Rejected(Errors.GROUP_TWICE)
-        people.forEach { p -> check(DraftKind.SEND, p.amount, all = false)?.let { return DraftResult.Rejected(it) } }
+        people.forEach { p ->
+            check(DraftKind.SEND, p.amount)?.let { e -> return DraftResult.Rejected(e.copy(bn = "${p.nameBn}: ${e.bn}", en = "${p.nameEn}: ${e.en}")) }
+        }
         val total = people.sumOf { it.amount }
         if (total > ledger.balance()) return DraftResult.Rejected(Errors.INSUFFICIENT_BALANCE)
         val parts = people.map { p ->
@@ -299,7 +302,9 @@ class DraftManager(
         if (drafts[id] == null) return PayResult.Failed(Errors.DRAFT_NOT_FOUND)
         if (isExpired(draft)) return expire(id)
         remove(id)
-        ledger.execute(draft).also { if (it is PayResult.Success) _completed.emit(id to it) }
+        // Anything unexpected after the money may have moved says so, never "try again", which could pay twice.
+        val result = try { ledger.execute(draft) } catch (e: CancellationException) { throw e } catch (_: Exception) { PayResult.Failed(Errors.OUTCOME_UNKNOWN) }
+        result.also { if (it is PayResult.Success) _completed.emit(id to it) }
     }
 
     private fun expire(id: String): PayResult {
@@ -311,14 +316,15 @@ class DraftManager(
 
     /**
      * [all]: also one payment's limit. A group's total may be over it; each of its sends may not. Adding money, a loan and closing savings
-     * fill the wallet, so the balance doesn't matter; the server checks the rest. Savings come back whole, over the limit or not.
+     * fill the wallet, so the balance doesn't matter; the server checks the rest. Savings come back whole, and a loan can be paid off whole,
+     * over the limit or not.
      * [fee]: cash out's charge, also taken from the balance.
      */
     private suspend fun check(kind: DraftKind, amount: Long, all: Boolean = true, fee: Long = 0): AppError? = when {
         amount <= 0 -> Errors.INVALID_AMOUNT
         kind == DraftKind.RECHARGE && amount !in RECHARGE_MIN..RECHARGE_MAX -> Errors.RECHARGE_LIMIT
         kind == DraftKind.DONATION && amount < DONATION_MIN -> Errors.DONATION_MIN
-        all && amount > MAX_TXN && kind != DraftKind.SAVINGS_OUT -> Errors.LIMIT_EXCEEDED
+        all && amount > MAX_TXN && kind != DraftKind.SAVINGS_OUT && kind != DraftKind.LOAN_REPAY -> Errors.LIMIT_EXCEEDED
         kind.incoming -> null
         amount + fee > ledger.balance() -> if (fee > 0 && amount <= ledger.balance()) Errors.NO_ROOM_FOR_FEE else Errors.INSUFFICIENT_BALANCE
         else -> null

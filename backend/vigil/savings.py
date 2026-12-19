@@ -144,8 +144,10 @@ def settle(c: db.Connection, my: Me, kind: str, ref: str, amount: int) -> tuple[
         return note, ("সঞ্চয় তোলা হয়েছে", "Savings closed", f"{nbn} {x['code']} বন্ধ করে {bn} আপনার OmniPay-তে এসেছে। এর মধ্যে মুনাফা {pbn}।",
                       f"{nen} {x['code']} is closed and {en} came to your OmniPay, with {pen} of profit.")
     today = _day(datetime.now(timezone.utc))
+    # A DPS instalment paid ahead earns from its own month, not from today: paying them all on the first day mustn't nearly double the profit.
+    due = _day(x["started_at"] + timedelta(days=30 * x["paid_count"])) if x["started_at"] else today
     x = c.execute("UPDATE savings SET status = 'active', started_at = coalesce(started_at, now()), paid_count = paid_count + 1, paid = paid + %s, "
-                  "deposit_days = deposit_days + %s WHERE id = %s RETURNING *", (amount, amount * today, x["id"])).fetchone()
+                  "deposit_days = deposit_days + %s WHERE id = %s RETURNING *", (amount, amount * max(today, due), x["id"])).fetchone()
     mbn, men = wallet.money(view(x)["maturity_value"])
     rate_en = f"{x['rate_permille'] / 10:g}%"
     if x["paid_count"] > 1:

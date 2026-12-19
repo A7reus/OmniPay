@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.credit
 
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -218,7 +220,7 @@ private fun BorrowCard(credit: Credit, onBorrow: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (credit.loanLimit > 0) { Spacer(Modifier.height(12.dp)); PrimaryButton(tr("লোন নিন", "Take a loan"), onBorrow, icon = Icons.Rounded.CreditScore) }
+        if (credit.loanLimit > 0) { Spacer(Modifier.height(12.dp)); PrimaryButton(tr("লোন নিন", "Take a loan"), onBorrow, icon = Icons.Rounded.Handshake) }
     }
 }
 
@@ -391,7 +393,7 @@ fun OpenSavingsScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
     val (credit, failed) = rememberCredit(c, attempt, null)
     var dps by rememberSaveable { mutableStateOf(true) }
     var months by rememberSaveable { mutableIntStateOf(12) }
-    var monthly by rememberSaveable { mutableStateOf(1_000_00L) }
+    var monthly by rememberSaveable { mutableLongStateOf(1_000_00L) }
     val back = { if (!vm.back()) onBack() }
     BackHandler { back() }
     val terms = credit?.savings

@@ -258,9 +258,11 @@ def test_disconnecting(client, owner):
     assert me(client)["agents"] == [] and rpc(client, t["access_token"], "ping").status_code == 401
 
     t = connect(client)
-    assert len(client.post("/v1/me/reset", headers=APP).json()["agents"]) == 1  # starting over keeps connections
+    assert client.post("/v1/me/reset", headers=APP).json() == {"detail": {"reason": "demo_only"}}  # a real account can't start over
     assert rpc(client, t["access_token"], "ping").status_code == 200
-    client.delete("/v1/me", headers=APP)
+    assert client.delete("/v1/me", headers=APP).json() == {"detail": {"reason": "verify_first"}}  # connecting was approved by face
+    assert verify(client, "pin", pin=PIN).status_code == 200
+    assert client.delete("/v1/me", headers=APP).json() == {"deleted": True}
     assert rpc(client, t["access_token"], "ping").status_code == 401
     for table in ("agent_links", "agent_requests"):
         assert not sql(client, f"SELECT 1 FROM {table} WHERE owner = %s", PHONE), table
@@ -416,7 +418,9 @@ def test_approving_needs_the_right_proof(client, owner, finger):
     assert by_face(client, ident).json() == {"reason": "face_not_enough"}
     assert verify(client, "pin", pin=PIN, agent_request_id=ident).json() == {"reason": "biometric_only"}
     assert answer(client, ident).json() == {"reason": "verify_first"}
-    add_finger(client, finger)
+    assert add_finger(client, finger).json() == {"detail": {"reason": "verify_first"}}  # connecting was approved by face, which can't add one
+    assert verify(client, "pin", pin=PIN).status_code == 200
+    assert add_finger(client, finger).status_code == 200
     signature = finger[1](client.post("/v1/challenge", headers=APP).json()["challenge"])
     assert verify(client, "fingerprint", signature=signature, agent_request_id=ident).status_code == 200
     sql(client, "UPDATE agent_requests SET verified_at = now() - interval '3 minutes'")

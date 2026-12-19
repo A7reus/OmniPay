@@ -141,8 +141,9 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
         _state.update { it.copy(thinking = true, voiceError = null) }
         viewModelScope.launch {
             val reply = try { block() } finally { _state.update { it.copy(thinking = false) } }
-            // After logging out, locking or deleting the account, the chat is already cleared for whoever comes next.
-            if (c.ui.locked.value) return@launch c.say(reply.text)
+            // After logging out, locking or deleting the account, the chat is already cleared for whoever comes next. Only that answer is
+            // spoken: anything else that arrives once the app is locked (a balance, say) is for the owner's ears, who may no longer be there.
+            if (c.ui.locked.value) return@launch if (reply.locks) c.say(reply.text) else Unit
             if (reply.text.isNotBlank()) add { ChatItem.Bot(it, reply.text) }
             val again = !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply || c.settings.current.accessibilityMode)
             c.say(reply.text) { if (again) listenAgain() }
@@ -164,6 +165,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun endSession() {
         c.speechInput.stop()
+        c.speechOutput.stop() // whatever it was saying is no longer for whoever holds the phone
         c.orchestrator.reset()
         _state.value = AssistantState(thinking = state.value.thinking)
     }

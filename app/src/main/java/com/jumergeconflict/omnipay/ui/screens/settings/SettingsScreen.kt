@@ -52,6 +52,7 @@ import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.Choice
 import com.jumergeconflict.omnipay.ui.components.ControlRow
 import com.jumergeconflict.omnipay.ui.components.IconBadge
+import com.jumergeconflict.omnipay.ui.components.GroupRow
 import com.jumergeconflict.omnipay.ui.components.ListGroup
 import com.jumergeconflict.omnipay.ui.components.ListRow
 import com.jumergeconflict.omnipay.ui.components.Mascot
@@ -119,10 +120,11 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
 
             ComfortSettings(s, ::update)
 
-            ListGroup(listOf(
-                { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Help, tr("সাপোর্টে যোগাযোগ", "Contact support")) { open(Screen.SUPPORT) } },
-                { shapes -> ActionRow(shapes, Icons.Rounded.RestartAlt, tr("ডেমো ডেটা রিসেট", "Reset demo data")) { resetting = true } },
-            ), title = tr("সাহায্য", "Help"))
+            ListGroup(buildList<GroupRow> {
+                add { shapes -> ActionRow(shapes, Icons.AutoMirrored.Rounded.Help, tr("সাপোর্টে যোগাযোগ", "Contact support")) { open(Screen.SUPPORT) } }
+                // Only the demo account starts over: a real one would get the sample balance back.
+                if (c.session.current.isDemo) add { shapes -> ActionRow(shapes, Icons.Rounded.RestartAlt, tr("ডেমো ডেটা রিসেট", "Reset demo data")) { resetting = true } }
+            }, title = tr("সাহায্য", "Help"))
 
             Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Mascot(96.dp)

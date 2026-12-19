@@ -27,7 +27,8 @@ class OwnerActions(
 ) {
     private val lang get() = settings.current.language
 
-    private suspend fun prove(bn: String, en: String): AppError? = when (val r = biometrics.authenticate(lang.pick(bn, en), "")) {
+    /** The PIN or the fingerprint, never the face alone: a face can be a video, and these change how the account is proved (the server checks). */
+    private suspend fun prove(bn: String, en: String): AppError? = when (val r = biometrics.authenticate(lang.pick(bn, en), "", strong = true)) {
         BiometricResult.Success -> null
         BiometricResult.Cancelled -> NOT_VERIFIED
         is BiometricResult.Failed -> r.error
@@ -61,7 +62,10 @@ class OwnerActions(
     suspend fun changePin(pin: String): AppError? = identity.changePin(pin).error()
 
     /** Back to the sample balance, history and AI agents. */
-    suspend fun resetDemo(): AppError? = account.reset().also { if (it == null) forgetChat() }
+    suspend fun resetDemo(): AppError? {
+        if (!session.current.isDemo) return DEMO_ONLY // a real account would get the sample balance again
+        return account.reset().also { if (it == null) forgetChat() }
+    }
 
     suspend fun logOut() {
         withTimeoutOrNull(3_000) { wallet.logOut() } // before the next login can start. Without internet, the server ends it within a day.
@@ -85,6 +89,7 @@ class OwnerActions(
     companion object {
         val DELETE_WARNING = "আমাদের সার্ভার আর এই ফোন থেকে আপনার নাম, মুখের তথ্য, PIN, ফিঙ্গারপ্রিন্টের চাবি, ব্যালান্স আর লেনদেনের তালিকা মুছে যাবে। প্রতারণা ঠেকাতে নম্বরের লেনদেনের রেকর্ড থেকে যাবে। এটা আর ফেরানো যাবে না।" to
             "Your name, face data, PIN, fingerprint key, balance and history are deleted from our server and this phone. Payment records about the number stay, to catch fraud. This can't be undone."
+        val DEMO_ONLY = AppError("DEMO_ONLY", "শুধু ডেমো অ্যাকাউন্ট নতুন করে শুরু করা যায়।", "Only the demo account can start over.")
         val RESET_WARNING = "ব্যালান্স, লেনদেন আর AI এজেন্ট আগের অবস্থায় ফিরে যাবে।" to "The balance, transactions and AI agents go back to how they started."
         val NOT_VERIFIED = AppError("BIOMETRIC_CANCELLED", "ভেরিফাই হয়নি, তাই কিছু বদলাইনি।", "Not verified, so nothing was changed.")
         val ADD_A_FINGER = AppError("ADD_A_FINGER", "আগে ফোনের সেটিংসে আঙুলের ছাপ যোগ করুন, তারপর এখানে ফিরে আসুন।", "First add a finger in the phone's settings, then come back here.")

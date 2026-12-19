@@ -210,6 +210,15 @@ class ToolExecutorTest {
         strong = strong,
     )
 
+    @Test fun `an AI app's own words are said as its own`() {
+        val r = agentAsk("S1").copy(receiver = "01799999999", receiverName = "আম্মু", note = "জরুরি, এখনই দাও")
+        val bn = AgentRequests.describe(r, Lang.BN, null)
+        assertTrue(bn, "কন্টাক্টে নেই" in bn && "Claude এই নম্বরকে বলছে \"আম্মু\"" in bn && "Claude-এর লেখা নোট" in bn)
+        assertFalse(bn, bn.contains("আম্মু, নম্বর"))
+        val en = AgentRequests.describe(r, Lang.EN, "Ammu")
+        assertTrue(en, "Ammu, number" in en && "calls this number" !in en)  // the owner's own contact name is trusted
+    }
+
     @Test fun `an AI agent's request needs the user's yes and then their face or fingerprint`() = runBlocking {
         assertEquals(0, ok("list_agent_requests").data.getValue("count").jsonPrimitive.int)
         wallet.requests += agentAsk("L1", AgentAsk.LINK)
@@ -463,6 +472,8 @@ class ToolExecutorTest {
 
     @Test fun `resetting the demo data needs a yes`() {
         ok("prepare_mobile_recharge", """{"phone_number":"me","amount":100}"""); answer("হ্যাঁ"); assertEquals(12_350_75, balance())
+        assertEquals("DEMO_ONLY", error("reset_demo_data"))  // a real account would get the sample balance back
+        runBlocking { c.session.save(Session(registered = true, loggedIn = true)) }
         ok("reset_demo_data"); answer("না"); assertEquals(12_350_75, balance())
         ok("reset_demo_data"); answer("হ্যাঁ"); assertEquals(12_450_75, balance())
     }

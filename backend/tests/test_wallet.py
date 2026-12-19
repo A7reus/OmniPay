@@ -5,7 +5,8 @@ from conftest import ADMIN, APP, logged_in, on_omnipay, sql
 from test_api import STRANGER, assess, decide, pay
 from test_people import OWNER, PHONE, PIN, by_face, new_phone, sign_up, verify
 
-from vigil.seed import CONTACTS, FROZEN, ME, SCAMMER, START_POISHA
+from vigil.config import RULES
+from vigil.seed import CONTACTS, FROZEN, ME, SCAMMER, SHOPS, START_POISHA
 from vigil.wallet import _ke, money
 
 FRIEND = "01722222222"
@@ -144,8 +145,10 @@ def test_the_fraud_result_is_binding(client, owner):
 def test_limits(client, owner):
     me(client)  # opens the wallet
     sql(client, "UPDATE wallets SET balance = 99000000")
-    for receiver, taka, kind, why in ((STRANGER, 25_001, "send", "limit"), (PHONE, 19, "recharge", "recharge_limit"), (PHONE, 1001, "recharge", "recharge_limit"), (PHONE, 100, "send", "self")):
-        assert reason(pay(client, approved(client, receiver, taka, kind), accepted_risk=True)) == why
+    for receiver, taka, kind, why in ((STRANGER, 25_001, "send", "limit"), (PHONE, 19, "recharge", "recharge_limit"), (PHONE, 1001, "recharge", "recharge_limit")):
+        r = client.post("/v1/assess", headers=APP, json={"receiver": receiver, "amount_poisha": taka * 100, "kind": kind, "device_id": "phone-1"})
+        assert reason(r) == why  # said before the yes
+    assert reason(pay(client, approved(client, PHONE, 100), accepted_risk=True)) == "self"
     sql(client, "UPDATE wallets SET balance = 10000")
     assert reason(pay(client, approved(client, STRANGER, 101))) == "balance"
     assert pay(client, approved(client, STRANGER, 100)).status_code == 201
@@ -179,8 +182,15 @@ def test_notifications_name_and_reset(client, owner):
     assert verify(client, "pin", pin=PIN).json()["name"] == "New Name"
 
     pay(client, approved(client, STRANGER, 500))
+    # Starting over would hand a real account the sample balance again, and wipe a loan it owes.
+    assert client.post("/v1/me/reset", headers=APP).json() == {"detail": {"reason": "demo_only"}}
+
+
+def test_only_the_demo_account_starts_over(client):
+    pay(client, assess(client, CONTACTS[0], 500))
+    assert balance(client) == START_POISHA - 500_00
     s = client.post("/v1/me/reset", headers=APP).json()
-    assert (s["account"]["balance"], s["account"]["name_en"], len(s["transactions"])) == (START_POISHA, "New Name", 15)
+    assert (s["account"]["balance"], len(s["transactions"])) == (START_POISHA, 15)
 
 
 def test_deleting_the_account_deletes_its_money_and_history(client, owner):
@@ -212,3 +222,26 @@ def test_money_text():
     assert money(12_34_567_50) == ("৳১২,৩৪,৫৬৭.৫০", "৳12,34,567.50")
     assert [money(x)[1] for x in (5, 500_00, 1_000_00, 25_000_00, 1_00_000_00)] == ["৳0.05", "৳500", "৳1,000", "৳25,000", "৳1,00,000"]
     assert (_ke("রহিম"), _ke("01712345678"), _ke("Rahim")) == ("রহিমকে", "০১৭১২৩৪৫৬৭৮-কে", "Rahim-কে")
+
+
+def test_payments_at_the_same_moment_cant_beat_the_day_limit(client, owner, monkeypatch):
+    monkeypatch.setitem(RULES["limits"]["send"], "day_taka", 1000)
+    checks = [approved(client, STRANGER, 600) for _ in range(4)]
+    sql(client, "UPDATE assessments SET level = 'safe'")
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda a: pay(client, a), checks))
+    assert sorted(r.status_code for r in answers) == [201, 409, 409, 409]
+    assert {reason(r) for r in answers if r.status_code == 409} == {"day_limit"}
+
+
+def test_paying_a_person_as_a_payment_is_a_send(client, owner):
+    a = assess(client, "01788888888", 500, "payment")  # someone's own QR code, and no OmniPay account
+    assert a["held"] is True  # waits for them, instead of vanishing
+    assert sql(client, "SELECT kind FROM assessments WHERE id = %s", a["assessment_id"])[0]["kind"] == "send"
+    assert sql(client, "SELECT kind FROM assessments WHERE id = %s", assess(client, SHOPS[0], 500, "payment")["assessment_id"])[0]["kind"] == "payment"
+
+
+def test_a_group_member_over_the_limit_is_refused_before_the_yes(client, owner):
+    r = client.post("/v1/assess", headers=APP, json={"receiver": STRANGER, "amount_poisha": 25_001_00, "kind": "send", "device_id": "phone-1"})
+    assert reason(r) == "limit"
+

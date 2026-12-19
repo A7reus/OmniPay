@@ -33,7 +33,7 @@ Anyone can unpack an APK, so nothing secret may go into it.
 - The **Gemini and Groq keys** are only on the server. The app sends the conversation to the server, which calls Gemini, or Groq when Gemini can't answer.
 - **Firebase** (for push notifications) has no settings file in the app. The app gets its public Firebase settings from the server when it starts, and the server alone holds the key that sends messages.
 - Each install asks the server for **its own random token** the first time it runs, and keeps it encrypted. The server stores only a hash of it.
-- The token tells installs apart and limits them (400 AI requests a day each, 4,000 for everyone). It doesn't prove that the caller is really the app. Who the user is gets proven by face, fingerprint or PIN, which ties the token to their account.
+- The token tells installs apart. It doesn't prove that the caller is really the app. Who the user is gets proven by face, fingerprint or PIN, which ties the token to their account. The assistant only answers a phone that is logged in: 400 AI requests a day for each account, 600 for each internet address, 4,000 for everyone.
 
 ## Run on a real phone (recommended)
 
@@ -53,7 +53,7 @@ Works by touch, keyboard or voice, in Bangla or English. Every step is read alou
 **OmniPay only works with the SIM of your account's number in the phone.** Without any SIM, nothing opens. At sign-up and login the phone shows that it has the SIM for the number you gave: if Android doesn't say the SIM's number, OmniPay sends one silent message from the phone to that number and waits for it to come back. Take the SIM out, or put another one in, and the app locks until it is back. More in [`docs/identity.md`](docs/identity.md#the-sim).
 
 **Sign up:** consent → voice assistant, yes or no → contrast, motion and colours → mobile number → that number's SIM → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
-**Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number. From ৳5,000, a face alone isn't enough: the payment needs the PIN or fingerprint.
+**Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number. From ৳5,000, a face alone isn't enough: the payment needs the PIN or fingerprint. **Changing how you get in** (the PIN, the face or the fingerprint) **or deleting the account needs the PIN or this phone's fingerprint**, never the face alone, so a photo or video of you can't take the account over. If you forget the PIN and have no fingerprint, the team has to reset the account.
 
 The app locks again after two minutes in the background.
 
@@ -85,7 +85,7 @@ Android itself asks for permission to use the microphone once, and that needs on
 
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.
-- **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, resetting the demo data.
+- **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, and on the demo account, starting over with the sample data. A real account can't start over: its loans and limits stay.
 - **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay any of the nine kinds of bill, and text someone that money is waiting for them.
@@ -154,7 +154,7 @@ People come from **the phone's own contacts**. OmniPay asks for them on the Send
 
 ## Requests and bills
 
-- **Request money** (Home → টাকা চান, or "রহিমের কাছে ৫০০ টাকা চাও"): pick an OmniPay contact or number, the amount and, if you like, what it's for. Nothing moves; they see it on their Home screen and in a notification, and can pay or decline it. Requests last 7 days, and you can cancel yours. When someone asks you, Home shows it under the balance and reads it out; paying goes through the same read-back, fraud check, yes and identity check as any payment, for exactly the amount asked.
+- **Request money** (Home → টাকা চান, or "রহিমের কাছে ৫০০ টাকা চাও"): pick an OmniPay contact or number, the amount and, if you like, what it's for. Nothing moves; they see it on their Home screen and in a notification, and can pay or decline it (declining asks first, as it can't be undone). Requests last 7 days, and you can cancel yours. When someone asks you, Home shows it under the balance and reads it out; paying goes through the same read-back, fraud check, yes and identity check as any payment, for exactly the amount asked.
 - **Bill payment** (Home → বিল পেমেন্ট, or "গ্যাস বিল দাও"): electricity, gas, water, internet, school fees, municipal tax, insurance, microfinance instalments and cable TV, with **nine made-up sample companies**. Enter the meter or customer number once; OmniPay finds last month's bill, reads it back and pays it, and remembers the number for next time. Each month's bill can be paid once. The server decides the amount, not the app.
 
 ## Everyday payments
@@ -230,7 +230,7 @@ Under Home → **আরও** (More) and All services → **ব্যাংক �
 - **Add money** (অ্যাড মানি, "কার্ড থেকে ৫০০০ টাকা অ্যাড মানি করো"): every account has its own sample bank account and debit card at Kadam Bank, with ৳1,00,000 in it. Choose the account or the card and the amount; it's read back and confirmed with a yes and an identity check like a payment, because it is the owner's money too. The wallet's balance doesn't matter, the bank's does.
 - **Transfer to bank** (ব্যাংকে পাঠান, "ব্যাংকে ২০০০ টাকা পাঠাও"): from the wallet to that bank account, the same way.
 - **Cash out** (ক্যাশ আউট, "কাছের এজেন্ট থেকে ১০০০ টাকা ক্যাশ আউট করো"): choose one of ten sample agent shops and the amount. The read-back says the 1.5% charge and the total before the yes, and the charge is its own line in Activity. By voice, "nearest" means the nearest shop that is open now. A closed shop can't be used, and two of the ten (in Farmgate and Chattogram) are open day and night.
-- **Cash in** (ক্যাশ ইন): really, you hand an agent cash and they send it to your OmniPay. Here you choose a sample agent that is open and the amount (from ৳50), and it arrives. Money only comes in, so there is no yes.
+- **Cash in** (ক্যাশ ইন): really, you hand an agent cash and they send it to your OmniPay. Here you choose a sample agent that is open and the amount (from ৳50); it is read back, you tap Confirm, and it arrives. Money only comes in, so there is no identity check.
 - **Nearby agents** (কাছের এজেন্ট, "কাছের এজেন্ট কোথায়"): each shop's area, distance, hours and whether it is open now; tap one to see it in the phone's map app. With the phone's rough location allowed ("allow location"), the nearest come first. The location is only used on the phone.
 - **Remittance** (রেমিট্যান্স): three sample companies in Dubai, Kuala Lumpur and Riyadh, with sample rates. Once a day a sample relative sends money home, and the government's 2.5% incentive comes on top as its own entry.
 
@@ -318,8 +318,9 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - The bill companies are samples with made-up bills, and the cashback offers are samples too. **Next:** real billers and offers through a payment partner.
 - The store's sellers, tickets and codes are samples: a ticket can't be used on a real bus. Any website could show an OmniPay checkout link, but it only pays a sample seller's order that the server made, for that order's amount. **Next:** real merchants, with their own accounts and a merchant API.
 - Repeating payments need the owner each time, on purpose: OmniPay never moves money without a yes and an identity check for that payment. The reminder is checked every 10 minutes, so it can come a little after midnight.
-- The demo accounts all share one number, so the fraud records of their payments are shared, but each one's limits, favourites and repeating payments are its own.
+- The demo accounts all share one number, but each one's balance, limits, favourites and repeating payments are its own. Their payments don't go into the fraud records, and they can only report the sample numbers, so a demo can't change what real accounts see.
 - Money waiting for someone without OmniPay goes back only when the sender's account is next read (any app open does it), not exactly at 7 days.
+- Money waiting for a number goes to whoever signs up with that number first. Sign-up shows that the phone has the number's SIM, but there is no SMS code from the server, so someone who gets past the SIM check on the phone could collect it. **Next:** an SMS code sent by the server, or the operator confirming the number.
 - NIDs aren't checked against the government database, and the card's photo isn't compared with the person. **Next:** an approved eKYC provider.
 - Every account starts with the same sample balance and history. The hotline number is fake.
 

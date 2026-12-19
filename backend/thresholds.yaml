@@ -18,7 +18,8 @@ model:
   danger_false_alarm_rate: 0.001
 assistant:
   # Requests to Gemini. One spoken command takes one to three.
-  per_install_per_day: 400
+  per_install_per_day: 400   # per account: all of its phones together (the demo account: per phone)
+  per_address_per_day: 600   # per internet address, so new installs can't share out the day between them
   per_day: 4000       # everyone together, so a misused token can't run up the bill
 identity:
   face_similarity: 0.6    # how this was chosen: docs/identity.md

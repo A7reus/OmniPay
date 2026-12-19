@@ -57,6 +57,8 @@ data class ToolResult(
     val final: Boolean = false,
     /** True for simple requests where [say] already answers a short utterance, so a second model call is wasted time. */
     val quick: Boolean = false,
+    /** It locked the app (locking, logging out, deleting the account): the only answer still spoken once the app is locked. */
+    val locks: Boolean = false,
 ) {
     val ok get() = error == null
 

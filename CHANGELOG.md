@@ -2,6 +2,45 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 0.14.1 (2026-12-19)
+
+Fixes from a review of security, robustness and accessibility. The server half is live on its own; update the app as well.
+
+### Security
+- **A face alone can no longer change how the account is proved.** A new PIN, a new face, adding or removing the fingerprint, and deleting the account now need the PIN or this phone's fingerprint from the last 10 minutes. The face still logs in and pays under ৳5,000. If you forget the PIN and have no fingerprint, the team has to reset the account.
+- Only the demo account can start over with the sample data. A real account keeps its loans, limits and history.
+- One account's payments are made one at a time, so payments sent together can't each slip under the day's or month's limit.
+- A payment to a person, rather than a shop, counts as sending money, with sending's limits. Over-limit amounts are refused before the read-back, and in a group send each person's amount is checked against the ৳25,000 for one payment.
+- The largest loan can now be paid off in one go: a loan repayment may be more than ৳25,000.
+- Paying all of a DPS's instalments on the first day no longer earns profit for months that haven't come yet.
+- A "yes" only confirms a payment while that payment is what's being asked about, so a yes to the assistant's own question can't confirm an older one.
+- "ঠিক করে দাও" ("fix it") and questions such as "is that right?" or "ঠিক আছে কি?" are no longer taken as a yes.
+- An AI app can't choose the name OmniPay reads out for whoever it wants to pay. OmniPay says the name from your contacts, or the number and that it isn't in your contacts, and reads the app's note as the app's own words.
+- A phone that logged out, or whose login ran out, gets no more push notifications.
+- The assistant only answers a phone that is logged in, with a daily limit for each internet address too.
+- Wrong PINs from other phones no longer lock the PIN on the owner's own phone.
+- The demo account's payments stay out of the fraud records, and it can only report sample numbers.
+
+### Fixed
+- Locking the app while an answer is coming no longer speaks it on the lock screen.
+- Dates and "today" use Bangladesh time, whatever the phone's time zone.
+- On a phone with two SIMs, sign-up records the SIM that really has the number.
+- A payment the server made but whose receipt didn't come back is now shown as done, instead of crashing or inviting a second payment. If the answer never comes, OmniPay says to check Activity before trying again.
+
+### Accessibility and design
+- TalkBack says each step's title when a payment moves on to the amount, the read-back or the receipt.
+- The keypad no longer moves when an error appears: the error shows under the Next button.
+- Choices such as the operator, the amount, the bill company, the Activity filter and how often a payment repeats are read as one choice out of several. So are the language and other button groups in Settings, which TalkBack didn't hear as choices before. Group send's people say whether they are chosen.
+- At large text sizes, long Bangla titles, the tab names and the balance slider shrink to fit instead of being cut off. A choice of more than three options is stacked.
+- Skipping or stopping a repeating payment, declining a request and adding a favourite show their result on screen as well as saying it.
+- Declining a request, withdrawing your own and stopping a repeating payment ask first. Decline is no longer next to Pay.
+- Cash in is read back before it is confirmed, as every other flow is.
+- A bill is shown and confirmed once, not twice.
+- Group send and Mobile recharge use OmniPay's own keypad for amounts.
+- With reduced motion, the Limits bars don't move and Home's More tiles only fade.
+- Activity's filters cover every kind of money: received, recharge and bills, payments and shopping, bank and cash, loans and savings, cashback, and charges.
+- Transfer to bank, cash in, loans and the Activity tab have icons of their own.
+
 ## 0.14.0 (2026-12-19)
 
 ### New

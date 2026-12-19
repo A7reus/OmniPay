@@ -189,14 +189,22 @@ def refusal(c: db.Connection, my: Me, kind: str, other: str, amount: int, level:
     """The rules every payment must pass, whoever asks for it. None if it may go ahead."""
     if level == "blocked" or "frozen" in (db.record(c, my.phone)["status"], db.record(c, other)["status"]):
         return "blocked"
-    if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
-        return "recharge_limit"
-    if amount > RULE["max_taka"] * 100 and kind != "savings_out":  # the owner's own savings come back whole
-        return "limit"
+    if why := size_refusal(kind, amount):
+        return why
     if kind != "recharge" and other == my.phone:
         return "self"
     from vigil import limits
     return limits.refusal(c, my.owner, kind, amount)
+
+
+def size_refusal(kind: str, amount: int) -> str | None:
+    """Too big or too small for one payment of this kind. Checked when the payment is assessed and again when it is made."""
+    if kind == "recharge" and not RULE["recharge_min_taka"] * 100 <= amount <= RULE["recharge_max_taka"] * 100:
+        return "recharge_limit"
+    # The owner's own savings come back whole, and a loan can be paid off whole even when it came to more than one payment may be.
+    if amount > RULE["max_taka"] * 100 and kind not in ("savings_out", "loan_repay"):
+        return "limit"
+    return None
 
 
 def money(poisha: int) -> tuple[str, str]:
@@ -255,12 +263,16 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
         "FROM assessments WHERE id = %s AND owner = %s FOR UPDATE", (assessment_id, my.owner)).fetchone()  # the lock makes two taps wait in line
     if not a:
         raise HTTPException(404, {"reason": "no_assessment"})
-    if done := c.execute("SELECT id FROM transactions WHERE assessment_id = %s", (a["id"],)).fetchone():
+    if a["paid_id"]:
+        return _paid(c, my, a["paid_id"])
+    if done := c.execute("SELECT id FROM transactions WHERE assessment_id = %s", (a["id"],)).fetchone():  # paid before paid_id was kept
         return _paid(c, my, done["id"])
 
     amount, kind, other, ref = a["amount_poisha"], a["kind"], a["receiver"], a["ref"]
     if not a["fresh"]:
         raise _no("expired")
+    # One payment at a time for each payer, until this one commits, so payments made at the same moment can't each pass the day's limit.
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"pay:{my.owner}",))
     if why := refusal(c, my, kind, other, amount, a["level"]):
         raise _no(why)
     if a["level"] == "danger" and not accepted_risk:
@@ -328,12 +340,18 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     if kind == "bank":
         banking.give(c, my.owner, amount)
 
-    for phone in sorted({my.phone, other}):
-        db.ensure_account(c, phone)
-    c.execute("INSERT INTO devices (phone, device_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (my.phone, a["device_id"]))
     if not plan_news:
         ident = _new_id()
-    while not c.execute(  # the fraud record, which every later check looks at
+    if my.demo:  # the demo account's play money stays out of the fraud record, which real numbers are judged by
+        while c.execute("SELECT 1 FROM entries WHERE owner = %s AND id = %s", (my.owner, ident)).fetchone():
+            if plan_news:
+                raise _no("try_again")
+            ident = _new_id()
+    else:
+        for phone in sorted({my.phone, other}):
+            db.ensure_account(c, phone)
+        c.execute("INSERT INTO devices (phone, device_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (my.phone, a["device_id"]))
+    while not my.demo and not c.execute(  # the fraud record, which every later check looks at
             "INSERT INTO transactions (id, sender, receiver, amount_poisha, kind, assessment_id) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
             (ident, *((other, my.phone) if incoming else (my.phone, other)), amount, kind, a["id"])).rowcount:
         if plan_news:  # the loan already knows this id. A clash is one in a billion: say so rather than leave it pointing at nothing
@@ -393,6 +411,7 @@ def transfer(c: db.Connection, my: Me, assessment_id: UUID | str, name_bn: str, 
     if (ref or "").startswith("request:"):
         asks.paid(c, ref, ident)
     offers.reward(c, my.owner, kind, other, amount, ident)
+    c.execute("UPDATE assessments SET paid_id = %s WHERE id = %s", (ident, a["id"]))
     return _paid(c, my, ident)
 
 
@@ -460,8 +479,11 @@ def rename(n: NewName, request: Request, c: Conn, my: Mine):
 
 @router.post("/v1/me/reset", dependencies=FOR_APP)
 def start_over(request: Request, c: Conn, my: Mine):
-    """Back to the sample balance and history. Fraud records stay."""
+    """Back to the sample balance and history, for the demo account only. On a real account it would hand out the sample balance again,
+    and wipe a loan still owed. Fraud records stay."""
     limit(request, "reset", most=20, seconds=3600)
+    if not my.demo:
+        raise HTTPException(409, {"reason": "demo_only"})
     delete(c, my.owner)
     return snapshot(c, my)
 

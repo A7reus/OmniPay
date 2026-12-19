@@ -1,5 +1,13 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
@@ -24,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +48,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -62,6 +72,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -144,11 +155,18 @@ fun RoundButton(icon: ImageVector, label: String?, onClick: () -> Unit, modifier
 fun TonalRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     FilledTonalIconButton(onClick, IconButtonDefaults.shapes(), modifier.size(56.dp), interactionSource = rememberTouch(), content = content)
 
-/** One of several, or none. A tick shows what is chosen, not only the colour. */
+/** Shrinks one line of text to fit, from the size it would have had down to [least]. */
+@Composable
+fun fitting(least: TextUnit = 12.sp): TextAutoSize {
+    val size = LocalTextStyle.current.fontSize
+    return TextAutoSize.StepBased(minFontSize = least, maxFontSize = if (size.isSpecified && size > least) size else least * 1.5f)
+}
+
+/** One of several. A tick shows what is chosen, not only the colour. TalkBack hears a radio button, as only one can be on; put them in a [selectableGroup]. */
 @Composable
 fun PickChip(text: String, on: Boolean, onClick: () -> Unit) {
     val touch = rememberTouch()
-    FilterChip(on, onClick, { Text(text) }, FilterChipDefaults.shapes(), Modifier.bouncy(touch), leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }) else null, interactionSource = touch)
+    Box(Modifier.oneOf(text, on, onClick)) { FilterChip(on, onClick, { Text(text) }, FilterChipDefaults.shapes(), Modifier.bouncy(touch), leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }) else null, interactionSource = touch) }
 }
 
 @Composable
@@ -168,6 +186,30 @@ fun YesNo(yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit, modifier
         customItem({ PrimaryButton(yes, onYes, Modifier.weight(1f).animateWidth(yesTouch), enabled, loading, touch = yesTouch) }) { }
     }
 }
+
+/**
+ * What an action just did, shown as well as spoken: with the voice off, or under TalkBack, the spoken line alone would be missed.
+ * TalkBack reads it once when it appears.
+ */
+@Composable
+fun DoneText(text: String?) {
+    if (text != null) Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.shapes.large, MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CheckCircle, null)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Asks before something that can't be undone. [confirm] says what the button does ("Decline"), never just "OK". */
+@Composable
+fun AskFirst(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { PlainButton(confirm, { onDismiss(); onConfirm() }) },
+    dismissButton = { PlainButton(tr("না", "No"), onDismiss) },
+)
 
 /** Never colour alone: the icon says it's a problem too. */
 @Composable
@@ -191,7 +233,8 @@ fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = fa
     val titleStyle = MaterialTheme.typography.headlineMedium
     val scroll = if (tall && iconRow) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = pageColor, scrolledContainerColor = pageColor)
-    val heading: @Composable () -> Unit = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // At large text sizes a long Bangla title shrinks to fit, instead of being cut off.
+    val heading: @Composable () -> Unit = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = fitting()) }
     val back: @Composable () -> Unit = { if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("পেছনে যান", "Back"), onBack) }
     Scaffold(
         Modifier.nestedScroll(scroll.nestedScrollConnection),

@@ -1,5 +1,7 @@
 package com.jumergeconflict.omnipay.ui.screens.everyday
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,7 +78,10 @@ private fun Usage(label: String, used: Long, of: Long) {
     val words = "$label: " + tr("বাকি ${BanglaFormat.money(left, lang)}, ${BanglaFormat.money(of, lang)}-এর মধ্যে", "${BanglaFormat.money(left, lang)} left of ${BanglaFormat.money(of, lang)}")
     Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) { contentDescription = words }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(words, Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.bodyMedium)
-        LinearWavyProgressIndicator({ if (of == 0L) 1f else (used.toFloat() / of).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().clearAndSetSemantics { })
+        val share = { if (of == 0L) 1f else (used.toFloat() / of).coerceIn(0f, 1f) }
+        // The wave keeps moving, so with reduced motion the bar is a plain one.
+        if (LocalReducedMotion.current) LinearProgressIndicator(share, Modifier.fillMaxWidth().clearAndSetSemantics { })
+        else LinearWavyProgressIndicator(share, Modifier.fillMaxWidth().clearAndSetSemantics { })
     }
 }
 

@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.material.icons.rounded.Output
+import androidx.compose.material.icons.rounded.Input
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
@@ -194,6 +197,7 @@ private fun RevealSlider(text: String, label: String, onReveal: () -> Unit) {
         Text(
             text, Modifier.fillMaxWidth().padding(start = thumb + pad * 3, end = 16.dp).graphicsLayer { alpha = 1f - progress },
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.titleMedium.fontSize),
         )
         Surface(
             shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -222,9 +226,11 @@ val TxnType.icon
         TxnType.BILL -> Icons.AutoMirrored.Rounded.ReceiptLong
         TxnType.PURCHASE -> Icons.Rounded.ShoppingBag
         TxnType.DONATION -> Icons.Rounded.VolunteerActivism
-        TxnType.BANK, TxnType.ADD_MONEY -> Icons.Rounded.AccountBalance
-        TxnType.CASH_OUT, TxnType.CASH_IN -> Icons.Rounded.Payments
-        TxnType.LOAN, TxnType.LOAN_REPAY -> Icons.Rounded.CreditScore
+        TxnType.ADD_MONEY -> Icons.Rounded.AccountBalance
+        TxnType.BANK -> Icons.Rounded.Output
+        TxnType.CASH_OUT -> Icons.Rounded.Payments
+        TxnType.CASH_IN -> Icons.Rounded.Input
+        TxnType.LOAN, TxnType.LOAN_REPAY -> Icons.Rounded.Handshake
         TxnType.SAVINGS, TxnType.SAVINGS_OUT -> Icons.Rounded.Savings
         TxnType.CASHBACK, TxnType.INCENTIVE -> Icons.Rounded.Redeem
         TxnType.REMITTANCE -> Icons.Rounded.Public

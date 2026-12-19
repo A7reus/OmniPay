@@ -73,6 +73,18 @@ class AgentOrchestratorTest {
         assertEquals(12_450_75, balance())
     }
 
+    @Test fun `a yes to the model's own question can't pay a draft the user moved on from`() {
+        llm.enqueue(call("prepare_send_money", """{"recipient":"c2","amount":500}"""))
+        say("রহিম উদ্দিনকে ৫০০ টাকা পাঠাও")
+        llm.enqueue(text("আপনার নাম ডেমো ইউজার। টাকাটা কি এখন পাঠাবো?"))
+        say("আমার নাম কী")
+        llm.enqueue(call("confirm_transaction", """{"transaction_draft_id":"D1"}"""))
+        llm.enqueue(text("ঠিক আছে।"))
+        say("হ্যাঁ")
+        assertEquals(12_450_75, balance())
+        assertEquals(0, bio.calls)
+    }
+
     @Test fun `no cancels the draft`() {
         llm.enqueue(call("prepare_send_money", """{"recipient":"c2","amount":500}"""))
         say("রহিম উদ্দিনকে ৫০০ টাকা পাঠাও")

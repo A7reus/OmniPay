@@ -82,7 +82,7 @@ def answer(ident: UUID, a: Answer, request: Request, c: Conn, my: Mine):
         c.execute("UPDATE agent_requests SET status = 'approved', link_id = %s, scopes = %s WHERE id = %s", (link, scopes, ident))
         return wallet.snapshot(c, my)
 
-    name = a.name or r["receiver_name"] or r["receiver"]
+    name = a.name or r["receiver"]  # the owner's own name for them, else the number: never what the agent called them
     try:
         with c.transaction():  # a savepoint: a refused payment leaves nothing behind but the refusal
             # The approval card showed the risk, so approving it is accepting it.

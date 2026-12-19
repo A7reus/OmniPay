@@ -12,6 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jumergeconflict.omnipay.ui.components.PlainButton
 import com.jumergeconflict.omnipay.data.TxnType
@@ -20,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,6 +56,7 @@ import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.PayResult
 import com.jumergeconflict.omnipay.ui.components.ConfirmCard
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.DoneText
 import com.jumergeconflict.omnipay.ui.components.Keypad
 import com.jumergeconflict.omnipay.ui.components.PrimaryButton
 import com.jumergeconflict.omnipay.ui.components.SecondaryButton
@@ -218,9 +223,9 @@ class PaymentFlowViewModel(
         viewModelScope.launch {
             val bill = c.account.bill(biller, account) ?: return@launch fail(Errors.NO_SERVER)
             if (bill.paid) return@launch fail(AppError("BILL_PAID", "এই হিসাবের ${bill.monthBn} মাসের বিল আগেই দেওয়া হয়েছে।", "The ${bill.monthEn} bill of this account is already paid."))
+            // Straight to the read-back, which shows and says the bill: asking first to pay it, then to confirm, asked twice.
             _state.update { it.copy(busy = false, bill = bill) }
-            c.say(lang.pick("${biller.bn}, ${bill.customerBn}। ${bill.monthBn} মাসের বিল ${BanglaFormat.money(bill.amount, lang)}।",
-                "${biller.en}, ${bill.customerEn}. The ${bill.monthEn} bill is ${BanglaFormat.money(bill.amount, lang)}."))
+            payBill()
         }
     }
 
@@ -351,7 +356,8 @@ class PaymentFlowViewModel(
 @Composable
 fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Unit) {
     val draft = state.draft ?: return
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
+    val title = tr("সব ঠিক আছে তো?", "Does this look right?")
+    Column(Modifier.padding(16.dp).semantics { paneTitle = title }, Arrangement.spacedBy(16.dp)) {
         Text(tr("সব ঠিক আছে তো?", "Does this look right?"), style = MaterialTheme.typography.headlineSmallEmphasized)
         ConfirmCard(draft, enabled = !state.busy, loading = state.busy, onConfirm = vm::confirm, onCancel = onBack)
         ErrorText(state.error?.text(LocalLang.current))
@@ -366,7 +372,8 @@ fun ConfirmStep(state: PayFlowState, vm: PaymentFlowViewModel, onBack: () -> Uni
 @Composable
 fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
     val success = state.success ?: return
-    Column(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
+    val title = tr("সম্পন্ন", "Done")
+    Column(Modifier.padding(16.dp).semantics { paneTitle = title }, Arrangement.spacedBy(16.dp)) {
         SuccessCard(success.txn, success.newBalance, more = success.more, missed = success.missed.map { it.first.payee(LocalLang.current) }, fee = state.draft?.risk?.fee ?: 0)
         PrimaryButton(tr("হোমে যান", "Go home"), onDone)
         // They don't know yet that money is waiting for them. The owner tells them from their own phone.
@@ -375,11 +382,13 @@ fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
         val t = success.txn
         val contacts by c.contacts.contacts.collectAsStateWithLifecycle(emptyList())
         val scope = rememberCoroutineScope()
+        var favourite by remember { mutableStateOf<com.jumergeconflict.omnipay.agent.ToolResult?>(null) }
         if (t.type == TxnType.SENT && success.more.isEmpty() && contacts.none { it.favourite && it.phone == t.phone }) {
             PlainButton(tr("প্রিয় তালিকায় রাখুন", "Add to favourites"), {
-                scope.launch { c.say(c.tools.everyday.favourite(Contact(t.phone, t.nameBn, t.nameEn, t.phone), true).say.orEmpty()) }
+                scope.launch { c.tools.everyday.favourite(Contact(t.phone, t.nameBn, t.nameEn, t.phone), true).also { favourite = it; c.say(it.say.orEmpty()) } }
             }, Modifier.fillMaxWidth())
         }
+        favourite?.let { r -> if (r.ok) DoneText(r.say) else ErrorText(r.say) } // shown too, for anyone who doesn't hear it
     }
 }
 
@@ -387,7 +396,9 @@ fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
 fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null, subtitle: String? = null,
                most: Long? = DraftManager.MAX_TXN) { // null when [note] already says the most, as a loan's own limit does
     val lang = LocalLang.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+    val title = tr("টাকার পরিমাণ", "Amount")
+    // TalkBack says the new pane's title when a flow moves on to it, as a new screen would.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics { paneTitle = title }, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
             Text(BanglaFormat.digits(it.name(lang), lang), style = MaterialTheme.typography.titleLarge)
             (subtitle ?: BanglaFormat.digits(it.phone, lang).takeIf { _ -> it.name(lang) != it.phone })?.let { line -> Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -398,9 +409,9 @@ fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiControll
         Text("৳$shown", maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayMediumEmphasized.fontSize), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.displayMediumEmphasized.copy(lineHeight = 1.3.em), color = MaterialTheme.colorScheme.primary)
         balance?.let { BalanceLine(it) }
         note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
-        ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(next, vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
+        ErrorText(state.error?.text(lang)) // below the keys, so they don't move under the finger when it appears
         most?.let { Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(it, lang)}", "At most ${BanglaFormat.money(it, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

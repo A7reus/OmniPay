@@ -33,14 +33,22 @@ object Affirmation {
 
     /** Said as one word. Checked before the text is split. */
     private val PHRASES = listOf(
+        // "ঠিক করে দাও" is "fix it", not "right, do it": made one word that is neither. First, before "করে দাও" becomes a yes.
+        "ঠিক করে" to "ঠিককরা", "ঠিক করো" to "ঠিককরা", "ঠিক করুন" to "ঠিককরা", "ঠিক কর" to "ঠিককরা", "ঠিক করেন" to "ঠিককরা",
         "go ahead" to "yes", "do it" to "yes", "send it" to "yes", "pay it" to "yes", "পাঠিয়ে দাও" to "হ্যাঁ", "পাঠিয়ে দিন" to "হ্যাঁ", "করে দাও" to "হ্যাঁ",
         "করে দিন" to "হ্যাঁ", "চালিয়ে যাও" to "হ্যাঁ", "চালিয়ে যান" to "হ্যাঁ", "of course" to "yes", "why not" to "yes", "no problem" to "yes", "no worries" to "yes", "all right" to "yes", "go for it" to "yes", "sounds good" to "yes",
         "never mind" to "no", "nevermind" to "no", "forget it" to "no", "not now" to "no", "ও কে" to "ওকে", "ঠিক আছে" to "ঠিকাছে", "করে ফেলো" to "করো",
     )
 
-    fun isYes(text: String): Boolean = words(text).let { w -> w.any { yes(it) } && w.all { yes(it) || it in GO || it in FILLER } }
+    /** A question is never an answer, even one made of yes-words ("is that right?", "ঠিক আছে কি?"). Recognisers often leave out the "?". */
+    private val ASKING_FIRST = known("is", "are", "was", "were", "does", "did", "can", "could", "will", "would", "should", "shall", "what", "how", "why", "which", "who", "when", "where")
+    private val ASKING = known("কি", "কী", "নাকি", "কেন", "কত", "কোন", "কোনটা", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কে")
 
-    fun isNo(text: String): Boolean = words(text).let { w -> w.any { it in NO } && w.all { it in NO || yes(it) || it in GO || it in FILLER } }
+    fun isYes(text: String): Boolean = words(text).let { w -> !asks(text, w) && w.any { yes(it) } && w.all { yes(it) || it in GO || it in FILLER } }
+
+    fun isNo(text: String): Boolean = words(text).let { w -> !asks(text, w) && w.any { it in NO } && w.all { it in NO || yes(it) || it in GO || it in FILLER } }
+
+    private fun asks(text: String, words: List<String>) = '?' in text || '？' in text || words.firstOrNull() in ASKING_FIRST || words.any { it in ASKING }
 
     /** "ok", "okay", "okk", "okey", "ওকে", "ওক্কে": speech recognisers spell it many ways. */
     private fun yes(word: String) = word in YES || OKAY.matches(word)

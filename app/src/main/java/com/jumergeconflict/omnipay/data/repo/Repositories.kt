@@ -2,6 +2,7 @@ package com.jumergeconflict.omnipay.data.repo
 
 import androidx.room.withTransaction
 import com.jumergeconflict.omnipay.data.Account
+import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.AgentLink
 import com.jumergeconflict.omnipay.data.AgentRequest
 import com.jumergeconflict.omnipay.data.AgentScope
@@ -127,7 +128,10 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
         if (draft.kind == DraftKind.GROUP) return group(draft)
         repeat(TRIES) { n ->
             when (val a = books.ask { pay(draft) }) {
-                is Answer.Ok -> return PayResult.Success(checkNotNull(a.paid), a.now.account.balance)
+                // The money moved. A receipt this version can't read (a new kind of payment, say) mustn't turn that into an error,
+                // or into "try again": the draft's own details stand in for it.
+                is Answer.Ok -> return PayResult.Success(a.paid ?: standIn(TxnType.fromKey(if (draft.kind.server == "send") "sent" else draft.kind.server) ?: TxnType.PAYMENT,
+                    draft.nameBn, draft.nameEn, draft.phone, draft.amount), a.now.account.balance)
                 is Answer.Refused -> return PayResult.Failed(Errors.refused(a.reason))
                 Answer.Unreachable -> if (n < TRIES - 1) delay(1_500)
             }
@@ -151,6 +155,10 @@ class AccountRepo(private val db: OmniPayDb, private val books: Books) : Ledger 
 
     private companion object { const val TRIES = 3 }
 }
+
+/** In place of a receipt the server sent but this version couldn't read: what the payment was, as the app asked for it. */
+fun standIn(type: TxnType, nameBn: String, nameEn: String, phone: String, amount: Long) =
+    Txn("", type, nameBn, nameEn, phone, amount, System.currentTimeMillis())
 
 /**
  * The phone's own contacts, each marked with whether it has an OmniPay account, plus the demo account's made-up people.

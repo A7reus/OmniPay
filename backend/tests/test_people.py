@@ -97,11 +97,27 @@ def test_the_pin_locks_after_five_wrong_tries_even_across_phones(client):
     sign_up(client)
     assert [verify(client, "pin", new_phone(client), pin="00000").json() for _ in range(5)] == [
         {"reason": "wrong", "left": n} for n in (4, 3, 2, 1)] + [{"reason": "locked", "minutes": 15}]
-    assert verify(client, "pin", pin=PIN).json() == {"reason": "locked", "minutes": 15}
+    assert verify(client, "pin", new_phone(client), pin=PIN).json() == {"reason": "locked", "minutes": 15}  # strangers share their tries
+    assert verify(client, "pin", pin=PIN).status_code == 200  # but they can't lock the owner's own phone out
+    assert [verify(client, "pin", pin="00000").json()["reason"] for _ in range(5)] == ["wrong"] * 4 + ["locked"]  # which has its own
     assert by_face(client, 0.9).status_code == 200  # the owner isn't shut out
     assert verify(client, "pin", pin=PIN).json()["reason"] == "locked"
-    sql(client, "UPDATE people SET pin_locked_until = now()")
+    sql(client, "UPDATE installs SET pin_locked_until = now()")
     assert verify(client, "pin", pin=PIN).status_code == 200
+
+
+def test_a_face_alone_cant_change_how_the_account_is_proved(client, finger):
+    sign_up(client)
+    assert by_face(client, 0.9).status_code == 200  # a face can be a video
+    for r in (client.put("/v1/me/pin", headers=APP, json={"pin": "13579"}), add_finger(client, finger),
+              client.put("/v1/me/face", headers=APP, json={"face": OWNER}), client.delete("/v1/me/face", headers=APP), client.delete("/v1/me", headers=APP)):
+        assert r.json() == {"detail": {"reason": "verify_first"}}
+    assert verify(client, "pin", pin=PIN).status_code == 200
+    assert add_finger(client, finger).status_code == 200
+    by_face(client, 0.9)
+    signature = finger[1](client.post("/v1/challenge", headers=APP).json()["challenge"])
+    assert verify(client, "fingerprint", signature=signature).status_code == 200
+    assert client.put("/v1/me/pin", headers=APP, json={"pin": "13579"}).status_code == 200
 
 
 def test_easy_pins_and_bad_faces_are_refused(client):

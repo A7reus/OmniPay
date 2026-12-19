@@ -46,6 +46,8 @@ import com.jumergeconflict.omnipay.security.DraftManager
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.DoneText
+import com.jumergeconflict.omnipay.ui.components.AskFirst
 import com.jumergeconflict.omnipay.ui.components.LabelValue
 import com.jumergeconflict.omnipay.ui.components.ListGroup
 import com.jumergeconflict.omnipay.ui.components.ListRow
@@ -197,11 +199,15 @@ private fun Requests(c: AppContainer, waiting: List<MoneyRequest>, mine: List<Mo
     val lang = LocalLang.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Declining or taking back a request can't be undone, and the other person is told: asked first.
+    var declining by remember { mutableStateOf<MoneyRequest?>(null) }
+    var withdrawing by remember { mutableStateOf<MoneyRequest?>(null) }
     fun run(block: suspend () -> com.jumergeconflict.omnipay.agent.ToolResult) {
         if (busy) return
         busy = true
-        scope.launch { val r = block(); busy = false; error = r.error?.text(lang); c.say(r.say.orEmpty()) }
+        scope.launch { val r = block(); busy = false; error = r.error?.text(lang); done = r.say.takeIf { r.ok }; c.say(r.say.orEmpty()) }
     }
 
     ScreenSummary(
@@ -215,6 +221,7 @@ private fun Requests(c: AppContainer, waiting: List<MoneyRequest>, mine: List<Mo
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {
             PrimaryButton(tr("কারো কাছে টাকা চান", "Ask someone for money"), onAsk, icon = Icons.Rounded.RequestQuote)
             ErrorText(error)
+            DoneText(done)
             Text(tr("আপনার কাছে চেয়েছেন", "Asking you"), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
             if (waiting.isEmpty()) Text(tr("কেউ এখন আপনার কাছে টাকা চায়নি।", "Nobody is asking you for money right now."), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             waiting.forEach { r ->
@@ -229,7 +236,9 @@ private fun Requests(c: AppContainer, waiting: List<MoneyRequest>, mine: List<Mo
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    YesNo(tr("দিন", "Pay"), { onPay(r) }, tr("নাকচ", "Decline"), { run { c.tools.declineAsk(r) } }, enabled = !busy)
+                    // Pay on its own, and Decline well away from it, so one can't be pressed for the other.
+                    PrimaryButton(tr("দিন", "Pay"), { onPay(r) }, enabled = !busy)
+                    PlainButton(tr("নাকচ করুন", "Decline"), { declining = r }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !busy)
                 }
             }
             if (mine.isNotEmpty()) ListGroup(mine.map { r ->
@@ -239,11 +248,25 @@ private fun Requests(c: AppContainer, waiting: List<MoneyRequest>, mine: List<Mo
                         shapes, BanglaFormat.digits(r.name(lang), lang),
                         supporting = listOfNotNull(BanglaFormat.money(r.amount, lang), lang.pick(r.status.bn, r.status.en), r.note).joinToString(" · "),
                         leading = { Avatar(r.name(lang)) },
-                        trailing = if (open) ({ PlainButton(tr("বাতিল", "Cancel"), { run { c.tools.withdrawAsk(r) } }, enabled = !busy) }) else null,
+                        trailing = if (open) ({ PlainButton(tr("বাতিল", "Cancel"), { withdrawing = r }, enabled = !busy) }) else null,
                     )
                 }
             }, title = tr("আপনি চেয়েছেন", "You asked"))
         }
+    }
+    declining?.let { r ->
+        AskFirst(
+            tr("${BanglaFormat.digits(r.nameBn, lang)}-এর অনুরোধ নাকচ করবেন?", "Decline ${r.nameEn}'s request?"),
+            tr("${BanglaFormat.money(r.amount, lang)} দেওয়া হবে না, আর ওনাকে জানানো হবে। এটা আর ফেরানো যাবে না।", "${BanglaFormat.money(r.amount, lang)} won't be paid, and they'll be told. This can't be undone."),
+            tr("নাকচ করুন", "Decline"), { run { c.tools.declineAsk(r) } }, { declining = null },
+        )
+    }
+    withdrawing?.let { r ->
+        AskFirst(
+            tr("অনুরোধটা বাতিল করবেন?", "Take back your request?"),
+            tr("${BanglaFormat.digits(r.nameBn, lang)}-এর কাছে চাওয়া ${BanglaFormat.money(r.amount, lang)} আর চাওয়া থাকবে না।", "${r.nameEn} will no longer be asked for ${BanglaFormat.money(r.amount, lang)}."),
+            tr("বাতিল করুন", "Take it back"), { run { c.tools.withdrawAsk(r) } }, { withdrawing = null },
+        )
     }
 }
 

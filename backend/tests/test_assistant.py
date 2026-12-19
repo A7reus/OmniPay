@@ -67,6 +67,8 @@ def test_only_installs_and_only_conversations(client, gemini):
 
 def test_daily_limits(client, gemini, monkeypatch):
     other = {"Authorization": "Bearer " + client.post("/v1/installs").json()["token"]}
+    assert ask(client, headers=other).status_code == 403  # only for someone logged in
+    assert client.post("/v1/demo", headers=other).status_code == 201
     monkeypatch.setitem(RULES["assistant"], "per_install_per_day", 2)
     assert [ask(client).status_code for _ in range(3)] == [200, 200, 429]
     assert ask(client, headers=other).status_code == 200

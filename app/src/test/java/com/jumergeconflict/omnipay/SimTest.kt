@@ -58,6 +58,15 @@ class SimProofTest {
         assertEquals(SimProof.Result.Ok(1), SimProof(sims).byMessage(gp))
     }
 
+    @Test fun `with two SIMs on one operator, the one with the number is found even when Android doesn't say`() = runBlocking {
+        val sims = FakeSims(number = null, sims = mapOf(3 to "47001", 7 to "47001"))
+        sims.holder = 3
+        sims.saysSim = false
+        assertEquals(SimProof.Result.Ok(3), SimProof(sims).byMessage(gp))
+        sims.holder = 7
+        assertEquals(SimProof.Result.Ok(7), SimProof(sims).byMessage(gp))
+    }
+
     @Test fun `nothing is sent without permission`() = runBlocking {
         val sims = FakeSims(number = null, canText = false)
         assertEquals(SimProof.Result.NotAllowed, SimProof(sims).byMessage(gp))

@@ -510,9 +510,14 @@ class FakeSims(
     override fun networks() = sims.takeIf { allowed }
     override fun withNumber(phone: String) = sims.keys.firstOrNull()?.takeIf { allowed && (number == ANY || number == phone) }
     override fun canText() = canText
-    override suspend fun loop(from: List<Int>, to: String, data: ByteArray, waitMs: Long, accept: (com.jumergeconflict.omnipay.security.Arrival) -> Boolean): Pair<com.jumergeconflict.omnipay.security.Sent, com.jumergeconflict.omnipay.security.Arrival?> {
+    /** The SIM with the number, which sends the message that comes back: the last one sent from, unless set. */
+    var holder: Int? = null
+    /** Whether Android says which SIM a message arrived on. */
+    var saysSim = true
+    override suspend fun loop(from: List<Int>, to: String, data: Map<Int, ByteArray>, waitMs: Long, accept: (com.jumergeconflict.omnipay.security.Arrival) -> Boolean): Pair<com.jumergeconflict.omnipay.security.Sent, com.jumergeconflict.omnipay.security.Arrival?> {
         sent += from to to
-        val arrival = com.jumergeconflict.omnipay.security.Arrival(this.from(to), data.copyOf(), from.last())
+        val by = holder ?: from.last()
+        val arrival = com.jumergeconflict.omnipay.security.Arrival(this.from(to), data.getValue(by).copyOf(), by.takeIf { saysSim })
         return if (comesBack(to) && accept(arrival)) com.jumergeconflict.omnipay.security.Sent.ARRIVED to arrival else com.jumergeconflict.omnipay.security.Sent.NOT_ARRIVED to null
     }
     companion object { const val ANY = "*" }
@@ -552,7 +557,7 @@ fun testContainer(
         sims = sims,
         testBiometrics = bio,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-    ).also { runBlocking { it.account.refresh() } }
+    ).also { runBlocking { it.account.refresh() }; it.cameBack(0) } // on the screen, as if the activity had started: it speaks only then
 }
 
 /** Where the phone is: [spot] null when the location isn't allowed. */

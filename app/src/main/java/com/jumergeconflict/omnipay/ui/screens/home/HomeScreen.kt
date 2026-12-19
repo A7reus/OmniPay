@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.home
 
+import com.jumergeconflict.omnipay.ui.theme.LocalReducedMotion
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Box
@@ -201,7 +202,8 @@ fun HomeScreen(c: AppContainer, open: (Screen) -> Unit) {
                 { Tile(tr("বিল পেমেন্ট", "Bill payment"), Icons.AutoMirrored.Rounded.ReceiptLong, it, small, MaterialShapes.Cookie12Sided, badge = scheme.secondaryContainer) { open(Screen.BILL_PAYMENT) } },
             )
             val spring = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
-            AnimatedVisibility(more, enter = expandVertically(spring) + fadeIn(), exit = shrinkVertically(spring) + fadeOut()) {
+            val still = LocalReducedMotion.current // with reduced motion the tiles only fade in, nothing grows
+            AnimatedVisibility(more, enter = if (still) fadeIn() else expandVertically(spring) + fadeIn(), exit = if (still) fadeOut() else shrinkVertically(spring) + fadeOut()) {
                 Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
                     TileRow(
                         { Tile(tr("মোবাইল রিচার্জ", "Mobile recharge"), Icons.Rounded.PhoneAndroid, it, small, MaterialShapes.Cookie4Sided, badge = scheme.primaryContainer) { open(Screen.MOBILE_RECHARGE) } },

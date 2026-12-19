@@ -1,5 +1,9 @@
 package com.jumergeconflict.omnipay.navigation
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.History
+import com.jumergeconflict.omnipay.ui.components.fitting
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -84,7 +88,7 @@ import kotlinx.coroutines.launch
 private val Screen.tabIcon
     get() = when (this) {
         Screen.HOME -> Icons.Rounded.Home
-        Screen.ACTIVITIES -> Icons.AutoMirrored.Rounded.ReceiptLong
+        Screen.ACTIVITIES -> Icons.Rounded.History
         Screen.SCAN_QR -> Icons.Rounded.QrCodeScanner
         Screen.CREDIT -> Icons.Rounded.CreditScore
         else -> Icons.Rounded.Settings
@@ -154,7 +158,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
                         onClick = { open(tab) },
                         icon = { Icon(tab.tabIcon, contentDescription = null, Modifier.bouncy(touch, 0.8f)) },
                         interactionSource = touch,
-                        label = { Text(tab.title(LocalLang.current), maxLines = 1) },
+                        label = { Text(tab.title(LocalLang.current), Modifier.padding(horizontal = 2.dp), maxLines = 1, autoSize = fitting(8.sp)) },
                     )
                 }
             }

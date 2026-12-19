@@ -1,10 +1,9 @@
 package com.jumergeconflict.omnipay.agent
 
 import com.jumergeconflict.omnipay.navigation.Screen
+import com.jumergeconflict.omnipay.util.BanglaFormat
 import com.jumergeconflict.omnipay.util.Lang
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 object SystemPrompt {
     fun build(language: Lang, screen: Screen, scannedQr: String?, detailed: Boolean, now: Long): String = """
@@ -73,7 +72,7 @@ SAFETY
 - If the user asks to speak or switch to another language, call set_app_language, then reply in the new language.
 
 CONTEXT
-- Now: ${SimpleDateFormat("yyyy-MM-dd'T'HH:mm, EEEE", Locale.ENGLISH).format(Date(now))}
+- Now: ${BanglaFormat.dhakaFormat("yyyy-MM-dd'T'HH:mm, EEEE").format(Date(now))} (Bangladesh time)
 - Current screen: ${screen.key}
 - Scanned QR waiting for payment: ${scannedQr ?: "none"}
 """.trim()

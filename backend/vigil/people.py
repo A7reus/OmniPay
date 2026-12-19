@@ -165,18 +165,21 @@ def _profile(c: db.Connection, request: Request, phone: str) -> dict:
         "FROM people p JOIN installs i ON i.token_hash = %s WHERE p.phone = %s", (bearer(request), phone)).fetchone()
 
 
-def _log_in(c: db.Connection, request: Request, phone: str) -> None:
-    """A fingerprint key belongs to one account on one phone, so switching accounts drops it."""
+def _log_in(c: db.Connection, request: Request, phone: str, method: str) -> None:
+    """A fingerprint key belongs to one account on one phone, so switching accounts drops it, and so do this phone's own wrong tries."""
     c.execute(
-        "UPDATE installs SET finger_key = CASE WHEN phone = %(p)s THEN finger_key END, phone = %(p)s, verified_at = now(), demo = false WHERE token_hash = %(t)s",
-        {"p": phone, "t": bearer(request)})
+        "UPDATE installs SET finger_key = CASE WHEN phone = %(p)s THEN finger_key END, "
+        "pin_fails = CASE WHEN phone = %(p)s THEN pin_fails ELSE 0 END, face_fails = CASE WHEN phone = %(p)s THEN face_fails ELSE 0 END, "
+        "phone = %(p)s, verified_at = now(), verified_by = %(m)s, demo = false WHERE token_hash = %(t)s",
+        {"p": phone, "t": bearer(request), "m": method})
 
 
 def _just_verified(c: db.Connection, request: Request) -> str:
-    """Changing how someone proves who they are needs a fresh proof."""
+    """Changing how someone proves who they are, or deleting the account, needs a fresh PIN or fingerprint. A face alone could be a
+    video, and it must not be enough to set a new PIN, add another fingerprint, or swap the face."""
     row = c.execute(
-        "SELECT i.phone FROM installs i JOIN people p USING (phone) WHERE token_hash = %s AND verified_at > now() - interval '10 minutes'",
-        (bearer(request),)).fetchone()
+        "SELECT i.phone FROM installs i JOIN people p USING (phone) WHERE token_hash = %s AND verified_at > now() - interval '10 minutes' "
+        "AND verified_by IN ('pin', 'fingerprint', 'sign_up')", (bearer(request),)).fetchone()
     if not row:
         raise HTTPException(403, {"reason": "verify_first"})
     return row["phone"]
@@ -211,7 +214,7 @@ def sign_up(s: SignUp, request: Request, c: Conn):
         (s.phone, s.name.strip(), s.nid_last4, _hash_pin(request, s.phone, s.pin), _seal(request, s.phone, s.face))).rowcount
     if not new:
         return _refuse("exists", 409)
-    _log_in(c, request, s.phone)
+    _log_in(c, request, s.phone, "sign_up")  # the PIN and the face were both just given
     wallet.claim(c, s.phone)  # money people sent before this number had OmniPay
     return _profile(c, request, s.phone)
 
@@ -249,21 +252,28 @@ def verify(proof: Proof, request: Request, c: Conn):
         if proof.method == "face" and ask["amount_poisha"] and wallet.needs_strong(ask["amount_poisha"]):
             return _refuse("face_not_enough")
 
+    # Wrong tries count against this phone alone when it is the owner's own (it has logged in to the account before), and against all
+    # other phones together otherwise. So a stranger who knows the number can't lock the owner out, and strangers still get few tries.
+    own = c.execute("SELECT pin_fails, face_fails, greatest(0, extract(epoch FROM pin_locked_until - now()))::float8 AS wait "
+                    "FROM installs WHERE token_hash = %s AND phone = %s FOR UPDATE", (bearer(request), proof.phone)).fetchone()
+    tries = own or person
+    where, key = ("installs", "token_hash = %s") if own else ("people", "phone = %s")
+    who = bearer(request) if own else proof.phone
     if proof.method == "pin":
-        if person["wait"]:
-            return _refuse("locked", minutes=int(person["wait"] // 60) + 1)
+        if tries["wait"]:
+            return _refuse("locked", minutes=int(tries["wait"] // 60) + 1)
         if not _same_pin(request, person, proof):
-            left = rules["pin_tries"] - person["pin_fails"] - 1
+            left = rules["pin_tries"] - tries["pin_fails"] - 1
             if left <= 0:
-                c.execute("UPDATE people SET pin_fails = 0, pin_locked_until = now() + make_interval(mins => %s) WHERE phone = %s", (rules["pin_lock_minutes"], proof.phone))
+                c.execute(f"UPDATE {where} SET pin_fails = 0, pin_locked_until = now() + make_interval(mins => %s) WHERE {key}", (rules["pin_lock_minutes"], who))
                 return _refuse("locked", minutes=rules["pin_lock_minutes"])
-            c.execute("UPDATE people SET pin_fails = pin_fails + 1 WHERE phone = %s", (proof.phone,))
+            c.execute(f"UPDATE {where} SET pin_fails = pin_fails + 1 WHERE {key}", (who,))
             return _refuse("wrong", left=left)
     elif proof.method == "face":
-        if person["face"] is None or person["face_fails"] >= rules["face_tries"]:
+        if person["face"] is None or tries["face_fails"] >= rules["face_tries"]:
             return _refuse("face_off")
         if not _same_face(request, person, proof):
-            c.execute("UPDATE people SET face_fails = face_fails + 1 WHERE phone = %s", (proof.phone,))
+            c.execute(f"UPDATE {where} SET face_fails = face_fails + 1 WHERE {key}", (who,))
             return _refuse("wrong")
     else:
         code = _take_challenge(request, c)
@@ -273,9 +283,13 @@ def verify(proof: Proof, request: Request, c: Conn):
         if not _signed(code, mine["finger_key"], proof.signature):
             return _refuse("wrong")
 
-    # Too many wrong faces turn face login off until the owner proves themselves another way.
-    c.execute("UPDATE people SET face_fails = 0, pin_fails = CASE WHEN %s THEN pin_fails ELSE 0 END WHERE phone = %s", (proof.method == "face", proof.phone))
-    _log_in(c, request, proof.phone)
+    # Too many wrong faces turn face login off until the owner proves themselves another way, which also turns it back on for new phones.
+    face = proof.method == "face"
+    c.execute(f"UPDATE {where} SET face_fails = 0, pin_fails = CASE WHEN %s THEN pin_fails ELSE 0 END, "
+              f"pin_locked_until = CASE WHEN %s THEN pin_locked_until END WHERE {key}", (face, face, who))
+    if own and not face:
+        c.execute("UPDATE people SET face_fails = 0 WHERE phone = %s", (proof.phone,))
+    _log_in(c, request, proof.phone, proof.method)
     if payments:
         c.execute("UPDATE assessments SET approved_at = now(), approved_by = %s WHERE id = ANY(%s)", (proof.method, payments))
     if ask:
@@ -304,6 +318,7 @@ def remove_fingerprint(request: Request, c: Conn):
 def change_face(n: NewFace, request: Request, c: Conn):
     phone = _just_verified(c, request)
     c.execute("UPDATE people SET face = %s, face_fails = 0 WHERE phone = %s", (_seal(request, phone, n.face), phone))
+    c.execute("UPDATE installs SET face_fails = 0 WHERE phone = %s", (phone,))
     return _profile(c, request, phone)
 
 
@@ -318,6 +333,7 @@ def remove_face(request: Request, c: Conn):
 def change_pin(n: ChangePin, request: Request, c: Conn):
     phone = _just_verified(c, request)
     c.execute("UPDATE people SET pin_hash = %s, pin_fails = 0, pin_locked_until = NULL WHERE phone = %s", (_hash_pin(request, phone, n.pin), phone))
+    c.execute("UPDATE installs SET pin_fails = 0, pin_locked_until = NULL WHERE phone = %s", (phone,))
     return _profile(c, request, phone)
 
 

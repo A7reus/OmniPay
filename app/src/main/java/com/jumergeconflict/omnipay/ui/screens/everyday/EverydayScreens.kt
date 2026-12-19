@@ -1,5 +1,22 @@
 package com.jumergeconflict.omnipay.ui.screens.everyday
 
+import androidx.compose.material.icons.rounded.Output
+import androidx.compose.material.icons.rounded.Input
+import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.RadioButton
+import com.jumergeconflict.omnipay.ui.components.Keypad
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,6 +89,8 @@ import com.jumergeconflict.omnipay.security.Recipient
 import com.jumergeconflict.omnipay.ui.components.Avatar
 import com.jumergeconflict.omnipay.ui.components.ConfirmCard
 import com.jumergeconflict.omnipay.ui.components.ErrorText
+import com.jumergeconflict.omnipay.ui.components.DoneText
+import com.jumergeconflict.omnipay.ui.components.AskFirst
 import com.jumergeconflict.omnipay.ui.components.IconBadge
 import com.jumergeconflict.omnipay.ui.components.ListGroup
 import com.jumergeconflict.omnipay.ui.components.ListRow
@@ -128,15 +147,15 @@ fun ServicesScreen(c: AppContainer, open: (Screen) -> Unit, onBack: () -> Unit) 
         ),
         tr("ব্যাংক আর নগদ", "Bank and cash") to listOf(
             Service(Screen.ADD_MONEY, Icons.Rounded.AccountBalance, "ব্যাংক হিসাব বা কার্ড থেকে", "From your bank account or card"),
-            Service(Screen.BANK_TRANSFER, Icons.Rounded.AccountBalance, "আপনার ব্যাংক হিসাবে", "To your bank account"),
+            Service(Screen.BANK_TRANSFER, Icons.Rounded.Output, "আপনার ব্যাংক হিসাবে", "To your bank account"),
             Service(Screen.CASH_OUT, Icons.Rounded.Payments, "এজেন্টের কাছ থেকে নগদ", "Cash from an agent"),
-            Service(Screen.CASH_IN, Icons.Rounded.Payments, "এজেন্টকে নগদ দিয়ে", "Hand cash to an agent"),
+            Service(Screen.CASH_IN, Icons.Rounded.Input, "এজেন্টকে নগদ দিয়ে", "Hand cash to an agent"),
             Service(Screen.AGENTS, Icons.Rounded.LocationOn, "কাছের দোকান, খোলা কি না", "Nearby shops, and if they're open"),
             Service(Screen.REMITTANCE, Icons.Rounded.Public, "বিদেশ থেকে, ২.৫% প্রণোদনাসহ", "From abroad, with a 2.5% incentive"),
         ),
         tr("ক্রেডিট আর সঞ্চয়", "Credit and savings") to listOf(
             Service(Screen.CREDIT, Icons.Rounded.CreditScore, "স্কোর আর কেন", "Your score, and why"),
-            Service(Screen.LOAN, Icons.Rounded.CreditScore, "স্কোর অনুযায়ী, আগে শোধে কম সুদ", "By your score; less interest if repaid early"),
+            Service(Screen.LOAN, Icons.Rounded.Handshake, "স্কোর অনুযায়ী, আগে শোধে কম সুদ", "By your score; less interest if repaid early"),
             Service(Screen.SAVINGS, Icons.Rounded.Savings, "ডিপিএস আর এফডিআর", "DPS and FDR"),
         ),
         tr("কেনাকাটা আর দান", "Shop and give") to listOf(
@@ -194,10 +213,10 @@ class GroupSendViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    fun toggle(p: Contact) = _state.update { s ->
-        val on = s.picked.any { it.phone == p.phone }
-        if (!on && s.picked.size >= DraftManager.MAX_GROUP) return fail(Errors.GROUP_SIZE)
-        s.copy(picked = if (on) s.picked.filter { it.phone != p.phone } else s.picked + p, error = null)
+    fun toggle(p: Contact) {
+        val on = state.value.picked.any { it.phone == p.phone }
+        if (!on && state.value.picked.size >= DraftManager.MAX_GROUP) return fail(Errors.GROUP_SIZE)
+        _state.update { s -> s.copy(picked = if (on) s.picked.filter { it.phone != p.phone } else s.picked + p, error = null) }
     }
 
     fun addNumber(raw: String) {
@@ -295,12 +314,36 @@ fun GroupSendScreen(c: AppContainer, onBack: () -> Unit, onHome: () -> Unit) {
             when (state.step) {
                 GroupStep.PICK -> GroupPick(contacts, state, vm, if (allowed) null else access.touch)
                 GroupStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PickChip(tr("সবাইকে সমান", "Same for everyone"), state.same, { vm.setSame(true) })
                         PickChip(tr("আলাদা আলাদা", "Different amounts"), !state.same, { vm.setSame(false) })
                     }
-                    if (state.same) AmountField(tr("প্রত্যেককে কত", "Amount each"), state.sameAmount) { vm.setAmount(null, it) }
-                    else state.picked.forEach { p -> AmountField(p.name(lang), state.amounts[p.phone].orEmpty()) { vm.setAmount(p.phone, it) } }
+                    // One keypad, as in every other flow. With different amounts, it fills in whoever is chosen above it.
+                    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val current = state.picked.firstOrNull { it.phone == editing } ?: state.picked.firstOrNull()
+                    if (!state.same) ListGroup(state.picked.map { p ->
+                        { shapes ->
+                            val on = p.phone == current?.phone
+                            ListRow(
+                                shapes, BanglaFormat.digits(p.name(lang), lang), Modifier.semantics { role = Role.RadioButton; selected = on },
+                                supporting = state.amounts[p.phone]?.takeIf { it.isNotEmpty() }?.let { "৳" + BanglaFormat.digits(it, lang) } ?: tr("এখনও দেননি", "Not set yet"),
+                                leading = { Avatar(p.name(lang)) }, trailing = { RadioButton(on, null) },
+                                onClickLabel = tr("পরিমাণ লিখুন", "enter the amount"),
+                            ) { editing = p.phone }
+                        }
+                    })
+                    val value = if (state.same) state.sameAmount else current?.let { state.amounts[it.phone] }.orEmpty()
+                    Text(
+                        if (state.same) tr("প্রত্যেককে কত", "Amount each") else current?.let { tr("${BanglaFormat.ke(it.nameBn)} কত", "Amount for ${it.nameEn}") }.orEmpty(),
+                        Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        "৳" + BanglaFormat.digits(value.ifEmpty { "0" }, lang), Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                    )
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Keypad(value, { vm.setAmount(if (state.same) null else current?.phone, it.trimStart('0').let { t -> if (t.startsWith(".")) "0$t" else t }) })
+                    }
                     ErrorText(state.error?.text(lang))
                     PrimaryButton(tr("পরের ধাপ", "Next"), vm::toConfirm, loading = state.busy)
                 }
@@ -315,14 +358,6 @@ fun GroupSendScreen(c: AppContainer, onBack: () -> Unit, onHome: () -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun AmountField(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value, { onChange(BanglaFormat.toLatin(it)) }, Modifier.fillMaxWidth(), shape = OutlinedTextFieldDefaults.roundedShape, singleLine = true,
-        prefix = { Text("৳") }, label = { Text(label) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-    )
 }
 
 @Composable
@@ -348,7 +383,8 @@ private fun GroupPick(contacts: List<Contact>, state: GroupState, vm: GroupSendV
             { shapes ->
                 val on = state.picked.any { it.phone == p.phone }
                 ListRow(
-                    shapes, BanglaFormat.digits(p.name(lang), lang), supporting = BanglaFormat.digits(p.phone, lang),
+                    shapes, BanglaFormat.digits(p.name(lang), lang), Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(on) },
+                    supporting = BanglaFormat.digits(p.phone, lang),
                     leading = { Avatar(p.name(lang)) },
                     trailing = { Checkbox(on, null) },
                     onClickLabel = if (on) tr("বাদ দিন", "remove") else tr("বেছে নিন", "choose"),
@@ -365,7 +401,7 @@ class ScheduleFormViewModel(private val c: AppContainer) : ViewModel(), PickFlow
     private val _state = MutableStateFlow(PayFlowState(PayStep.RECIPIENT))
     override val state = _state.asStateFlow()
     val monthly = MutableStateFlow(true)
-    val day = MutableStateFlow(LocalDate.now().dayOfMonth.coerceAtMost(28))
+    val day = MutableStateFlow(LocalDate.now(BanglaFormat.DHAKA).dayOfMonth.coerceAtMost(28))
     private val lang get() = c.settings.current.language
 
     override fun pick(contact: Contact) = _state.update { it.copy(step = PayStep.AMOUNT, recipient = contact, error = null) }
@@ -385,7 +421,7 @@ class ScheduleFormViewModel(private val c: AppContainer) : ViewModel(), PickFlow
         _state.update { it.copy(step = PayStep.CONFIRM, error = null) }
     }
 
-    fun setMonthly(on: Boolean) { monthly.value = on; day.value = if (on) LocalDate.now().dayOfMonth.coerceAtMost(28) else LocalDate.now().dayOfWeek.value - 1 }
+    fun setMonthly(on: Boolean) { monthly.value = on; day.value = if (on) LocalDate.now(BanglaFormat.DHAKA).dayOfMonth.coerceAtMost(28) else LocalDate.now(BanglaFormat.DHAKA).dayOfWeek.value - 1 }
 
     fun action(): PendingAction.CreateSchedule? {
         val s = state.value
@@ -462,23 +498,40 @@ private fun ScheduleHome(c: AppContainer, onNew: () -> Unit, onPay: (Schedule) -
     val extras by c.everyday.extras.collectAsStateWithLifecycle()
     val all = extras.schedules
     val scope = rememberCoroutineScope()
+    val lang = LocalLang.current
+    var done by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var stopping by remember { mutableStateOf<Schedule?>(null) }
+    /** Shows and says what happened, which is not always what was asked. */
+    fun after(e: AppError?, ok: String) { error = e?.text(lang); done = ok.takeIf { e == null }; c.say(e?.text(lang) ?: ok) }
     ScreenSummary(c.ui, tr("নিয়মিত পেমেন্ট। ", "Repeating payments. ") + all.joinToString(" ") { c.tools.everyday.describe(it) } +
         tr(" টাকা নিজে থেকে যায় না: দিন এলে OmniPay জিজ্ঞেস করে, আপনি হ্যাঁ বলে ভেরিফাই করলে যায়।", " Nothing pays by itself: when one is due, OmniPay asks, and it goes when you say yes and verify."))
     OmniScaffold(Screen.SCHEDULES.title(LocalLang.current), onBack = onBack) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {
             PrimaryButton(tr("নতুন নিয়মিত পেমেন্ট", "New repeating payment"), onNew, icon = Icons.Rounded.Add)
+            ErrorText(error)
+            DoneText(done)
             Explainer(tr("ভাড়া, বাবা-মায়ের হাতখরচ বা কিস্তির মতো পেমেন্ট। দিন এলে OmniPay মনে করিয়ে দেবে আর জিজ্ঞেস করবে; টাকা নিজে থেকে যাবে না।",
                 "For rent, a parent's allowance or an instalment. When the day comes OmniPay reminds you and asks; nothing pays by itself."))
             all.filter { it.due }.forEach { s ->
                 OmniCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiaryContainer) {
                     Text(c.tools.everyday.describe(s), style = MaterialTheme.typography.titleMedium)
-                    YesNo(tr("এখন দিন", "Pay now"), { onPay(s) }, tr("এবার বাদ", "Skip this one"), { scope.launch { c.everyday.skip(s.id); c.say(tr("এবারেরটা বাদ দিয়েছি।", "Skipped this one.", c)) } }, Modifier.padding(top = 12.dp))
+                    YesNo(tr("এখন দিন", "Pay now"), { onPay(s) }, tr("এবার বাদ", "Skip this one"), {
+                        scope.launch { after(c.everyday.skip(s.id), lang.pick("${BanglaFormat.ke(s.nameBn)} এবারের পেমেন্টটা বাদ দিয়েছি।", "Skipped this one to ${s.nameEn}.")) }
+                    }, Modifier.padding(top = 12.dp))
                 }
             }
             if (all.isNotEmpty()) ScheduleList(all, tr("সব নিয়মিত পেমেন্ট", "All repeating payments")) { s ->
-                PlainButton(tr("বন্ধ", "Stop"), { scope.launch { c.everyday.stop(s.id) } })
+                PlainButton(tr("বন্ধ", "Stop"), { stopping = s })
             }
         }
+    }
+    // Stopping can't be undone: it would have to be set up again.
+    stopping?.let { s ->
+        AskFirst(
+            tr("নিয়মিত পেমেন্ট বন্ধ করবেন?", "Stop this repeating payment?"), c.tools.everyday.describe(s) + " " + tr("আবার চাইলে নতুন করে রাখতে হবে।", "To have it again, you'd set it up anew."),
+            tr("বন্ধ করুন", "Stop it"), { scope.launch { after(c.everyday.stop(s.id), lang.pick("${BanglaFormat.ke(s.nameBn)} নিয়মিত পেমেন্ট বন্ধ করেছি।", "Stopped the repeating payment to ${s.nameEn}.")) } }, { stopping = null },
+        )
     }
 }
 
@@ -505,12 +558,12 @@ private fun NewSchedule(c: AppContainer, onDone: () -> Unit) {
                 PayStep.AMOUNT -> Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 112.dp)) { AmountStep(state, vm, null, c.ui) }
                 else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {
                     Text(tr("কত দিন পর পর", "How often"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PickChip(tr("প্রতি মাসে", "Every month"), monthly, { vm.setMonthly(true) })
                         PickChip(tr("প্রতি সপ্তাহে", "Every week"), !monthly, { vm.setMonthly(false) })
                     }
                     Text(if (monthly) tr("মাসের কোন তারিখে", "Which day of the month") else tr("কোন দিন", "Which day"), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (monthly) (1..28).forEach { d -> PickChip(BanglaFormat.digits("$d", lang), day == d, { vm.day.value = d }) }
                         else Schedule.WEEKDAYS.forEachIndexed { i, (bn, en) -> PickChip(lang.pick(bn, en), day == i, { vm.day.value = i }) }
                     }
@@ -562,7 +615,7 @@ fun StatementsScreen(c: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<YearMonth?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
-    val months = remember { (0..11).map { YearMonth.now().minusMonths(it.toLong()) } }
+    val months = remember { (0..11).map { YearMonth.now(BanglaFormat.DHAKA).minusMonths(it.toLong()) } }
     ScreenSummary(c.ui, tr("স্টেটমেন্ট। একটা মাস বেছে নিন, PDF বানিয়ে শেয়ার করার জায়গা খুলবে। মুখে বলতে পারেন, যেমন, \"গত মাসের স্টেটমেন্ট দাও\"।", "Statements. Choose a month to get a PDF to save or share. You can also say, for example, \"give me last month's statement\"."))
     OmniScaffold(Screen.STATEMENTS.title(lang), onBack = onBack) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 112.dp), Arrangement.spacedBy(16.dp)) {

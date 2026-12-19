@@ -81,6 +81,8 @@ class VerifyModel(
     private val onOk: (Profile) -> Unit, private val onNoAccount: (AppError) -> Unit, private val agentRequest: String? = null,
 ) {
     val pinAllowed get() = agentRequest == null
+    /** Strong for a large payment, or for changing how the account is proved. */
+    val forPayment get() = approves != null
     enum class Way { FACE, PIN }
 
     private val session get() = c.session.current
@@ -220,7 +222,8 @@ fun VerifyScreen(
                     val ask = when {
                         !m.pinAllowed && !m.offerFace && !m.canFinger -> tr("AI এজেন্টের অনুরোধে শুধু মুখ বা ফিঙ্গারপ্রিন্ট চলে, PIN নয়। ${if (m.strong) "এই অঙ্কের জন্য ফিঙ্গারপ্রিন্ট লাগবে, যা এই ফোনে চালু নেই।" else "এগুলোর কোনোটা এখন চালু নেই।"} অনুরোধটা বাতিল করুন, অথবা OmniPay থেকে নিজেই করুন", "An AI agent's request can only be approved with your face or fingerprint, never the PIN. ${if (m.strong) "This amount needs your fingerprint, which isn't set up on this phone." else "Neither is available right now."} Cancel it, or do it yourself in OmniPay")
                         !m.pinAllowed -> tr("AI এজেন্টের অনুরোধ, তাই মুখ বা ফিঙ্গারপ্রিন্ট দিয়েই অনুমতি দিতে হবে", "This is an AI agent's request, so approve it with your face or fingerprint")
-                        m.strong -> tr("বড় অঙ্কের টাকা, তাই আপনার ৫ সংখ্যার OmniPay PIN দিন", "This is a large amount, so enter your 5-digit OmniPay PIN")
+                        m.strong && m.forPayment -> tr("বড় অঙ্কের টাকা, তাই আপনার ৫ সংখ্যার OmniPay PIN দিন", "This is a large amount, so enter your 5-digit OmniPay PIN")
+                        m.strong -> tr("এটা বদলাতে মুখ যথেষ্ট নয়। আপনার ৫ সংখ্যার OmniPay PIN দিন", "A face isn't enough to change this. Enter your 5-digit OmniPay PIN")
                         else -> tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
                     }
                     val why = m.error?.text(LocalLang.current)

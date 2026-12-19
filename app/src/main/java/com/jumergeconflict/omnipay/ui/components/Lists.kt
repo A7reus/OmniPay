@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,20 +97,32 @@ fun ControlRow(shapes: ListItemShapes, title: String, control: @Composable () ->
     shapes, colors = ListItemDefaults.segmentedColors(containerColor = cardColor), supportingContent = { Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) { control() } },
 ) { Text(title, style = MaterialTheme.typography.titleSmall) }
 
-/** One out of a few: a connected button group. */
+/** One out of a few: a connected button group. More than three don't fit side by side in Bangla at large text, so they stack. */
 @Composable
 fun <T> Choice(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    if (options.size > 3) return Column(modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) ->
+            Box(Modifier.fillMaxWidth().oneOf(label, value == selected) { onSelect(value) }) {
+                ToggleButton(value == selected, { onSelect(value) }, Modifier.fillMaxWidth().heightIn(min = 48.dp), interactionSource = rememberTouch()) { Text(label, textAlign = TextAlign.Center) }
+            }
+        }
+    }
     Row(modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, (value, label) ->
-            ToggleButton(
-                value == selected, { onSelect(value) }, Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+            Box(Modifier.weight(1f).oneOf(label, value == selected) { onSelect(value) }) { ToggleButton(
+                value == selected, { onSelect(value) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
                 interactionSource = rememberTouch(),
-            ) { Text(label, textAlign = TextAlign.Center) }
+            ) { Text(label, textAlign = TextAlign.Center) } }
         }
     }
+}
+
+/** TalkBack hears one choice out of several: a role set on a button itself lands on a node of its own that TalkBack never reaches. */
+fun Modifier.oneOf(label: String, on: Boolean, onClick: () -> Unit) = clearAndSetSemantics {
+    role = Role.RadioButton; selected = on; contentDescription = label; onClick { onClick(); true }
 }

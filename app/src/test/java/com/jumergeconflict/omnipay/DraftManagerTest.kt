@@ -10,6 +10,7 @@ import com.jumergeconflict.omnipay.security.DraftResult
 import com.jumergeconflict.omnipay.security.Errors
 import com.jumergeconflict.omnipay.security.Ledger
 import com.jumergeconflict.omnipay.security.PayResult
+import com.jumergeconflict.omnipay.security.Recipient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
@@ -40,6 +41,19 @@ class DraftManagerTest {
     private suspend fun draft(amount: Long = 500_00) = (create(amount) as DraftResult.Ok).draft
     private fun DraftResult.code() = (this as DraftResult.Rejected).error.code
     private fun PayResult.code() = (this as PayResult.Failed).error.code
+
+    @Test fun `each person in a group is held to one payment's limit`() = runTest {
+        ledger.money = 100_000_00
+        val r = drafts.createGroup(listOf(Recipient("রহিম", "Rahim", "01710000101", 26_000_00), Recipient("করিম", "Karim", "01710000102", 100_00)))
+        assertEquals("LIMIT_EXCEEDED", r.code())
+        assertTrue((r as DraftResult.Rejected).error.en.startsWith("Rahim: "))
+    }
+
+    @Test fun `a loan can be paid off whole, over one payment's limit`() = runTest {
+        ledger.money = 100_000_00
+        assertTrue(create(25_187_50, DraftKind.LOAN_REPAY) is DraftResult.Ok)
+        assertEquals("LIMIT_EXCEEDED", create(25_187_50).code())
+    }
 
     @Test fun `a draft alone moves nothing`() = runTest {
         draft()

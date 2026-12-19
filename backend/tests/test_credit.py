@@ -3,6 +3,7 @@ from conftest import APP, sql
 from test_wallet import balance, me, reason
 
 from vigil import banking, savings
+from vigil.config import RULES
 from vigil.seed import START_POISHA
 
 BANK = banking.BANK.phone
@@ -91,12 +92,13 @@ def test_a_dps_takes_each_instalment_when_asked_and_closes_early_with_half_the_p
 
     sql(client, "UPDATE savings SET deposit_days = deposit_days - paid * 73")  # as if deposited 73 days ago
     p = me(client)["savings"][0]
-    assert (p["profit"], p["profit_now"]) == (28_00, 14_00)  # 7% of ৳2,000 for 73 days is ৳28; half of it before the end
+    # 7% for 73 days on the first ৳1,000, and for 43 on the second: it was paid a month early, so it earns from its own month.
+    assert (p["profit"], p["profit_now"]) == (22_24, 11_12)  # half of it before the end
     assert reason(take(client, "savings_out", p["payout_now"] - 1, p["id"])) == "savings_changed"
     assert take(client, "savings_out", p["payout_now"], p["id"]).status_code == 201
-    assert balance(client) == START_POISHA + 14_00
+    assert balance(client) == START_POISHA + 11_12
     p = me(client)["savings"][0]
-    assert (p["status"], p["payout"]) == ("closed", 2014_00)
+    assert (p["status"], p["payout"]) == ("closed", 2011_12)
     assert me(client)["transactions"][0]["type"] == "savings_out"
 
 
@@ -123,3 +125,22 @@ def test_only_the_bank_and_only_your_own_plans(client):
     assert reason(client.post("/v1/savings", headers=APP, json={"type": "dps", "amount_poisha": 500_00, "months": 6})) == "savings_most"
     client.post("/v1/me/reset", headers=APP)
     assert me(client)["savings"] == [] and me(client)["loans"] == []
+
+
+def test_paying_every_dps_instalment_at_once_earns_no_more(client):
+    plan = client.post("/v1/savings", headers=APP, json={"type": "dps", "amount_poisha": 1000_00, "months": 6}).json()
+    for _ in range(6):
+        assert take(client, "savings", 1000_00, plan["id"]).status_code == 201
+    sql(client, "UPDATE savings SET started_at = started_at - interval '180 days', deposit_days = deposit_days - paid * 180")
+    p = me(client)["savings"][0]
+    assert p["matured"] and p["profit"] <= savings.promised("dps", 1000_00, 6, 60) - 6 * 1000_00
+
+
+def test_the_largest_loan_can_be_paid_off_in_one_go(client, monkeypatch):
+    monkeypatch.setitem(RULES["credit"], "loan_bands", [{"score": 300, "taka": 25000}])
+    offer = client.post("/v1/loans", headers=APP, json={"amount_poisha": 25000_00, "months": 1}).json()
+    assert take(client, "loan", 25000_00, offer["id"]).status_code == 201
+    loan = me(client)["loans"][0]
+    assert loan["payoff"] > 25000_00  # more than one payment may be
+    assert take(client, "loan_repay", loan["payoff"], loan["id"]).status_code == 201
+    assert me(client)["loans"][0]["status"] == "repaid"

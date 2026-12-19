@@ -68,8 +68,11 @@ def test_reports_alone_never_block(client):
 
 
 def test_report_limits(client):
-    assert report(client, ME, ME).status_code == 422
-    assert [report(client, ME, f"0179000000{i}").status_code for i in range(6)] == [201] * 5 + [429]
+    me = "01711111111"
+    assert report(client, me, me).status_code == 422
+    assert [report(client, me, f"0179000000{i}").status_code for i in range(6)] == [201] * 5 + [429]
+    assert report(client, ME, "01790000099").status_code == 409  # anyone can open a demo account: it reports only its own sample people
+    assert report(client, ME, SCAMMER).status_code == 201
 
 
 def test_analyst_decision_applies_at_once_and_is_audited(client):
@@ -115,6 +118,11 @@ def test_checking_changes_nothing_but_completed_payments_do(client):
     assert client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["transactions"] == []
     a = assess(client, NEW)
     assert [pay(client, a).status_code for _ in range(2)] == [201, 201]
+    assert client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["transactions"] == []  # the demo account's play money isn't on record
+    real = logged_in(client, "01711111111")
+    a = assess(client, NEW, headers=real)
+    sql(client, "UPDATE assessments SET approved_at = now() WHERE id = %s", a["assessment_id"])
+    assert [pay(client, a, real).status_code for _ in range(2)] == [201, 201]
     assert len(client.get(f"/admin/accounts/{NEW}", headers=ADMIN).json()["transactions"]) == 1
 
 

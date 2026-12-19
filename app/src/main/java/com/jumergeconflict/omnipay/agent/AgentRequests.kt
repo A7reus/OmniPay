@@ -17,12 +17,21 @@ object AgentRequests {
         AgentAsk.RECHARGE -> lang.pick("${r.agent} রিচার্জ করতে চায়", "${r.agent} asks to recharge")
     }
 
-    /** [name] is what the user's own contacts call the receiver, if anything. The risk warning comes first, so it is heard first. */
+    /**
+     * [name] is what the user's own contacts call the receiver, if anything. The risk warning comes first, so it is heard first.
+     * Whatever the AI app wrote (what it calls the receiver, its note) is said as its words, never in OmniPay's own: it could call a
+     * stranger "আম্মু".
+     */
     fun describe(r: AgentRequest, lang: Lang, name: String?): String {
         val money = r.amount?.let { BanglaFormat.money(it, lang) }.orEmpty()
         val number = BanglaFormat.digits(r.receiver.orEmpty(), lang)
-        val who = (name ?: r.receiverName)?.let { lang.pick("$it, নম্বর $number", "$it, number $number") } ?: number
-        val note = r.note?.takeIf { it.isNotBlank() }?.let { lang.pick(" নোট: $it।", " Note: $it.") }.orEmpty()
+        val theirs = r.receiverName?.trim()?.takeIf { it.isNotEmpty() && name == null }
+        val who = when {
+            name != null -> lang.pick("$name, নম্বর $number", "$name, number $number")
+            theirs != null -> lang.pick("$number, যা আপনার কন্টাক্টে নেই। ${r.agent} এই নম্বরকে বলছে \"$theirs\"", "$number, which isn't in your contacts. ${r.agent} calls this number \"$theirs\"")
+            else -> lang.pick("$number, যা আপনার কন্টাক্টে নেই", "$number, which isn't in your contacts")
+        }
+        val note = r.note?.takeIf { it.isNotBlank() }?.let { lang.pick(" ${r.agent}-এর লেখা নোট: \"$it\"।", " ${r.agent}'s note: \"$it\".") }.orEmpty()
         val warning = r.risk(lang).takeIf { it.isNotBlank() }?.let { "$it " }.orEmpty()
         val how = if (r.strong) lang.pick("ফিঙ্গারপ্রিন্ট", "your fingerprint") else lang.pick("মুখ বা ফিঙ্গারপ্রিন্ট", "your face or fingerprint")
         return when (r.kind) {

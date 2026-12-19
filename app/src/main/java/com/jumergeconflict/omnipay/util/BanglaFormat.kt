@@ -52,11 +52,17 @@ object BanglaFormat {
         return clean.toBigDecimal().movePointRight(2).toLong()
     }
 
+    /** Every date and day boundary is Bangladesh time, wherever the phone thinks it is: the server counts days and months that way. */
+    val DHAKA: java.time.ZoneId = java.time.ZoneId.of("Asia/Dhaka")
+
+    /** A formatter in Bangladesh time. */
+    fun dhakaFormat(pattern: String) = SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = java.util.TimeZone.getTimeZone(DHAKA) }
+
     /** "১৫ ডিসেম্বর, রাত ৯:২৭" or "15 Dec, 9:27 PM". */
     fun dateTime(millis: Long, lang: Lang): String {
         val date = Date(millis)
-        if (lang == Lang.EN) return SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH).format(date)
-        val (day, month, hour, time) = SimpleDateFormat("d|M|H|h:mm", Locale.ENGLISH).format(date).split("|")
+        if (lang == Lang.EN) return dhakaFormat("d MMM, h:mm a").format(date)
+        val (day, month, hour, time) = dhakaFormat("d|M|H|h:mm").format(date).split("|")
         val part = when (hour.toInt()) {
             in 4..5 -> "ভোর"; in 6..11 -> "সকাল"; in 12..14 -> "দুপুর"; in 15..17 -> "বিকাল"; in 18..19 -> "সন্ধ্যা"; else -> "রাত"
         }
@@ -70,10 +76,9 @@ object BanglaFormat {
 
     /** "১৮ জানুয়ারি" or "18 January": a day this year or next, where the year goes without saying. */
     fun dayMonth(millis: Long, lang: Lang, now: Long = System.currentTimeMillis()): String {
-        val dhaka = java.time.ZoneId.of("Asia/Dhaka")
-        val day = java.time.Instant.ofEpochMilli(millis).atZone(dhaka).toLocalDate()
+        val day = java.time.Instant.ofEpochMilli(millis).atZone(DHAKA).toLocalDate()
         // Another year's date gets its year, or a plan ending next December reads as if it ended last week.
-        val year = if (day.year != java.time.Instant.ofEpochMilli(now).atZone(dhaka).year) " ${day.year}" else ""
+        val year = if (day.year != java.time.Instant.ofEpochMilli(now).atZone(DHAKA).year) " ${day.year}" else ""
         return if (lang == Lang.BN) toBangla("${day.dayOfMonth} ${BN_MONTHS[day.monthValue - 1]}$year")
         else "${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}$year"
     }

@@ -42,8 +42,8 @@ interface SimCards {
     fun withNumber(phone: String): Int?
     /** OmniPay may send a text and see the one that comes back. */
     fun canText(): Boolean
-    /** Sends [data] to [to] from each SIM in [from], then waits [waitMs] for an arrival that [accept]s. */
-    suspend fun loop(from: List<Int>, to: String, data: ByteArray, waitMs: Long, accept: (Arrival) -> Boolean): Pair<Sent, Arrival?>
+    /** Sends each SIM in [from] its own [data] to [to], then waits [waitMs] for an arrival that [accept]s. */
+    suspend fun loop(from: List<Int>, to: String, data: Map<Int, ByteArray>, waitMs: Long, accept: (Arrival) -> Boolean): Pair<Sent, Arrival?>
 
     /** What the rest of the app needs to know, looked at again every few seconds. */
     fun view() = SimView(present(), networks()?.keys)
@@ -83,10 +83,13 @@ class SimProof(private val cards: SimCards, private val random: SecureRandom = S
         if (sims.isEmpty()) return Result.NotSent
         val network = PhoneOperator.detect(phone)?.network
         val from = sims.filterValues { it == network }.keys.ifEmpty { sims.keys }.sorted()
-        val secret = ByteArray(SECRET_BYTES).also(random::nextBytes)
-        val (sent, arrival) = cards.loop(from, phone, secret, WAIT_MS) { PhoneNumber.normalize(it.from) == phone && it.data.contentEquals(secret) }
+        // Each SIM sends its own secret. The one that comes back came from the number itself, so the SIM that sent it is the account's,
+        // even when Android doesn't say which SIM it arrived on and two SIMs are on the same operator.
+        val secrets = from.associateWith { ByteArray(SECRET_BYTES).also(random::nextBytes) }
+        fun owner(a: Arrival) = secrets.entries.firstOrNull { it.value.contentEquals(a.data) }?.key
+        val (sent, arrival) = cards.loop(from, phone, secrets, WAIT_MS) { PhoneNumber.normalize(it.from) == phone && owner(it) != null }
         return when (sent) {
-            Sent.ARRIVED -> Result.Ok(arrival?.sim?.takeIf { it in sims } ?: sims.keys.singleOrNull() ?: from.first())
+            Sent.ARRIVED -> arrival?.let(::owner)?.let { Result.Ok(it) } ?: Result.NotArrived
             Sent.NOT_SENT -> Result.NotSent
             Sent.NOT_ARRIVED -> Result.NotArrived
         }
@@ -136,7 +139,7 @@ class AndroidSimCards(private val context: Context) : SimCards {
     override fun canText() = allowed(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)
 
     @SuppressLint("MissingPermission")
-    override suspend fun loop(from: List<Int>, to: String, data: ByteArray, waitMs: Long, accept: (Arrival) -> Boolean): Pair<Sent, Arrival?> = withContext(Dispatchers.Main.immediate) {
+    override suspend fun loop(from: List<Int>, to: String, data: Map<Int, ByteArray>, waitMs: Long, accept: (Arrival) -> Boolean): Pair<Sent, Arrival?> = withContext(Dispatchers.Main.immediate) {
         if (!canText()) return@withContext Sent.NOT_SENT to null
         val arrived = CompletableDeferred<Arrival>()
         val allFailed = CompletableDeferred<Unit>()
@@ -161,7 +164,7 @@ class AndroidSimCards(private val context: Context) : SimCards {
         try {
             from.forEachIndexed { i, sim ->
                 val report = PendingIntent.getBroadcast(context, i, Intent(SENT).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                if (runCatching { sender(sim).sendDataMessage(to, null, PORT, data, report, null) }.isSuccess) tried++
+                if (runCatching { sender(sim).sendDataMessage(to, null, PORT, data.getValue(sim), report, null) }.isSuccess) tried++
             }
             if (tried == 0) return@withContext Sent.NOT_SENT to null
             withTimeoutOrNull(waitMs) {

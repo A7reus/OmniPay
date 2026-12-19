@@ -134,7 +134,7 @@ class EverydayTools internal constructor(
         val amount = a.money("amount") ?: return t.fail(Errors.INVALID_AMOUNT)
         if (amount > DraftManager.MAX_TXN) return t.fail(Errors.LIMIT_EXCEEDED)
         val monthly = (a.str("every") ?: "month") != "week"
-        val day = a.num("day")?.toInt() ?: (if (monthly) LocalDate.now().dayOfMonth.coerceAtMost(28) else LocalDate.now().dayOfWeek.value - 1)
+        val day = a.num("day")?.toInt() ?: (if (monthly) LocalDate.now(BanglaFormat.DHAKA).dayOfMonth.coerceAtMost(28) else LocalDate.now(BanglaFormat.DHAKA).dayOfWeek.value - 1)
         if (monthly && day !in 1..28 || !monthly && day !in 0..6) return t.fail(BAD_DAY)
         return t.withPerson(a.str("recipient").orEmpty()) { p ->
             val action = PendingAction.CreateSchedule(p.phone, p.nameBn, p.nameEn, amount, a.str("note")?.take(80), monthly, day)
@@ -145,7 +145,7 @@ class EverydayTools internal constructor(
     }
 
     fun scheduleQuestion(a: PendingAction.CreateSchedule): String {
-        val s = Schedule("", a.phone, a.nameBn, a.nameEn, a.amount, a.note, a.monthly, a.day, LocalDate.now(), false)
+        val s = Schedule("", a.phone, a.nameBn, a.nameEn, a.amount, a.note, a.monthly, a.day, LocalDate.now(BanglaFormat.DHAKA), false)
         return lang.pick(
             "${s.every(lang)} ${BanglaFormat.ke(a.nameBn)} ${money(a.amount)}। টাকা নিজে থেকে যাবে না: দিনটা এলে জিজ্ঞেস করব, আপনি হ্যাঁ বললে আর ভেরিফাই করলে যাবে। রাখব?",
             "${money(a.amount)} to ${a.nameEn}, ${s.every(lang)}. It won't pay by itself: when it's due I'll ask, and it goes when you say yes and verify. Set it up?",
@@ -195,7 +195,7 @@ class EverydayTools internal constructor(
 
     /** [month]: "2026-11", "this" or "last". Says the totals, and offers the PDF to save or share. */
     suspend fun statement(month: String?): ToolResult {
-        val now = YearMonth.now()
+        val now = YearMonth.now(BanglaFormat.DHAKA)
         val m = when (month?.lowercase()) {
             null, "", "last" -> now.minusMonths(1)
             "this", "current" -> now

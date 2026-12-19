@@ -62,7 +62,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 /**
  * Runs the tools the model asks for. To add one: declare it in ToolDeclarations and add a handler to one of the maps below.
@@ -187,6 +186,8 @@ class ToolExecutor(
         "prepare_send_money" to { a, turn -> prepareSend(a, turn) },
         "confirm_transaction" to { a, turn ->
             val id = a.str("transaction_draft_id").orEmpty()
+            // Only the draft whose read-back was the last thing said. (A plain yes to it never reaches the model: AgentOrchestrator answers it.)
+            if (pending.current.value != PendingAction.Pay(id)) return@to fail(Errors.DRAFT_NOT_FOUND)
             // The yes must answer a draft the user has already heard, so it can't come from the turn that created it.
             confirmPayment(id, userSaidYes = turn.userSaidYes && id !in turn.draftsAskedThisTurn)
                 .also { if (it.error == Errors.RISK_SECOND_YES) turn.draftsAskedThisTurn += id }
@@ -321,13 +322,13 @@ class ToolExecutor(
         "update_setting" to { a, _ -> updateSetting(a) },
         "set_app_language" to { a, _ -> a.lang("language")?.let { setAppLanguage(it) } ?: fail(INVALID_ARGUMENT) },
         "set_accessibility_mode" to { a, _ -> a.bool("enabled")?.let { setAccessibility(it) } ?: fail(INVALID_ARGUMENT) },
-        "reset_demo_data" to { _, _ -> askFirst(PendingAction.ResetDemo, "ডেমো ডেটা রিসেট করবেন?" to "Reset demo data?", OwnerActions.RESET_WARNING, "রিসেট" to "Reset") },
+        "reset_demo_data" to { _, _ -> if (!session.current.isDemo) fail(OwnerActions.DEMO_ONLY).copy(final = true) else askFirst(PendingAction.ResetDemo, "ডেমো ডেটা রিসেট করবেন?" to "Reset demo data?", OwnerActions.RESET_WARNING, "রিসেট" to "Reset") },
         "delete_account" to { _, _ ->
             if (session.current.isDemo) fail(DEMO_ACCOUNT)
             else askFirst(PendingAction.DeleteAccount, "অ্যাকাউন্ট মুছবেন?" to "Delete your account?", OwnerActions.DELETE_WARNING, "মুছুন" to "Delete")
         },
-        "lock_app" to { _, _ -> ui.lock(); done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true) },
-        "log_out" to { _, _ -> owner.logOut(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true) },
+        "lock_app" to { _, _ -> ui.lock(); done(lang.pick("অ্যাপ লক করেছি।", "The app is locked."), final = true).copy(locks = true) },
+        "log_out" to { _, _ -> owner.logOut(); done(lang.pick("লগ আউট করেছি।", "You're logged out."), final = true).copy(locks = true) },
     )
 
     private val helpTools = handlers(
@@ -584,7 +585,7 @@ class ToolExecutor(
 
     suspend fun deleteAccount(): ToolResult {
         pending.clear(PendingAction.DeleteAccount)
-        return result(owner.deleteAccount(), "আপনার অ্যাকাউন্ট মুছে দিয়েছি।", "Your account has been deleted.")
+        return result(owner.deleteAccount(), "আপনার অ্যাকাউন্ট মুছে দিয়েছি।", "Your account has been deleted.").let { it.copy(locks = it.ok) }
     }
 
     suspend fun resetDemo(): ToolResult {
@@ -965,7 +966,7 @@ class ToolExecutor(
     private fun parseDate(text: String, endOfDay: Boolean): Long? = runCatching {
         if ("T" in text && text.endsWith("Z")) return Instant.parse(text).toEpochMilli()
         val day = LocalDate.parse(text.take(10)).let { if (endOfDay) it.plusDays(1) else it }
-        day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - if (endOfDay) 1 else 0
+        day.atStartOfDay(BanglaFormat.DHAKA).toInstant().toEpochMilli() - if (endOfDay) 1 else 0
     }.getOrNull()
 
     companion object {

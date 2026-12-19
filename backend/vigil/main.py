@@ -19,7 +19,7 @@ from vigil import agents, asks, banking, bills, credit, db, favourites, limits, 
 from vigil.access import FOR_ADMIN, FOR_APP, Conn, Phone, bearer, hashed, install, limit
 from vigil.assistant import MAX_BODY, Gemini, Turn
 from vigil.config import RULES, require
-from vigil.seed import seed_demo
+from vigil.seed import WORLD, seed_demo
 from vigil.wallet import Mine
 
 log = logging.getLogger("uvicorn.error")
@@ -118,11 +118,16 @@ def _count_ai_call(request: Request) -> None:
         install(request, c)
         if not request.app.state.gemini.ready:
             raise HTTPException(503, "Neither GEMINI_API_KEY nor GROQ_API_KEY is set on the server")
+        # Only for someone logged in, counted per account (all its phones together) and per address, so fresh installs can't use up
+        # everyone's share of the day.
+        my = wallet.me(request, c)
+        rule = RULES["assistant"]
+        limit(request, "assistant_day", most=rule["per_address_per_day"], seconds=86400)
         c.execute("SELECT pg_advisory_xact_lock(20261218)")  # so parallel calls can't beat the limits
         today = c.execute(
-            "SELECT coalesce(sum(ai_calls), 0) total, coalesce(sum(ai_calls) FILTER (WHERE token_hash = %s), 0) mine FROM installs WHERE ai_day = current_date",
-            (bearer(request),)).fetchone()
-        if today["mine"] >= RULES["assistant"]["per_install_per_day"] or today["total"] >= RULES["assistant"]["per_day"]:
+            "SELECT coalesce(sum(ai_calls), 0) total, coalesce(sum(ai_calls) FILTER (WHERE token_hash = %s OR (NOT %s AND phone = %s)), 0) mine "
+            "FROM installs WHERE ai_day = current_date", (bearer(request), my.demo, my.phone)).fetchone()
+        if today["mine"] >= rule["per_install_per_day"] or today["total"] >= rule["per_day"]:
             raise HTTPException(429, "Daily AI limit reached")
         c.execute(
             "UPDATE installs SET ai_calls = CASE WHEN ai_day = current_date THEN ai_calls + 1 ELSE 1 END, ai_day = current_date WHERE token_hash = %s",
@@ -149,7 +154,13 @@ async def assistant(request: Request):
 def assess(t: Transfer, request: Request, c: Conn, my: Mine):
     """Call before the user confirms. Nothing here changes anyone's record. A payment (wallet.py) needs the id this returns.
     "held": true means the receiver has no OmniPay account yet, so the money would wait for them. Say so before the user confirms."""
-    ref = None
+    ref, kind = None, t.kind
+    # Only a shop is paid as a "payment". Anyone else is sent money, whatever the QR code was: that counts against the send limit, and
+    # waits for a number without OmniPay instead of vanishing.
+    if kind == "payment" and db.record(c, t.receiver)["kind"] != "merchant":
+        kind = "send"
+    if why := wallet.size_refusal(kind, t.amount_poisha):
+        raise HTTPException(409, {"reason": why})
     if t.kind == "purchase":
         if not t.order_id:
             raise HTTPException(422, "A purchase needs the order")
@@ -174,9 +185,9 @@ def assess(t: Transfer, request: Request, c: Conn, my: Mine):
         if t.kind != "send":
             raise HTTPException(422, "Only a send can be scheduled")
         ref = schedules.check(c, my.owner, t.receiver, t.amount_poisha, t.schedule_id)
-    if why := limits.refusal(c, my.owner, t.kind, t.amount_poisha):  # said before the yes, not after it
+    if why := limits.refusal(c, my.owner, kind, t.amount_poisha):  # said before the yes, not after it
         raise HTTPException(409, {"reason": why})
-    return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, t.kind, t.device_id, ref)
+    return wallet.assess(c, request.app.state.model, my, t.receiver, t.amount_poisha, kind, t.device_id, ref)
 
 
 @app.post("/v1/reports", dependencies=FOR_APP, status_code=201)
@@ -184,6 +195,8 @@ def report(r: Report, c: Conn, my: Mine):
     """One report per person per number. A single report never triggers a warning by itself."""
     if my.phone == r.phone:
         raise HTTPException(422, "You can't report your own number")
+    if my.demo and r.phone not in WORLD:  # anyone can open a demo account, so it may only report its own sample people
+        raise HTTPException(409, {"reason": "demo"})
     db.ensure_account(c, my.phone)
     c.execute("SELECT 1 FROM accounts WHERE phone = %s FOR UPDATE", (my.phone,))  # so parallel reports can't beat the limit
     today = c.execute("SELECT count(*) n FROM reports WHERE reporter = %s AND created_at > now() - interval '1 day'", (my.phone,)).fetchone()["n"]

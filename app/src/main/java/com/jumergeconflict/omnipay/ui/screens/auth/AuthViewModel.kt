@@ -87,7 +87,7 @@ data class AuthState(
  * Sign-up and login. The NID is read on the phone; the account, with its face and PIN, is on the server, so it works on any phone.
  * The same steps work by touch, by keyboard and by voice ([onSpoken]), except the PIN, which is never spoken.
  */
-class AuthViewModel(private val c: AppContainer, private val today: () -> LocalDate = LocalDate::now) : ViewModel() {
+class AuthViewModel(private val c: AppContainer, private val today: () -> LocalDate = { LocalDate.now(BanglaFormat.DHAKA) }) : ViewModel() {
     private val _state = MutableStateFlow(AuthState())
     val state = _state.asStateFlow()
     val speech = c.speechInput.state

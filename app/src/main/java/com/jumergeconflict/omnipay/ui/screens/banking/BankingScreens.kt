@@ -1,5 +1,8 @@
 package com.jumergeconflict.omnipay.ui.screens.banking
 
+import androidx.compose.material.icons.rounded.Input
+import androidx.compose.ui.semantics.paneTitle
+import com.jumergeconflict.omnipay.ui.components.YesNo
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -50,7 +53,9 @@ import com.jumergeconflict.omnipay.data.Banking
 import com.jumergeconflict.omnipay.data.CashAgent
 import com.jumergeconflict.omnipay.data.Contact
 import com.jumergeconflict.omnipay.data.RemitPartner
+import com.jumergeconflict.omnipay.data.TxnType
 import com.jumergeconflict.omnipay.data.repo.error
+import com.jumergeconflict.omnipay.data.repo.standIn
 import com.jumergeconflict.omnipay.navigation.Screen
 import com.jumergeconflict.omnipay.net.Answer
 import com.jumergeconflict.omnipay.security.DraftKind
@@ -330,7 +335,16 @@ class CashInViewModel(private val c: AppContainer) : ViewModel(), PickFlow {
         if (text.isEmpty() || Regex("""\d{1,6}(\.\d{0,2})?""").matches(text)) _state.update { it.copy(amount = text.trimStart('0').let { t -> if (t.startsWith(".")) "0$t" else t }, error = null) }
     }
 
+    /** Read back first, as every other flow does, so a slip on the keys is heard before the agent is asked. */
     override fun toConfirm() {
+        val a = agent ?: return
+        val amount = BanglaFormat.parseAmount(state.value.amount) ?: return fail(Errors.INVALID_AMOUNT)
+        _state.update { it.copy(step = PayStep.CONFIRM, error = null) }
+        c.say(lang.pick("${a.nameBn} থেকে ${BanglaFormat.money(amount, lang)} ক্যাশ ইন করবেন? ঠিক থাকলে কনফার্ম চাপুন।",
+            "Cash in ${BanglaFormat.money(amount, lang)} at ${a.nameEn}? If that's right, tap Confirm."))
+    }
+
+    fun confirm() {
         val a = agent ?: return
         val amount = BanglaFormat.parseAmount(state.value.amount) ?: return fail(Errors.INVALID_AMOUNT)
         if (state.value.busy) return
@@ -339,7 +353,7 @@ class CashInViewModel(private val c: AppContainer) : ViewModel(), PickFlow {
             val answer = c.banking.cashIn(a.phone, amount)
             answer.error()?.let { return@launch fail(it) }
             val ok = answer as Answer.Ok
-            val txn = ok.paid ?: return@launch fail(Errors.NO_SERVER)
+            val txn = ok.paid ?: standIn(TxnType.CASH_IN, a.nameBn, a.nameEn, a.phone, amount) // the money arrived, whatever the receipt said
             _state.update { it.copy(busy = false, step = PayStep.SUCCESS, success = PayResult.Success(txn, ok.now.account.balance)) }
             c.say(lang.pick("${a.nameBn} থেকে ${BanglaFormat.money(amount, lang)} ক্যাশ ইন হয়েছে। এখন ব্যালান্স ${BanglaFormat.money(ok.now.account.balance, lang)}।",
                 "${BanglaFormat.money(amount, lang)} cashed in at ${a.nameEn}. Your balance is now ${BanglaFormat.money(ok.now.account.balance, lang)}."))
@@ -347,8 +361,9 @@ class CashInViewModel(private val c: AppContainer) : ViewModel(), PickFlow {
     }
 
     fun back(): Boolean {
-        if (state.value.step != PayStep.AMOUNT) return false
-        _state.update { it.copy(step = PayStep.RECIPIENT, error = null) }
+        val to = when (state.value.step) { PayStep.CONFIRM -> PayStep.AMOUNT; PayStep.AMOUNT -> PayStep.RECIPIENT; else -> return false }
+        if (state.value.busy) return true
+        _state.update { it.copy(step = to, error = null) }
         return true
     }
 
@@ -373,6 +388,8 @@ fun CashInScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
     ScreenSummary(
         c.ui, when (state.step) {
             PayStep.AMOUNT -> tr("কত টাকা ক্যাশ ইন করবেন, লিখুন। কমপক্ষে $least।", "Enter how much to cash in. At least $least.")
+            PayStep.CONFIRM -> state.recipient?.let { r -> BanglaFormat.parseAmount(state.amount)?.let { a ->
+                tr("${r.nameBn} থেকে ${BanglaFormat.money(a, lang)} ক্যাশ ইন। ঠিক থাকলে কনফার্ম চাপুন।", "Cash in ${BanglaFormat.money(a, lang)} at ${r.nameEn}. If that's right, tap Confirm.") } }.orEmpty()
             PayStep.SUCCESS -> state.success?.let { tr("ক্যাশ ইন হয়েছে। নতুন ব্যালান্স ${BanglaFormat.money(it.newBalance, lang)}।", "Cashed in. Your new balance is ${BanglaFormat.money(it.newBalance, lang)}.") }.orEmpty()
             else -> tr("ক্যাশ ইন। এজেন্টকে নগদ দিলে তিনি আপনার OmniPay-তে পাঠান। এখানে নমুনা এজেন্ট বেছে নিয়ে নিজেই চাইতে পারেন। ", "Cash in. You hand cash to an agent, who sends it to your OmniPay. Here you can choose a sample agent and ask yourself. ") +
                 agents.orEmpty().take(3).joinToString(" ") { (a, m) -> "${a.name(lang)}, ${describe(a, m, lang)}।" }
@@ -385,7 +402,24 @@ fun CashInScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
                     state.success?.let { SuccessCard(it.txn, it.newBalance) }
                     PrimaryButton(tr("হোমে যান", "Go home"), { open(Screen.HOME) })
                 }
-                PayStep.AMOUNT, PayStep.CONFIRM -> AmountStep(state, vm, account?.balance, c.ui, next = tr("ক্যাশ ইন", "Cash in"), note = tr("কমপক্ষে $least", "At least $least"))
+                PayStep.AMOUNT -> AmountStep(state, vm, account?.balance, c.ui, note = tr("কমপক্ষে $least", "At least $least"))
+                PayStep.CONFIRM -> {
+                    val title = tr("সব ঠিক আছে তো?", "Does this look right?")
+                    Column(Modifier.padding(16.dp).semantics { paneTitle = title }, Arrangement.spacedBy(16.dp)) {
+                        Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
+                        OmniCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(tr("ক্যাশ ইন", "Cash in"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(BanglaFormat.money(BanglaFormat.parseAmount(state.amount) ?: 0, lang), style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            state.recipient?.let { LabelValue(tr("এজেন্ট", "Agent"), BanglaFormat.digits(it.name(lang), lang)) }
+                            Spacer(Modifier.height(16.dp))
+                            YesNo(tr("কনফার্ম", "Confirm"), vm::confirm, tr("বাতিল", "Cancel"), { back() }, enabled = !state.busy, loading = state.busy)
+                        }
+                        ErrorText(state.error?.text(lang))
+                    }
+                }
                 PayStep.RECIPIENT -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
                     when {
                         agents == null && failed -> TryAgain { attempt++ }
@@ -423,7 +457,7 @@ fun AgentsScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
                     AllowLocation(c)
                     AgentList(agents)
                     SecondaryButton(tr("ক্যাশ আউট", "Cash out"), { open(Screen.CASH_OUT) }, icon = Icons.Rounded.Payments)
-                    SecondaryButton(tr("ক্যাশ ইন", "Cash in"), { open(Screen.CASH_IN) }, icon = Icons.Rounded.AccountBalanceWallet)
+                    SecondaryButton(tr("ক্যাশ ইন", "Cash in"), { open(Screen.CASH_IN) }, icon = Icons.Rounded.Input)
                 }
             }
         }

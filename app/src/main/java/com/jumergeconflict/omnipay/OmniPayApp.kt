@@ -193,8 +193,11 @@ class AppContainer(
         else say(lang.pick("$bn ভলিউম বাড়ানোর বোতাম চেপে ধরে বলুন, কী করতে চান।", "$en Hold the volume-up button and tell me what you need."))
     }
 
-    /** Speaks in the user's chosen speech rate. With the voice assistant off it stays quiet and goes straight on. */
-    fun say(text: String, onDone: () -> Unit = {}) = if (settings.current.speaks) speechOutput.speak(text, settings.current.speechRate, onDone) else onDone()
+    /**
+     * Speaks in the user's chosen speech rate. With the voice assistant off it stays quiet and goes straight on, and so it does while the app
+     * is in the background: an answer that comes after the phone was locked mustn't read out someone's money.
+     */
+    fun say(text: String, onDone: () -> Unit = {}) = if (settings.current.speaks && inFront) speechOutput.speak(text, settings.current.speechRate, onDone) else onDone()
 
     /** Holding volume-up. With the voice off, it first turns the voice back on, so nobody who can't see is left without it. */
     fun volumeKeyHeld() {

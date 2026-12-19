@@ -68,7 +68,7 @@ class Push:
         time.sleep(self.delay)  # let the caller's transaction commit, so the app finds what it is told about
         try:
             with self.pool.connection() as c:
-                tokens = [r["push_token"] for r in c.execute("SELECT push_token FROM installs WHERE phone = %s AND push_token IS NOT NULL", (phone,))]
+                tokens = [r["push_token"] for r in c.execute("SELECT push_token FROM installs WHERE phone = %s AND push_token IS NOT NULL AND verified_at IS NOT NULL", (phone,))]
             for token in tokens:
                 message = {"token": token, "data": data, "android": {"priority": "high", "ttl": f"{ttl_seconds}s"}}
                 r = self.http.post(SEND.format(self.account["project_id"]), json={"message": message}, headers={"Authorization": f"Bearer {self._access()}"})

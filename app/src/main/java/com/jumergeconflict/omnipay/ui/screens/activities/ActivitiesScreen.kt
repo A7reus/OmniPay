@@ -1,5 +1,6 @@
 package com.jumergeconflict.omnipay.ui.screens.activities
 
+import androidx.compose.foundation.selection.selectableGroup
 import com.jumergeconflict.omnipay.ui.components.PickChip
 import com.jumergeconflict.omnipay.ui.components.InfoNotice
 import com.jumergeconflict.omnipay.ui.components.waitingText
@@ -28,6 +29,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +68,9 @@ import kotlinx.coroutines.launch
 fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
     val lang = LocalLang.current
     val txns by c.txns.transactions.collectAsStateWithLifecycle(null)
-    var filter by rememberSaveable { mutableStateOf<TxnType?>(null) }
+    var filter by rememberSaveable { mutableIntStateOf(0) } // which of [ACTIVITY_FILTERS]; 0 is all
     var selected by remember { mutableStateOf<Txn?>(null) }
-    val shown = txns?.filter { filter == null || it.type == filter }
+    val shown = txns?.filter { filter == 0 || it.type in ACTIVITY_FILTERS[filter].types }
 
     ScreenSummary(
         c.ui,
@@ -80,13 +82,8 @@ fun ActivitiesScreen(c: AppContainer, open: (Screen) -> Unit) {
         TextButton({ open(Screen.STATEMENTS) }) { Icon(Icons.Rounded.Description, null); Text(tr("স্টেটমেন্ট", "Statement"), Modifier.padding(start = 8.dp)) }
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                val options = listOf(
-                    null to tr("সব", "All"), TxnType.SENT to tr("পাঠানো", "Sent"), TxnType.RECEIVED to tr("পাওয়া", "Received"),
-                    TxnType.RECHARGE to tr("রিচার্জ", "Recharge"), TxnType.PAYMENT to tr("পেমেন্ট", "Payment"), TxnType.BILL to tr("বিল", "Bill"),
-                    TxnType.CASHBACK to tr("ক্যাশব্যাক", "Cashback"),
-                )
-                options.forEach { (type, label) -> PickChip(label, filter == type, { filter = type }) }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+                ACTIVITY_FILTERS.forEachIndexed { i, f -> PickChip(lang.pick(f.bn, f.en), filter == i, { filter = i }) }
             }
             when {
                 shown == null -> Unit
@@ -149,3 +146,18 @@ private fun ReportButton(c: AppContainer, txn: Txn) {
         dismissButton = { PlainButton(tr("না", "No"), { asking = false }) },
     )
 }
+
+/** What Activity can show. Every kind of money is in exactly one, so nothing can only be found under All. */
+class ActivityFilter(val bn: String, val en: String, val types: Set<TxnType>)
+
+val ACTIVITY_FILTERS = listOf(
+    ActivityFilter("সব", "All", TxnType.entries.toSet()),
+    ActivityFilter("পাঠানো", "Sent", setOf(TxnType.SENT)),
+    ActivityFilter("পাওয়া", "Received", setOf(TxnType.RECEIVED, TxnType.REMITTANCE, TxnType.INCENTIVE)),
+    ActivityFilter("রিচার্জ ও বিল", "Recharge and bills", setOf(TxnType.RECHARGE, TxnType.BILL)),
+    ActivityFilter("পেমেন্ট ও কেনাকাটা", "Payments and shopping", setOf(TxnType.PAYMENT, TxnType.PURCHASE, TxnType.DONATION)),
+    ActivityFilter("ব্যাংক ও ক্যাশ", "Bank and cash", setOf(TxnType.ADD_MONEY, TxnType.BANK, TxnType.CASH_IN, TxnType.CASH_OUT)),
+    ActivityFilter("লোন ও সঞ্চয়", "Loans and savings", setOf(TxnType.LOAN, TxnType.LOAN_REPAY, TxnType.SAVINGS, TxnType.SAVINGS_OUT)),
+    ActivityFilter("ক্যাশব্যাক", "Cashback", setOf(TxnType.CASHBACK)),
+    ActivityFilter("চার্জ", "Charges", setOf(TxnType.FEE)),
+)

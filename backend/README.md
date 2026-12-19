@@ -66,11 +66,13 @@ Safeguards:
 - the person proved who they are **for this payment**. From `strong_taka` (৳5,000), a face isn't enough;
 - the amount is within the limits and the balance, including the day's and month's (below).
 
-The balance, both people's histories and notifications, and the fraud records change together or not at all. Repeating a request returns the first result.
+The balance, both people's histories and notifications, and the fraud records change together or not at all. Repeating a request returns the first result. One account's payments are made one at a time (a lock per account), so payments sent together can't each pass the day's limit on their own.
+
+`POST /v1/assess` already refuses an amount over the limit for one payment (`limit`, `recharge_limit`), so the app can say so before the read-back. A `payment` to a number that isn't a merchant is judged as a `send`, with a send's limits. Repaying a loan and taking money out of savings may be more than ৳25,000 at once, so the largest loan can be settled in one go.
 
 A login lasts 24 hours (`login_hours`). After that, or after logging out, the person has to prove who they are again.
 
-The demo account lives among the sample people (`WORLD` in `vigil/seed.py`). Money it sends to anyone else waits like money to a number without OmniPay (below), but nobody can collect it: it never reaches a real account.
+The demo account lives among the sample people (`WORLD` in `vigil/seed.py`). Money it sends to anyone else waits like money to a number without OmniPay (below), but nobody can collect it: it never reaches a real account. Its payments aren't added to the fraud records, it can only report sample numbers (`demo`), and only it can start over.
 
 ### Money to a number without OmniPay
 
@@ -185,7 +187,7 @@ The numbers are under `agents:` in `thresholds.yaml`.
 
 Messages carry data only, with the text in Bangla and English; the app shows it in the owner's language. They are sent from a background thread a second after the request, so they never slow an answer, and a failure is only logged. They only say what is waiting: approving still needs the app and the owner's face or fingerprint.
 
-The app gets its Firebase settings from `GET /v1/push/config` (404 when push is off) and registers its address with `PUT /v1/me/push-token`. An address belongs to one install and follows whichever account it is logged in to. Google's "unregistered" answer clears it.
+The app gets its Firebase settings from `GET /v1/push/config` (404 when push is off) and registers its address with `PUT /v1/me/push-token`. An address belongs to one install and follows whichever account it is logged in to. A phone that logged out, or whose login ran out, gets nothing until it logs in again. Google's "unregistered" answer clears it.
 
 ## The assistant
 
@@ -220,7 +222,7 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `GET /v1/me/agent-requests` | What AI agents are waiting for the owner to approve |
 | `POST /v1/me/agent-requests/{id}` | Approve (after a face or fingerprint) or decline one |
 | `DELETE /v1/me/agents/{id}` | Disconnect an AI agent |
-| `POST /v1/me/notices/read`, `/v1/me/reset`, `/v1/me/logout` | Mark as read, go back to the sample data, log out |
+| `POST /v1/me/notices/read`, `/v1/me/reset`, `/v1/me/logout` | Mark as read, go back to the sample data (the demo account only, `demo_only` otherwise), log out |
 | `POST /v1/demo` | Open this install's demo account (debug builds) |
 | `GET /v1/push/config` | The app's public Firebase settings, or 404 when push is off |
 | `PUT /v1/me/push-token` | This install's address for push messages |
@@ -231,7 +233,7 @@ Each copy of the app gets a token from `POST /v1/installs` (no login, at most 30
 | `POST /v1/people` | Sign up |
 | `POST /v1/verify` | Prove who you are by face, fingerprint or PIN, for one payment (`assessment_id`) or a group (`assessment_ids`). Also logs this phone in |
 | `POST /v1/challenge` | One-time text for the fingerprint key to sign |
-| `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a proof from the last 10 minutes |
+| `PUT`, `DELETE` `/v1/me/face`, `/pin`, `/fingerprint`, `DELETE /v1/me` | Change or remove a way in, or delete the account. Needs a PIN or fingerprint proof from the last 10 minutes; a face isn't enough (`verify_first`) |
 
 | The sample web shop (no login) | |
 |---|---|

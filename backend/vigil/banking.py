@@ -235,6 +235,7 @@ def cash_in(r: CashIn, request: Request, c: Conn, my: Mine):
     if r.amount_poisha > RULES["payments"]["max_taka"] * 100:
         raise HTTPException(409, {"reason": "limit"})
     wallet.ensure(c, my.owner, my.phone)
+    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"pay:{my.owner}",))  # one at a time, as payments are
     if why := limits.refusal(c, my.owner, "cash_in", r.amount_poisha):
         raise HTTPException(409, {"reason": why})
     ident = _credit(c, my.owner, my.phone, "cash_in", a.phone, (a.name_bn, a.name_en), r.amount_poisha, None)
