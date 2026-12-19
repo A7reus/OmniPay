@@ -24,6 +24,14 @@ class UtilTest {
         assertEquals("৳৫০০", BanglaFormat.money(500_00, Lang.BN))
     }
 
+    @Test fun `dates in another year say the year`() {
+        val now = java.time.ZonedDateTime.of(2026, 12, 19, 12, 0, 0, 0, java.time.ZoneId.of("Asia/Dhaka")).toInstant().toEpochMilli()
+        val day = 24 * 60 * 60 * 1000L
+        assertEquals("24 December", BanglaFormat.dayMonth(now + 5 * day, Lang.EN, now))
+        assertEquals("14 December 2027", BanglaFormat.dayMonth(now + 360 * day, Lang.EN, now))
+        assertEquals("১৪ ডিসেম্বর ২০২৭", BanglaFormat.dayMonth(now + 360 * day, Lang.BN, now))
+    }
+
     @Test fun `amounts parse from both scripts`() {
         assertEquals(500_00L, BanglaFormat.parseAmount("৫০০"))
         assertEquals(1250_50L, BanglaFormat.parseAmount("৳1,250.5"))

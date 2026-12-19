@@ -272,7 +272,7 @@ fun LoanScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
                 PayStep.SUCCESS -> SuccessStep(state, c, onDone)
                 PayStep.AMOUNT -> AmountStep(
                     state, vm, null, c.ui, subtitle = tr("${n(state.months ?: 0, lang)} মাসে শোধ", "Repay over ${state.months} month${if (state.months == 1) "" else "s"}"),
-                    note = (costs?.let { "$it " } ?: "") + tr("সর্বোচ্চ ", "Up to ") + BanglaFormat.money(limit, lang),
+                    note = (costs?.let { "$it " } ?: "") + tr("সর্বোচ্চ ", "Up to ") + BanglaFormat.money(limit, lang), most = null,
                 )
                 PayStep.RECIPIENT -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
                     when {
@@ -410,7 +410,10 @@ fun OpenSavingsScreen(c: AppContainer, onBack: () -> Unit, onDone: () -> Unit) {
                 PayStep.SUCCESS -> SuccessStep(state, c, onDone)
                 PayStep.AMOUNT -> AmountStep(
                     state, vm, null, c.ui, subtitle = tr("এফডিআর, ${n(months, lang)} মাস, বছরে ${percent(rate, lang)}", "FDR, $months months, ${percent(rate, lang)} a year"),
-                    note = fdrAmount?.takeIf { it > 0 }?.let { tr("শেষে পাবেন ", "At the end: ") + BanglaFormat.money(Savings.promised(false, it, months, rate), lang) },
+                    // Always a line here, so the keypad doesn't move under a finger once the first digit is in.
+                    note = fdrAmount?.takeIf { it > 0 }?.let { tr("শেষে পাবেন ", "At the end: ") + BanglaFormat.money(Savings.promised(false, it, months, rate), lang) }
+                        ?: tr("কমপক্ষে ", "At least ") + BanglaFormat.money(terms?.fdrMin ?: 0, lang),
+                    most = terms?.fdrMax,
                 )
                 PayStep.RECIPIENT -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
                     when {

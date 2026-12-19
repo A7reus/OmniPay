@@ -384,7 +384,8 @@ fun SuccessStep(state: PayFlowState, c: AppContainer, onDone: () -> Unit) {
 }
 
 @Composable
-fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null, subtitle: String? = null) {
+fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiController, next: String = tr("পরের ধাপ", "Next"), note: String? = null, subtitle: String? = null,
+               most: Long? = DraftManager.MAX_TXN) { // null when [note] already says the most, as a loan's own limit does
     val lang = LocalLang.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         state.recipient?.let {
@@ -400,6 +401,6 @@ fun AmountStep(state: PayFlowState, vm: PickFlow, balance: Long?, ui: UiControll
         ErrorText(state.error?.text(lang))
         Keypad(state.amount, vm::setAmount)
         PrimaryButton(next, vm::toConfirm, enabled = state.amount.isNotEmpty(), loading = state.busy)
-        Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(DraftManager.MAX_TXN, lang)}", "At most ${BanglaFormat.money(DraftManager.MAX_TXN, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        most?.let { Text(tr("একবারে সর্বোচ্চ ${BanglaFormat.money(it, lang)}", "At most ${BanglaFormat.money(it, lang)} at a time"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

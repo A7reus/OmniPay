@@ -335,7 +335,7 @@ fun ConfirmCard(draft: Draft, enabled: Boolean, loading: Boolean, onConfirm: () 
             LabelValue(tr("ব্যাংক", "Bank"), draft.name(lang))
             if (draft.kind == DraftKind.LOAN) {
                 LabelValue(tr("মেয়াদ", "Term"), BanglaFormat.digits("${loan.months}", lang) + tr(" মাস", if (loan.months == 1) " month" else " months"))
-                LabelValue(tr("সুদ", "Interest"), "${BanglaFormat.money(loan.interest, lang)} (${tr("বছরে", "a year:")} ${percent(loan.ratePermille, lang)})")
+                LabelValue(tr("সুদ", "Interest"), "${BanglaFormat.money(loan.interest, lang)} (${tr("বছরে ${percent(loan.ratePermille, lang)}", "${percent(loan.ratePermille, lang)} a year")})")
                 LabelValue(tr("মোট শোধ", "Total to repay"), BanglaFormat.money(loan.total, lang))
                 LabelValue(tr("মাসিক কিস্তি", "Each month"), BanglaFormat.money(loan.instalment, lang))
             } else {
