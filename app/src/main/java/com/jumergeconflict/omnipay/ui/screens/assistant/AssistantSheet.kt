@@ -187,7 +187,11 @@ private fun VoiceBar(listening: SpeechState.Listening?, onMic: () -> Unit, acces
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.heightIn(min = 48.dp).fillMaxWidth(0.9f), contentAlignment = Alignment.Center) {
             if (listening != null) Waveform(listening.rms, Modifier.fillMaxWidth().height(48.dp))
-            else if (accessibilityMode) Text(tr("মাইকে চাপুন, বা ভলিউম বাড়ানোর বোতাম চেপে ধরুন", "Tap the mic, or hold the volume-up button"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            else Text(
+                if (accessibilityMode) tr("মাইকে চাপুন, বা ভলিউম বাড়ানোর বোতাম চেপে ধরুন", "Tap the mic, or hold the volume-up button")
+                else tr("মাইকে চাপুন, কথা বলুন", "Tap the mic to speak"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             BigMic(onMic, listening != null, listening?.rms ?: 0f)

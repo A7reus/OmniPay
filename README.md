@@ -74,8 +74,9 @@ How signing in works, how accurate the face check is, and its weak points: [`doc
 
 Language can be changed on the welcome and login screens. The choice is remembered.
 
-- **Accessibility mode starts off** on a new install. Without it, OmniPay does not speak instructions or open the mic by itself.
-- **In accessibility mode**, OmniPay reads the screens and opens the mic after greetings and answers. Hold volume-up anywhere in the app to start listening, including during sign-up. A short press still changes the volume.
+- **Accessibility mode starts on** on a new install. OmniPay reads screen guidance and can open the mic automatically; you can turn it off in settings.
+- Hold volume-up to start a voice conversation, or tap the mic button. OmniPay speaks replies during that conversation even when accessibility mode is off. A short press still changes the volume.
+- Automatic screen guidance and mic opening stay tied to accessibility mode.
 - Accessibility mode is remembered. TalkBack enables it during first-time sign-up.
 - Hands-free from outside the app: "Hey Google, open OmniPay".
 

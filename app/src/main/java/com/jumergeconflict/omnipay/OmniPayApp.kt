@@ -195,9 +195,12 @@ class AppContainer(
     /** Speaks at the user's chosen rate only while accessibility mode is enabled and the app is in the foreground. */
     fun say(text: String, onDone: () -> Unit = {}) = if (settings.current.speaks && inFront) speechOutput.speak(text, settings.current.speechRate, onDone) else onDone()
 
-    /** Holding volume-up starts spoken guidance only while accessibility mode is enabled. */
+    /** Speaks a reply to a voice conversation the user started, without enabling automatic screen guidance. */
+    fun sayVoiceAssistant(text: String, onDone: () -> Unit = {}) = if (inFront) speechOutput.speak(text, settings.current.speechRate, onDone) else onDone()
+
+    /** Holding volume-up is an explicit request to start voice interaction. */
     fun volumeKeyHeld() {
-        if (settings.current.accessibilityMode) ui.send(UiEvent.Speak(asked = true))
+        ui.send(UiEvent.Speak(asked = true))
     }
 
     companion object { const val LOCK_AFTER_MS = 2 * 60_000L }

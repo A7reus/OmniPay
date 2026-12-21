@@ -36,9 +36,9 @@ data class AppSettings(
     val voiceLanguage: Lang = Lang.BN,
     val speechRate: Float = 1f,
     val contrast: Contrast = Contrast.STANDARD,
-    val accessibilityMode: Boolean = false,
+    val accessibilityMode: Boolean = true,
     /** Legacy mirror of accessibility mode. Spoken guidance cannot be enabled separately. */
-    val voiceAssistant: Boolean = false,
+    val voiceAssistant: Boolean = true,
     /** The phone's own "remove animations" does the same. */
     val reducedMotion: Boolean = false,
     val colorVision: ColorVision = ColorVision.STANDARD,
@@ -92,8 +92,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         voiceLanguage = Lang.from(p[VOICE]),
         speechRate = p[RATE] ?: 1f,
         contrast = Contrast.entries.firstOrNull { it.name == p[CONTRAST] } ?: Contrast.STANDARD,
-        accessibilityMode = p[ACCESSIBILITY] ?: false,
-        voiceAssistant = p[ACCESSIBILITY] ?: false,
+        accessibilityMode = p[ACCESSIBILITY] ?: true,
+        voiceAssistant = p[ACCESSIBILITY] ?: true,
         reducedMotion = p[REDUCED_MOTION] ?: false,
         colorVision = ColorVision.fromKey(p[COLOR_VISION]) ?: ColorVision.STANDARD,
         biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FACE,

@@ -173,7 +173,7 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
     val nav = rememberNavController()
     val state by assistant.state.collectAsStateWithLifecycle()
     val mic = rememberMicAccess(c, onDenied = assistant::openWithKeyboard)
-    val onMic = { if (c.settings.current.speaks) mic.touch { assistant.onMic() } else assistant.openWithKeyboard() }
+    val onMic = { mic.touch { assistant.onMic() } }
     val contacts = rememberContactsAccess(c)
     val notifications = rememberNotificationsAccess(c) { c.say(c.settings.current.language.pick("নোটিফিকেশন চালু আছে।", "Notifications are on.")) }
     val location = rememberLocationAccess(c) {
@@ -195,9 +195,10 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
             }
             // The check of who this is, and the face scan, use the key for themselves.
             if (it !is UiEvent.Speak || c.verifier.request.value != null || c.ui.currentScreen.value == Screen.FACE_SETUP) return@collect
-            if (!c.settings.current.accessibilityMode) return@collect
+            if (!c.settings.current.accessibilityMode && !it.asked) return@collect
             // TalkBack is still reading the new screen, and the mic would hear it.
-            if (it.asked || !talkBackOn(context)) mic.spoken(it.asked) { assistant.onMic() }
+            if (it.asked && !c.settings.current.accessibilityMode) mic.touch { assistant.onMic() }
+            else if (it.asked || !talkBackOn(context)) mic.spoken(it.asked) { assistant.onMic() }
         }
     }
     SpokenScreenChanges(c)

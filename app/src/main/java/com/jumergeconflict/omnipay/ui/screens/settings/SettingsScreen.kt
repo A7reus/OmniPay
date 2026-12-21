@@ -99,7 +99,7 @@ fun SettingsScreen(c: AppContainer, open: (Screen) -> Unit) {
                 { shapes -> ControlRow(shapes, tr("অ্যাপের ভাষা", "App language")) { Choice(languages, s.language) { l -> update { it.copy(language = l, voiceLanguage = l) } } } },
                 { shapes -> ControlRow(shapes, tr("যে ভাষায় কথা বলবেন", "Language you speak")) { Choice(languages, s.voiceLanguage) { l -> update { it.copy(voiceLanguage = l) } } } },
                 { shapes -> SpeechRate(shapes, s.speechRate) { rate, sample -> scope.launch { c.settings.update { it.copy(speechRate = rate) }; c.say(sample) } } },
-                if (s.accessibilityMode) { shapes -> ListRow(shapes, tr("না দেখেই মাইক চালু করুন", "Turn on the mic without looking"), supporting = tr("অ্যাপের যেকোনো জায়গায় ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Hold volume-up anywhere in the app."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) } else null,
+                { shapes -> ListRow(shapes, tr("ভলিউম বোতাম দিয়ে কথা বলুন", "Talk with volume-up"), supporting = tr("ভলিউম বাড়ানোর বোতাম চেপে ধরে আমার সাথে কথা বলুন।", "Hold volume-up to talk to me."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
             ), title = tr("ভাষা ও কথা", "Language and speech"))
 
             ListGroup(listOf({ shapes ->

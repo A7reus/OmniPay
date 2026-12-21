@@ -122,10 +122,10 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
     LaunchedEffect(Unit) {
         c.ui.events.collect { event ->
             if (event is UiEvent.Speak) when {
-                !c.settings.current.accessibilityMode -> Unit
+                !c.settings.current.accessibilityMode && !event.asked -> Unit
                 vm.state.value.verifying || vm.state.value.checkingSim -> Unit // those screens answer the key themselves
                 vm.state.value.step == AuthStep.PIN -> c.say(c.settings.current.language.pick("PIN মুখে বলবেন না, কেউ শুনে ফেলতে পারে। কিপ্যাডে দিন।", "Don't say your PIN out loud, someone could hear it. Use the keypad."))
-                vm.state.value.step != AuthStep.FACE -> mic.spoken(true) { vm.listen() }
+                vm.state.value.step != AuthStep.FACE -> if (c.settings.current.accessibilityMode) mic.spoken(true) { vm.listen() } else mic.touch { vm.listen() }
             }
         }
     }
@@ -300,7 +300,7 @@ private fun Accessibility(c: AppContainer) {
     val settings by c.settings.settings.collectAsStateWithLifecycle()
     ListGroup(listOfNotNull(
         { shapes -> Toggle(shapes, tr("অ্যাক্সেসিবিলিটি মোড", "Accessibility mode"), ACCESSIBILITY.let { tr(it.first, it.second) }, settings.accessibilityMode, Icons.Rounded.Accessibility) { on -> scope.launch { c.settings.update { it.copy(accessibilityMode = on) } } } },
-        if (settings.accessibilityMode) { shapes -> ListRow(shapes, tr("না দেখেই মাইক চালু করুন", "Turn on the mic without looking"), supporting = tr("অ্যাপের যেকোনো জায়গায় ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Hold volume-up anywhere in the app."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) } else null,
+        { shapes -> ListRow(shapes, tr("ভলিউম বোতাম দিয়ে কথা বলুন", "Talk with volume-up"), supporting = tr("ভলিউম বাড়ানোর বোতাম চেপে ধরে আমার সাথে কথা বলুন।", "Hold volume-up to talk to me."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
     ))
 }
 

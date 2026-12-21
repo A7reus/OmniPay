@@ -69,17 +69,15 @@ import com.jumergeconflict.omnipay.ui.theme.tr
 
 /** The floating mic that is on almost every screen: Material's standard 56 dp size, which doesn't crowd the content. [expanded] adds the words. */
 @Composable
-fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = false, listening: Boolean = false, typing: Boolean = false) {
-    // With accessibility mode off, the same button opens the assistant for typing.
+fun MicFab(onClick: () -> Unit, modifier: Modifier = Modifier, expanded: Boolean = false, listening: Boolean = false) {
     val label = when {
         listening -> tr("শোনা বন্ধ করুন", "Stop listening")
-        typing -> tr("সহকারীকে লিখে জিজ্ঞেস করুন", "Ask the assistant by typing")
         else -> tr("মাইক চালু করে কথা বলুন", "Turn on the mic and speak")
     }
     val touch = rememberTouch()
     SmallExtendedFloatingActionButton(
-        { Text(if (typing) tr("জিজ্ঞেস করুন", "Ask") else tr("কথা বলুন", "Speak")) },
-        { Icon(if (listening) Icons.Rounded.Stop else if (typing) Icons.Rounded.Keyboard else MicIcon, null, Modifier.size(24.dp)) },
+        { Text(tr("কথা বলুন", "Speak")) },
+        { Icon(if (listening) Icons.Rounded.Stop else MicIcon, null, Modifier.size(24.dp)) },
         onClick, modifier.bouncy(touch, 0.92f).semantics { contentDescription = label }, expanded = expanded, interactionSource = touch,
         containerColor = if (listening) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
     )
