@@ -14,6 +14,7 @@ import com.jumergeconflict.omnipay.ui.components.ACCESSIBILITY
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -63,12 +65,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.widthIn
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jumergeconflict.omnipay.AppContainer
 import com.jumergeconflict.omnipay.BuildConfig
+import com.jumergeconflict.omnipay.R
 import com.jumergeconflict.omnipay.kyc.NidParser
 import com.jumergeconflict.omnipay.navigation.UiEvent
 import com.jumergeconflict.omnipay.security.SensorState
@@ -118,9 +122,10 @@ fun AuthFlow(c: AppContainer, registered: Boolean, vm: AuthViewModel = viewModel
     LaunchedEffect(Unit) {
         c.ui.events.collect { event ->
             if (event is UiEvent.Speak) when {
+                !c.settings.current.accessibilityMode && !event.asked -> Unit
                 vm.state.value.verifying || vm.state.value.checkingSim -> Unit // those screens answer the key themselves
                 vm.state.value.step == AuthStep.PIN -> c.say(c.settings.current.language.pick("PIN মুখে বলবেন না, কেউ শুনে ফেলতে পারে। কিপ্যাডে দিন।", "Don't say your PIN out loud, someone could hear it. Use the keypad."))
-                vm.state.value.step != AuthStep.FACE -> mic.spoken(true) { vm.listen() }
+                vm.state.value.step != AuthStep.FACE -> if (c.settings.current.accessibilityMode) mic.spoken(true) { vm.listen() } else mic.touch { vm.listen() }
             }
         }
     }
@@ -153,20 +158,22 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sensor = c.fingerprint.state() } // a finger may just have been added in the phone's settings
     val prompt = prompt(s, sensor)
 
-    // Say each step out loud. In accessibility mode the mic then opens by itself, like the assistant's does.
-    // On the very first screen it always does: whoever needs accessibility mode can't see how to turn it on.
-    LaunchedEffect(s.step, s.turn, lang) {
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    // Spoken guidance and automatic listening are part of accessibility mode, including on the first screen.
+    LaunchedEffect(s.step, s.turn, lang, settings.accessibilityMode) {
+        if (!settings.accessibilityMode) return@LaunchedEffect
         delay(600)
         if (s.busy || talkBackOn(context)) return@LaunchedEffect
         c.say(s.heard + prompt) {
             val now = vm.state.value
-            if ((c.settings.current.accessibilityMode || s.step == AuthStep.WELCOME) && now.step == s.step && !now.busy && s.step != AuthStep.PIN && vm.speech.value !is SpeechState.Listening) mic.spoken(false) { vm.listen() }
+            if (c.settings.current.accessibilityMode && now.step == s.step && !now.busy && s.step != AuthStep.PIN && vm.speech.value !is SpeechState.Listening) mic.spoken(false) { vm.listen() }
         }
     }
 
     Box(Modifier.fillMaxSize().imePadding()) {
         OmniScaffold(if (s.step == AuthStep.WELCOME) "" else s.step.title(lang), onBack = if (canGoBack && s.step != AuthStep.FINGERPRINT) ({ vm.back(registered) }) else null) { padding ->
             if (s.step == AuthStep.PIN) TopAndBottom(Modifier.padding(padding), top = {
+                LanguageChoice(c)
                 StepProgress(s.step)
                 Text(prompt, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
                 ErrorText(s.error?.text(lang))
@@ -176,13 +183,18 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                 Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 128.dp),
                 Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
             ) {
+                LanguageChoice(c)
                 StepProgress(s.step)
                 key(s.step) {
                     when (s.step) {
                         AuthStep.WELCOME -> {
-                            Mascot(160.dp)
+                            Image(
+                                painter = painterResource(R.drawable.omnipay_welcome_hero),
+                                contentDescription = tr("স্মার্টফোন ব্যবহার করছেন একজন", "A person using a smartphone"),
+                                modifier = Modifier.size(width = 288.dp, height = 192.dp),
+                            )
                             Text("OmniPay", style = WordmarkStyle, color = MaterialTheme.colorScheme.primary)
-                            Text(tr("কথা বলেই ব্যাংকিং, AI এজেন্টের সাথে", "Voice-first banking with an AI agent"), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                            Text(tr("সহজ ব্যাংকিং, AI এজেন্টের সাথে", "Easy banking, with an AI agent"), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                             PrimaryButton(tr("নতুন অ্যাকাউন্ট খুলুন", "Open a new account"), vm::next, enabled = !s.busy)
                             SecondaryButton(tr("লগ ইন করুন", "Log in"), { vm.go(AuthStep.LOGIN) }, enabled = !s.busy)
                             Accessibility(c)
@@ -196,10 +208,10 @@ private fun FormStep(c: AppContainer, vm: AuthViewModel, s: AuthState, mic: MicA
                             PrimaryButton(tr("রাজি আছি, শুরু করুন", "I agree, start"), vm::next)
                         }
                         AuthStep.VOICE -> {
-                            IconBadge(MicIcon, container = MaterialTheme.colorScheme.primaryContainer, size = 128.dp, shape = MaterialShapes.Cookie9Sided.toShape())
-                            Text(prompt, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                            PrimaryButton(tr("হ্যাঁ, কথা বলে চালাব", "Yes, I'll use my voice"), { vm.useVoice(true) })
-                            SecondaryButton(tr("না, চুপ থাকুক", "No, keep it quiet"), { vm.useVoice(false) })
+                            IconBadge(Icons.Rounded.Accessibility, container = MaterialTheme.colorScheme.primaryContainer, size = 128.dp, shape = MaterialShapes.Cookie9Sided.toShape())
+                            Text(tr("স্ক্রিন পড়ে শোনা ও নিজে থেকে মাইক খোলা শুধু অ্যাক্সেসিবিলিটি মোডে চালু হয়।", "Spoken guidance and automatic listening are part of accessibility mode."), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                            PrimaryButton(tr("অ্যাক্সেসিবিলিটি চালু করুন", "Turn on accessibility"), { vm.useVoice(true) })
+                            SecondaryButton(tr("এখন নয়", "Not now"), { vm.useVoice(false) })
                         }
                         AuthStep.COMFORT -> {
                             val settings by c.settings.settings.collectAsStateWithLifecycle()
@@ -256,8 +268,8 @@ private fun prompt(s: AuthState, sensor: SensorState): String {
         AuthStep.LOGIN -> if (s.phone.isEmpty()) tr("যে মোবাইল নম্বর দিয়ে অ্যাকাউন্ট খুলেছেন, সেটা বলুন বা লিখুন।", "Say or type the mobile number you opened your account with.") else tr("ঠিক থাকলে হ্যাঁ বলুন।", "Say yes if that's right.")
         AuthStep.CONSENT -> tr("আপনার লাগবে বাংলাদেশের NID কার্ড আর মোবাইল নম্বর, যার SIM এই ফোনে আছে। NID আর মুখের কোনো ছবি সেভ করা বা পাঠানো হয় না। আমাদের সার্ভারে থাকে আপনার নাম, নম্বর, NID-র শেষ চার সংখ্যা, আর সুরক্ষিত অবস্থায় মুখ চেনার কিছু সংখ্যা আর PIN। আঙুলের ছাপ ফোনের বাইরে যায় না। আপনার ব্যালান্স আর লেনদেনও সার্ভারে থাকে, আর প্রতারণা ঠেকাতে মিলিয়ে দেখা হয়। অনুমতি দিলে কন্টাক্টের নম্বর মিলিয়ে দেখা হয় কার OmniPay আছে, রাখা হয় না। সহকারীকে যা বলেন, আর উত্তর দিতে যে তথ্য লাগে, তা Google-এর AI-তে যায়, Google ব্যস্ত থাকলে Groq-এর AI-তে। রাজি থাকলে হ্যাঁ বলুন।", "You'll need a Bangladeshi NID card, and a mobile number whose SIM is in this phone. No picture of your NID or face is saved or sent. Our server keeps your name, your number, the last four digits of your NID, and protected forms of your PIN and of the numbers that describe your face. Your fingerprint never leaves the phone. Your balance and payments are kept on our server too, and checked for fraud. If you allow it, your contacts' numbers are checked to see who has OmniPay, and aren't kept. What you ask the assistant, and the details it needs to answer, go to Google's AI, or to Groq's when Google's is busy. Say yes if you agree.")
         AuthStep.VOICE -> tr(
-            "ভয়েস অ্যাসিস্ট্যান্ট চান? চালু থাকলে আমি প্রতিটা স্ক্রিন পড়ে শোনাব, আর আপনি কথা বলেই সব করতে পারবেন। না চাইলে অ্যাপ চুপ থাকবে, সহকারীকে লিখে জিজ্ঞেস করতে পারবেন। পরে সেটিংস থেকে বদলানো যায়, আর ভলিউম বাড়ানোর বোতাম চেপে ধরলে আবার চালু হয়। হ্যাঁ, নাকি না?",
-            "Do you want the voice assistant? With it on, I'll read out each screen and you can do everything by talking. Without it, the app stays quiet and you can type to the assistant. You can change this in Settings, and holding volume-up turns it back on. Yes or no?",
+            "অ্যাক্সেসিবিলিটি মোডে বড় লেখা, বেশি বৈপরীত্য ও কথায় নির্দেশনা থাকবে।",
+            "Accessibility mode adds larger text, higher contrast and spoken guidance.",
         )
         AuthStep.COMFORT -> if (s.heard.isNotEmpty()) tr("আর কিছু? না হলে বলুন, পরের ধাপ।", "Anything else? If not, say next.")
             else tr("অ্যাপটা আপনার সুবিধা মতো করে নিন। বলতে পারেন হাই কনট্রাস্ট, বা কম নড়াচড়া। রং চিনতে অসুবিধা হলে বলুন লাল, সবুজ, নীল, বা কোনো রং দেখি না। কিছু না লাগলে বলুন, পরের ধাপ।", "Make the app comfortable for you. You can say high contrast, or less motion. If some colours are hard to see, say red, green, blue, or no colours. If you don't need anything, say next.")
@@ -286,11 +298,23 @@ private fun prompt(s: AuthState, sensor: SensorState): String {
 private fun Accessibility(c: AppContainer) {
     val scope = rememberCoroutineScope()
     val settings by c.settings.settings.collectAsStateWithLifecycle()
-    ListGroup(listOf(
-        { shapes -> ControlRow(shapes, "ভাষা · Language") { Choice(listOf(Lang.BN to "বাংলা", Lang.EN to "English"), settings.language) { l -> scope.launch { c.settings.update { it.copy(language = l, voiceLanguage = l) } } } } },
+    ListGroup(listOfNotNull(
         { shapes -> Toggle(shapes, tr("অ্যাক্সেসিবিলিটি মোড", "Accessibility mode"), ACCESSIBILITY.let { tr(it.first, it.second) }, settings.accessibilityMode, Icons.Rounded.Accessibility) { on -> scope.launch { c.settings.update { it.copy(accessibilityMode = on) } } } },
-        { shapes -> ListRow(shapes, tr("ভলিউম বাড়ানোর বোতাম চেপে ধরে কথা বলুন", "Hold the volume-up button and speak"), supporting = tr("অ্যাপের যেকোনো জায়গায় কাজ করে", "Works anywhere in the app"), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
+        { shapes -> ListRow(shapes, tr("ভলিউম বোতাম দিয়ে কথা বলুন", "Talk with volume-up"), supporting = tr("ভলিউম বাড়ানোর বোতাম চেপে ধরে আমার সাথে কথা বলুন।", "Hold volume-up to talk to me."), leading = { IconBadge(Icons.AutoMirrored.Rounded.VolumeUp) }) },
     ))
+}
+
+@Composable
+private fun LanguageChoice(c: AppContainer) {
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Choice(
+            listOf(Lang.BN to "বাংলা", Lang.EN to "English"),
+            settings.language,
+            Modifier.widthIn(max = 220.dp),
+        ) { language -> scope.launch { c.settings.update { it.copy(language = language, voiceLanguage = language) } } }
+    }
 }
 
 @Composable
@@ -327,6 +351,7 @@ private fun DebugTools(vm: AuthViewModel) {
 internal fun SpokenHint(c: AppContainer, text: String, wait: Long = 500) {
     val context = LocalContext.current
     LaunchedEffect(text) {
+        if (!c.settings.current.accessibilityMode) return@LaunchedEffect
         if (talkBackOn(context)) return@LaunchedEffect
         delay(wait)
         withTimeoutOrNull(3_000) { c.speechOutput.speaking.first { !it } }

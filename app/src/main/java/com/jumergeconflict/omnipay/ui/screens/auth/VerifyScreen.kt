@@ -198,7 +198,7 @@ fun VerifyScreen(
     // The volume key can't open the mic here, or someone might say their PIN out loud. It tries again instead, so nobody has to find a button.
     LaunchedEffect(m) {
         c.ui.events.collect {
-            if (it !is UiEvent.Speak || !it.asked || m.busy) return@collect
+            if (!c.settings.current.accessibilityMode || it !is UiEvent.Speak || !it.asked || m.busy) return@collect
             if (m.way == VerifyModel.Way.PIN && m.offerFace) m.tryFace()
             else if (m.way == VerifyModel.Way.PIN && m.canFinger) finger()
             else c.say(c.settings.current.language.pick(PROVE_FIRST.first, PROVE_FIRST.second))
@@ -227,7 +227,7 @@ fun VerifyScreen(
                         else -> tr("আপনার ৫ সংখ্যার OmniPay PIN দিন", "Enter your 5-digit OmniPay PIN")
                     }
                     val why = m.error?.text(LocalLang.current)
-                    val key = if (m.offerFace) tr("মুখ আবার দেখাতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To try your face again, hold the volume-up button.") else if (m.canFinger) tr("ফিঙ্গারপ্রিন্ট দিতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To use your fingerprint, hold the volume-up button.") else null
+                    val key = if (!c.settings.current.accessibilityMode) null else if (m.offerFace) tr("মুখ আবার দেখাতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To try your face again, hold the volume-up button.") else if (m.canFinger) tr("ফিঙ্গারপ্রিন্ট দিতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "To use your fingerprint, hold the volume-up button.") else null
                     LaunchedEffect(why, ask, m.busy) { if (!m.busy && !talkBackOn(context)) { delay(400); c.say(listOfNotNull(why, "$ask।".takeIf { why == null || "PIN" !in why }, key).joinToString(" ")) } }
                     ErrorText(why)
                     Text(ask, style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)

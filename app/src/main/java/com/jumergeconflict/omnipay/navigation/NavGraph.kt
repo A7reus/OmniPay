@@ -164,7 +164,7 @@ fun OmniNavGraph(c: AppContainer, nav: NavHostController, onMic: () -> Unit) {
             }
         },
         // The same button in the same corner everywhere. On Home it also says what it does.
-        floatingActionButton = { if (current != Screen.FACE_SETUP) MicFab(onMic, if (current.isTab) Modifier else Modifier.navigationBarsPadding(), expanded = current == Screen.HOME, typing = !settings.speaks) },
+        floatingActionButton = { if (current != Screen.FACE_SETUP) MicFab(onMic, if (current.isTab) Modifier else Modifier.navigationBarsPadding(), expanded = current == Screen.HOME) },
     ) { padding ->
         NavHost(
             nav, startDestination = Screen.HOME.key, modifier = Modifier.padding(padding).consumeWindowInsets(padding),

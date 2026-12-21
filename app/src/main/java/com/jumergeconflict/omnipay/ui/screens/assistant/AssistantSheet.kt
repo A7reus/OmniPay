@@ -115,6 +115,7 @@ fun AssistantSheet(vm: AssistantViewModel, onMic: () -> Unit) {
     val speech by vm.speech.collectAsStateWithLifecycle()
     val speaking by vm.speaking.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val listening = speech as? SpeechState.Listening
     val lang = LocalLang.current
     BackHandler { vm.close() }
@@ -123,7 +124,7 @@ fun AssistantSheet(vm: AssistantViewModel, onMic: () -> Unit) {
         listening != null -> tr("শুনছি…", "Listening…")
         state.thinking -> tr("একটু দেখছি…", "One moment…")
         speaking -> tr("বলছি…", "Speaking…")
-        else -> tr("কথা বলেই ব্যাংকিং", "Banking by voice")
+        else -> tr("অ্যাসিস্ট্যান্ট", "Assistant")
     }
     Column(Modifier.fillMaxSize().background(pageColor).systemBarsPadding().imePadding()) {
         TopAppBar(
@@ -163,7 +164,7 @@ fun AssistantSheet(vm: AssistantViewModel, onMic: () -> Unit) {
         val move = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         AnimatedContent(state.textMode, transitionSpec = { (if (still) fadeIn(fade) else fadeIn(fade) + scaleIn(move, 0.92f)) togetherWith fadeOut(fade) }, label = "input") { textMode ->
             if (textMode) TextInputBar(enabled = !state.thinking, onSend = vm::submit, onMic = { vm.setTextMode(false); onMic() })
-            else VoiceBar(listening, onMic) { vm.setTextMode(true) }
+            else VoiceBar(listening, onMic, settings.accessibilityMode) { vm.setTextMode(true) }
         }
     }
 }
@@ -182,11 +183,15 @@ private fun Welcome(modifier: Modifier, onTry: (String) -> Unit) {
 }
 
 @Composable
-private fun VoiceBar(listening: SpeechState.Listening?, onMic: () -> Unit, onKeyboard: () -> Unit) {
+private fun VoiceBar(listening: SpeechState.Listening?, onMic: () -> Unit, accessibilityMode: Boolean, onKeyboard: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.heightIn(min = 48.dp).fillMaxWidth(0.9f), contentAlignment = Alignment.Center) {
             if (listening != null) Waveform(listening.rms, Modifier.fillMaxWidth().height(48.dp))
-            else Text(tr("মাইকে চাপুন, বা ভলিউম বাড়ানোর বোতাম চেপে ধরুন", "Tap the mic, or hold the volume-up button"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            else Text(
+                if (accessibilityMode) tr("মাইকে চাপুন, বা ভলিউম বাড়ানোর বোতাম চেপে ধরুন", "Tap the mic, or hold the volume-up button")
+                else tr("মাইকে চাপুন, কথা বলুন", "Tap the mic to speak"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             BigMic(onMic, listening != null, listening?.rms ?: 0f)

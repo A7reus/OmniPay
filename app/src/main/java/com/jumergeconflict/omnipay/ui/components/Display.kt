@@ -32,7 +32,7 @@ import com.jumergeconflict.omnipay.ui.theme.LocalLang
 import com.jumergeconflict.omnipay.ui.theme.colorsFor
 import com.jumergeconflict.omnipay.ui.theme.tr
 
-internal val ACCESSIBILITY = "বড় লেখা, হাই কনট্রাস্ট, আর মাইক নিজে থেকেই চালু হয়" to "Larger text, high contrast, and the mic opens by itself"
+internal val ACCESSIBILITY = "বড় লেখা, হাই কনট্রাস্ট, স্ক্রিন পড়ে শোনানো, আর মাইক নিজে থেকেই চালু হয়" to "Larger text, high contrast, spoken screen guidance, and automatic mic opening"
 
 /** What makes the app easier to see and use. The same in sign-up and in Settings. */
 @Composable

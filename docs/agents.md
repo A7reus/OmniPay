@@ -24,7 +24,7 @@ You need an OmniPay account with a face or fingerprint set up. The demo account 
 1. Open **Settings → Connectors → Add custom connector**.
 2. Name it `OmniPay` and paste the address.
 3. Press **Connect**. A page opens. Type your OmniPay mobile number.
-4. The page shows a 4-digit code. Open OmniPay on your phone. The request from Claude pops up in the assistant and is read aloud, with its code.
+4. The page shows a 4-digit code. Open OmniPay on your phone. The request from Claude pops up in the assistant; accessibility mode reads it aloud with its code.
 5. **Check that the codes are the same.** Then say "yes" or tap **Approve**, and show your face or fingerprint.
 6. The page goes back to Claude by itself.
 
@@ -61,7 +61,7 @@ An AI app asks for these when it connects, and OmniPay reads them out before you
 
 1. You tell the AI app, for example: "Send 500 taka to 01712345678 for rent."
 2. It asks OmniPay. OmniPay checks the payment for fraud and against your limits and balance. If it can't be made, the AI app is told why straight away.
-3. While OmniPay is open, the request pops up in the assistant and is read aloud: any warning first, then who asked, the amount and the number, with the name from your contacts if you have one. It is also on the AI agent page. If OmniPay is closed, a notification says the app is waiting (turn notifications on in Settings, on the AI agent page, or by saying "allow notifications"). Tap it to open OmniPay; nothing can be approved from the notification itself.
+3. While OmniPay is open, the request pops up in the assistant; accessibility mode reads it aloud, with any warning first, then who asked, the amount and the number, and the contact name if you have one. It is also on the AI agent page. If OmniPay is closed, a notification says the app is waiting (turn notifications on in Settings, on the AI agent page, or by saying "allow notifications"). Tap it to open OmniPay; nothing can be approved from the notification itself.
 4. Say "yes", "okay" or "no", or tap. A yes then needs your face or fingerprint. From ৳5,000 only your fingerprint works. Your PIN never works for AI requests.
 5. The AI app waits up to 45 seconds. If you take longer, it checks again when you tell it you are done.
 

@@ -41,10 +41,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     val speech = c.speechInput.state
     val speaking = c.speechOutput.speaking
     val pending = c.pending.current
+    val settings = c.settings.settings
 
     private var nextId = 0L
     private var listenAfterReply = false
     private var stayQuiet = false
+    /** Explicit mic use is a voice conversation, independent of automatic accessibility speech. */
+    private var voiceInteraction = false
     private val lang get() = c.settings.current.language
 
     init {
@@ -86,23 +89,27 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun listen() {
         c.speechOutput.stop() // stop talking the moment the user wants to speak
+        voiceInteraction = true
         _state.update { it.copy(open = true, textMode = false, voiceError = null) }
         c.speechInput.start(c.settings.current.voiceLanguage)
     }
 
     fun openWithKeyboard() {
         c.speechInput.stop()
+        voiceInteraction = false
         _state.update { it.copy(open = true, textMode = true, voiceError = null) }
     }
 
     fun setTextMode(on: Boolean) {
         c.speechInput.stop()
+        if (on) voiceInteraction = false
         _state.update { it.copy(textMode = on, voiceError = null) }
     }
 
     fun close() {
         c.speechInput.stop()
         c.speechOutput.stop()
+        voiceInteraction = false
         _state.update { it.copy(open = false) }
     }
 
@@ -123,6 +130,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     fun agentWaiting(id: String, canListen: Boolean): Boolean {
         if (state.value.thinking || c.verifier.request.value != null || c.pending.current.value != null) return false
         c.speechInput.stop()
+        voiceInteraction = false
         _state.update { it.copy(open = true, textMode = !canListen || !c.settings.current.speaks, voiceError = null) }
         run { c.orchestrator.present(::addCard) { c.tools.nextAgentRequest(id) } }
         return true
@@ -136,6 +144,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     private fun run(block: suspend () -> AgentReply) {
+        val startedAsVoiceInteraction = voiceInteraction
         listenAfterReply = false
         stayQuiet = false
         _state.update { it.copy(thinking = true, voiceError = null) }
@@ -143,10 +152,19 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             val reply = try { block() } finally { _state.update { it.copy(thinking = false) } }
             // After logging out, locking or deleting the account, the chat is already cleared for whoever comes next. Only that answer is
             // spoken: anything else that arrives once the app is locked (a balance, say) is for the owner's ears, who may no longer be there.
-            if (c.ui.locked.value) return@launch if (reply.locks) c.say(reply.text) else Unit
+            if (c.ui.locked.value) return@launch if (reply.locks) speakReply(reply.text, startedAsVoiceInteraction) else Unit
             if (reply.text.isNotBlank()) add { ChatItem.Bot(it, reply.text) }
-            val again = !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply || c.settings.current.accessibilityMode)
-            c.say(reply.text) { if (again) listenAgain() }
+            val voiceOutput = c.settings.current.accessibilityMode || (startedAsVoiceInteraction && voiceInteraction && !state.value.textMode)
+            val again = voiceOutput && !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply)
+            speakReply(reply.text, startedAsVoiceInteraction) { if (again) listenAgain() }
+        }
+    }
+
+    private fun speakReply(text: String, startedAsVoiceInteraction: Boolean = voiceInteraction, onDone: () -> Unit = {}) {
+        when {
+            c.settings.current.accessibilityMode -> c.say(text, onDone)
+            startedAsVoiceInteraction && voiceInteraction && !state.value.textMode -> c.sayVoiceAssistant(text, onDone)
+            else -> onDone()
         }
     }
 
@@ -160,12 +178,13 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun onVoiceError(error: AppError) {
         _state.update { it.copy(voiceError = error) }
-        c.say(error.text(lang))
+        speakReply(error.text(lang))
     }
 
     private fun endSession() {
         c.speechInput.stop()
         c.speechOutput.stop() // whatever it was saying is no longer for whoever holds the phone
+        voiceInteraction = false
         c.orchestrator.reset()
         _state.value = AssistantState(thinking = state.value.thinking)
     }

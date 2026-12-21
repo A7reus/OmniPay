@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -70,6 +71,7 @@ import kotlinx.coroutines.delay
 fun NidStep(c: AppContainer, vm: AuthViewModel) {
     val lang = LocalLang.current
     val context = LocalContext.current
+    val settings by c.settings.settings.collectAsStateWithLifecycle()
     val view = LocalView.current
     val reader = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     DisposableEffect(Unit) { onDispose { reader.close() } }
@@ -113,7 +115,7 @@ fun NidStep(c: AppContainer, vm: AuthViewModel) {
     }
 
     CameraStep(
-        c, AuthStep.NID.title(lang), AuthStep.NID, { vm.back(c.session.current.registered) }, if (long && hint == find) "$hint $orSay" else hint,
+        c, AuthStep.NID.title(lang), AuthStep.NID, { vm.back(c.session.current.registered) }, if (settings.accessibilityMode && long && hint == find) "$hint $orSay" else hint,
         why = tr("NID কার্ড পড়তে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন। কোনো ছবি সেভ করা হয় না।", "Reading your NID card needs the camera. Choose “While using the app”. No picture is saved."),
         actions = {
             SecondaryButton(tr("স্ক্যান না করে লিখব বা বলব", "Type or say it instead"), vm::typeNid)
@@ -145,7 +147,7 @@ fun FaceStep(c: AppContainer, step: AuthStep?, onBack: () -> Unit, onDone: (Floa
     fun swap() { guide.swap(); guide.asking?.let { hint = FaceHint.of(it) } }
     val key = tr("এটা না পারলে ভলিউম বাড়ানোর বোতাম চেপে ধরুন, অন্য কিছু দেব।", "If you can't do this one, hold the volume-up button for another.")
     CameraStep(
-        c, AuthStep.FACE.title(lang), step, onBack, hint.text(lang), spoken = if (asking) "${hint.text(lang)} $key" else hint.text(lang), onKey = { if (asking) swap() },
+        c, AuthStep.FACE.title(lang), step, onBack, hint.text(lang), spoken = if (asking && c.settings.current.accessibilityMode) "${hint.text(lang)} $key" else hint.text(lang), onKey = { if (asking) swap() },
         why = tr("মুখ দেখতে ক্যামেরার পারমিশন লাগবে। “অ্যাপ ব্যবহার করার সময়” বেছে নিন, তাহলে পরে অ্যাপ খুললেই আপনাকে চিনবে। কোনো ছবি সেভ করা হয় না।", "Seeing your face needs the camera. Choose “While using the app”, so you are recognised whenever you open it. No picture is saved."),
         actions = {
             if (asking) SecondaryButton(tr("এটা পারছি না, অন্য কিছু দিন", "I can't do this one, give me another"), ::swap)
@@ -163,7 +165,7 @@ fun FaceStep(c: AppContainer, step: AuthStep?, onBack: () -> Unit, onDone: (Floa
     }
 }
 
-/** Shared frame of both scans: permission, camera, and one large hint that is shown, spoken and read by TalkBack. [onKey] is what holding volume-up does, if it doesn't open the mic. */
+/** Shared frame of both scans: permission, camera, and one large hint that TalkBack can read. In accessibility mode it is also spoken. */
 @Composable
 private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: () -> Unit, hint: String, why: String, actions: @Composable () -> Unit, spoken: String = hint, onKey: (() -> Unit)? = null, camera: @Composable (onUnavailable: () -> Unit) -> Unit) {
     val context = LocalContext.current
@@ -177,7 +179,7 @@ private fun CameraStep(c: AppContainer, title: String, step: AuthStep?, onBack: 
     val press by rememberUpdatedState {
         if (granted) onKey?.invoke() else if (onKey != null) { if (denied) context.open(PhonePage.PERMISSIONS) else permission.launch(Manifest.permission.CAMERA) }
     }
-    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak && it.asked) press() } }
+    LaunchedEffect(Unit) { c.ui.events.collect { if (c.settings.current.accessibilityMode && it is UiEvent.Speak && it.asked) press() } }
 
     OmniScaffold(title, onBack) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {

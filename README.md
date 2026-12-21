@@ -48,11 +48,11 @@ On an **emulator**, tap *DEBUG: trust this SIM* when OmniPay checks the SIM (its
 
 ## Sign up and log in
 
-Works by touch, keyboard or voice, in Bangla or English. Every step is read aloud.
+Works by touch, keyboard or voice, in Bangla or English. In accessibility mode, every step is read aloud.
 
 **OmniPay only works with the SIM of your account's number in the phone.** Without any SIM, nothing opens. At sign-up and login the phone shows that it has the SIM for the number you gave: if Android doesn't say the SIM's number, OmniPay sends one silent message from the phone to that number and waits for it to come back. Take the SIM out, or put another one in, and the app locks until it is back. More in [`docs/identity.md`](docs/identity.md#the-sim).
 
-**Sign up:** consent → voice assistant, yes or no → contrast, motion and colours → mobile number → that number's SIM → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
+**Sign up:** consent → accessibility, contrast, motion and colours → mobile number → that number's SIM → NID scan → check the details → face scan → OmniPay PIN → fingerprint (optional).
 **Open the app:** it recognises your face and goes straight to Home. If it can't, use your OmniPay PIN, or your fingerprint if you set it up. The same check approves payments, and logs you in on any phone with your mobile number. From ৳5,000, a face alone isn't enough: the payment needs the PIN or fingerprint. **Changing how you get in** (the PIN, the face or the fingerprint) **or deleting the account needs the PIN or this phone's fingerprint**, never the face alone, so a photo or video of you can't take the account over. If you forget the PIN and have no fingerprint, the team has to reset the account.
 
 The app locks again after two minutes in the background.
@@ -72,20 +72,19 @@ How signing in works, how accurate the face check is, and its weak points: [`doc
 
 ## Using it without looking at the screen
 
-Nobody has to find a button, or read a message, before the voice works.
+Language can be changed on the welcome and login screens. The choice is remembered.
 
-- **Hold volume-up** anywhere in the app, also during sign-up, to turn on the mic. A short press still changes the volume.
-- **On first launch** OmniPay greets the user, explains that button, and turns on the mic by itself. Saying "ভয়েস গাইড" or "voice guide" turns on accessibility mode. It turns on by itself for people who use TalkBack.
-- **In accessibility mode** the mic also opens after each greeting and each answer. Open the app, be recognised, and talk: no touch at all.
+- **Accessibility mode starts on** on a new install. OmniPay reads screen guidance and can open the mic automatically; you can turn it off in settings.
+- Hold volume-up to start a voice conversation, or tap the mic button. OmniPay speaks replies during that conversation even when accessibility mode is off. A short press still changes the volume.
+- Automatic screen guidance and mic opening stay tied to accessibility mode.
+- Accessibility mode is remembered. TalkBack enables it during first-time sign-up.
 - Hands-free from outside the app: "Hey Google, open OmniPay".
 
-Android itself asks for permission to use the microphone once, and that needs one tap. OmniPay says where to tap. The same goes for the SIM check: its screen is read aloud, "yes" moves it on, and OmniPay says where to tap for Android's permission questions.
-
-**Not everyone wants a talking app.** Sign-up asks "Do you want the voice assistant?", by voice and on screen. With it off, OmniPay stays silent, the mic button becomes an **Ask** button for typing, and nothing opens the mic by itself. Asked by voice, the assistant checks with a yes or no before going quiet. Turn it back on in Settings → *Voice assistant*, by asking the assistant, or by **holding volume-up**, which works even with the voice off, so a blind user is never locked out. Accessibility mode always keeps the voice on.
+Android itself asks for microphone permission once. When accessibility mode is on, OmniPay explains where to tap. The same goes for the SIM check and other Android permission questions.
 
 **The assistant can do everything the buttons do.** Besides money, that includes:
 - **Account:** change the name, turn the face or fingerprint on or off, scan the face again, change the PIN, log out, delete the account.
-- **Settings:** the voice assistant itself, language, speech rate, contrast, colours, motion, accessibility mode, and on the demo account, starting over with the sample data. A real account can't start over: its loans and limits stay.
+- **Settings:** language, speech rate, contrast, colours, motion, accessibility mode, and resetting the demo data. A real account can't start over: its loans and limits stay.
 - **Notifications:** turn them on ("allow notifications").
 - **Contacts:** allow OmniPay to read them ("allow contacts"), find people, and hear who has OmniPay.
 - **Money requests and bills:** ask someone for money, hear who is asking you and pay or decline, pay any of the nine kinds of bill, and text someone that money is waiting for them.
@@ -123,7 +122,7 @@ Open the demo account (above) so the numbers match. To start again: Settings →
 | # | Say | Expected |
 |---|---|---|
 | 1 | "OmniPay, আমার ব্যালান্স কত?" | Speaks ৳১২,৪৫০.৭৫ and shows a balance card |
-| 2 | "আমার লাস্ট ট্রানজেকশনগুলো দেখাও" | A list card, with the latest ones read aloud |
+| 2 | "আমার লাস্ট ট্রানজেকশনগুলো দেখাও" | A list card; accessibility mode reads the latest ones aloud |
 | 3 | "রহিমকে ৫০০ টাকা পাঠাও" → "রহিম উদ্দিন" → "হ্যাঁ" | Asks which রহিম, reads the draft back, checks it's you, then shows a success card. Balance ৳১১,৯৫০.৭৫ |
 | 4 | "আমার নম্বরে ১০০ টাকা রিচার্জ করো" → "হ্যাঁ" | Reads back number and operator, checks it's you, success. Balance ৳১১,৮৫০.৭৫ |
 | 5 | "স্ক্যান QR খোলো", then scan `docs/demo-qr.png` | Pre-filled ৳২৫০ payment to সুমি. Tap কনফার্ম, or turn on the mic and say "হ্যাঁ" |
@@ -172,8 +171,8 @@ All of these are under Home → **আরও** (More) → **সব সেবা**
 
 OmniPay has an **MCP server**, so Claude and other AI apps can work for you: check your balance, look through your history, and ask to send money or recharge. They can only *ask*. Each connection and each payment needs **your yes in the app, then your face or fingerprint** (never the PIN; from ৳5,000 only the fingerprint).
 
-- **Connect:** in the AI app, add a custom connector with the address on OmniPay's *AI agent* page (copy and share buttons there), type your mobile number on the page it opens, check that the 4-digit code matches the one OmniPay reads out, and approve.
-- **Approve:** while OmniPay is open, a request pops up in the assistant and is read aloud, warnings first. Say "yes", "okay" or "no", or tap. The AI app is told the result. While OmniPay is closed, a **notification** says an AI app is waiting; tap it to open OmniPay and answer there. Nothing can be approved from the notification itself.
+- **Connect:** in the AI app, add a custom connector with the address on OmniPay's *AI agent* page (copy and share buttons there), type your mobile number on the page it opens, check that the 4-digit code matches the one OmniPay shows, and approve.
+- **Approve:** while OmniPay is open, a request pops up in the assistant; accessibility mode reads it aloud, warnings first. Say "yes", "okay" or "no", or tap. The AI app is told the result. While OmniPay is closed, a **notification** says an AI app is waiting; tap it to open OmniPay and answer there. Nothing can be approved from the notification itself.
 - **Disconnect** any connected app on the same page, or by asking the assistant.
 
 How to connect Claude, Claude Code or MCP Inspector, what each permission allows, and the safety rules: [`docs/agents.md`](docs/agents.md).
@@ -266,7 +265,7 @@ Read-backs and success messages are built from the draft, not from model text.
 
 | Path | What |
 |---|---|
-| `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is read out) |
+| `agent/` | Assistant client, 5-round orchestrator, tool declarations and `ToolExecutor`, system prompt, offline fallback, `Affirmation` (yes and no), `AgentRequests` (how an AI app's request is shown and, in accessibility mode, read aloud) |
 | `ui/screens/requests/`, `ui/screens/bills/` | Request money (ask, answer, pay) and bill payment |
 | `ui/screens/everyday/`, `agent/EverydayTools.kt` | All services, group send, repeating payments, limits, offers, statements (and their PDF), and their voice tools |
 | `ui/screens/banking/`, `agent/BankingTools.kt` | Add money, transfer to bank, cash out and in, nearby agents (`util/Whereabouts.kt`: the phone's rough location, used only on the phone) and remittance, and their voice tools |
@@ -307,7 +306,7 @@ Signing needs `release.keystore` and `keystore.properties` in the project root (
 - The team's Gemini and Groq keys are on free plans: Gemini allows 15 requests a minute for all users together, and one command takes one to three. Over that, the larger Gemini models are tried, then Groq, then the app falls back to simple commands. Google and Groq may use free-plan requests to improve their products. **Next:** turn on billing before more than a few people use it at once.
 - The server is on a free plan that sleeps after 15 minutes without traffic. An uptime monitor keeps the team's copy awake. If it does sleep, it takes about half a minute to start, and until then nobody can log in.
 - Response time depends on Gemini's load (about 1–9 s in our tests). Overloaded models fall back to larger ones, then to Groq (under a second in our tests).
-- No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. Holding volume-up does the same job.
+- No wake word like "Alexa". It would keep the mic on all the time, and Android has no Bangla one to build on. In accessibility mode, holding volume-up starts listening.
 - An AI app's request waits 5 minutes. With notifications turned off, you only see it while OmniPay is open.
 - Push notifications need Google Play services, so phones without them (some Huawei phones, for example) only see requests with the app open.
 - A connection gets every permission it asked for; they can't yet be narrowed in the app. Disconnecting is always possible.

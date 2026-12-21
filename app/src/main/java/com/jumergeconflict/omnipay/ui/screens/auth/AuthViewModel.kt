@@ -48,7 +48,17 @@ enum class AuthStep(val bn: String, val en: String) {
     FINGERPRINT("ফিঙ্গারপ্রিন্ট", "Fingerprint");
 
     /** 1-based place in sign-up, or 0 outside it. */
-    val number get() = (ordinal - CONSENT.ordinal + 1).coerceAtLeast(0)
+    val number get() = when (this) {
+        WELCOME, LOGIN -> 0
+        CONSENT -> 1
+        VOICE, COMFORT -> 2
+        PHONE -> 3
+        NID -> 4
+        DETAILS -> 5
+        FACE -> 6
+        PIN -> 7
+        FINGERPRINT -> 8
+    }
     fun title(lang: Lang) = lang.pick(bn, en)
 
     companion object { val COUNT = FINGERPRINT.number }
@@ -136,7 +146,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
             AuthStep.WELCOME -> return false
             AuthStep.LOGIN -> if (registered) return false else AuthStep.WELCOME
             AuthStep.FINGERPRINT -> return true // the account is open now, so there is nothing to go back to
-            AuthStep.COMFORT -> if (c.settings.current.accessibilityMode) AuthStep.CONSENT else AuthStep.VOICE
+            AuthStep.COMFORT -> AuthStep.CONSENT
             AuthStep.CONSENT -> if (registered) AuthStep.LOGIN else AuthStep.WELCOME
             else -> AuthStep.entries[s.step.ordinal - 1]
         }
@@ -172,9 +182,9 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         if (s.busy) return
         when (s.step) {
             AuthStep.WELCOME -> go(AuthStep.CONSENT)
-            // Someone who asked for the voice guide has already answered this.
-            AuthStep.CONSENT -> go(if (c.settings.current.accessibilityMode) AuthStep.COMFORT else AuthStep.VOICE)
-            AuthStep.VOICE -> useVoice(true)
+            // Accessibility preferences were already chosen on the previous step.
+            AuthStep.CONSENT -> go(AuthStep.COMFORT)
+            AuthStep.VOICE -> go(AuthStep.COMFORT)
             AuthStep.COMFORT -> go(AuthStep.PHONE)
             AuthStep.PHONE -> checkNumber()
             AuthStep.DETAILS -> {
@@ -188,12 +198,11 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
         }
     }
 
-    /** The answer to "do you want the voice assistant?". No keeps the app quiet; holding volume-up brings the voice back. */
+    /** Legacy signup route; spoken guidance is now controlled only by accessibility mode. */
     fun useVoice(on: Boolean) {
         if (state.value.step != AuthStep.VOICE) return
         viewModelScope.launch {
-            if (!on) c.say(lang.pick("ঠিক আছে, আমি চুপ থাকব। আবার দরকার হলে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Okay, I'll stay quiet. If you need me again, hold the volume-up button."))
-            c.settings.update { it.copy(voiceAssistant = on) }
+            c.settings.update { it.copy(accessibilityMode = on) }
             go(AuthStep.COMFORT)
         }
     }
@@ -464,7 +473,7 @@ class AuthViewModel(private val c: AppContainer, private val today: () -> LocalD
     private fun guideByVoice() {
         viewModelScope.launch {
             c.settings.update { it.copy(accessibilityMode = true) }
-            _state.update { it.copy(heard = lang.pick("ভয়েস গাইড চালু হয়েছে। এখন থেকে প্রতিবার আমার কথা শেষ হলে মাইক নিজে থেকেই চালু হবে। ", "Voice guide is on. From now on the mic opens by itself whenever I finish talking. "), error = null, turn = it.turn + 1) }
+            _state.update { it.copy(heard = lang.pick("অ্যাক্সেসিবিলিটি মোড চালু হয়েছে। এখন থেকে স্ক্রিন পড়ে শোনাব এবং মাইক নিজে থেকেই খুলবে। ", "Accessibility mode is on. I'll read screens and open the mic automatically. "), error = null, turn = it.turn + 1) }
         }
     }
 

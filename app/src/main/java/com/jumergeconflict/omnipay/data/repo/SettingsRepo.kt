@@ -36,8 +36,8 @@ data class AppSettings(
     val voiceLanguage: Lang = Lang.BN,
     val speechRate: Float = 1f,
     val contrast: Contrast = Contrast.STANDARD,
-    val accessibilityMode: Boolean = false,
-    /** Off: the app never speaks by itself and the assistant is typed to. Holding volume-up turns it on again. Accessibility mode needs it. */
+    val accessibilityMode: Boolean = true,
+    /** Legacy mirror of accessibility mode. Spoken guidance cannot be enabled separately. */
     val voiceAssistant: Boolean = true,
     /** The phone's own "remove animations" does the same. */
     val reducedMotion: Boolean = false,
@@ -46,8 +46,8 @@ data class AppSettings(
     val biometricMethod: BiometricMethod = BiometricMethod.FACE,
 ) {
     val effectiveContrast get() = if (accessibilityMode) Contrast.HIGH else contrast
-    /** Accessibility mode always keeps the voice. */
-    val speaks get() = voiceAssistant || accessibilityMode
+    /** All automatic speech and listening belong to accessibility mode. */
+    val speaks get() = accessibilityMode
 }
 
 class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -78,7 +78,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
             p[RATE] = s.speechRate.coerceIn(0.5f, 2f)
             p[CONTRAST] = s.contrast.name
             p[ACCESSIBILITY] = s.accessibilityMode
-            p[VOICE_ASSISTANT] = s.voiceAssistant || s.accessibilityMode
+            // Keep the old preference in sync for upgrades; it can no longer enable speech by itself.
+            p[VOICE_ASSISTANT] = s.accessibilityMode
             p[REDUCED_MOTION] = s.reducedMotion
             p[COLOR_VISION] = s.colorVision.key
             p[METHOD] = s.biometricMethod.key
@@ -91,8 +92,8 @@ class SettingsRepo(private val store: DataStore<Preferences>, scope: CoroutineSc
         voiceLanguage = Lang.from(p[VOICE]),
         speechRate = p[RATE] ?: 1f,
         contrast = Contrast.entries.firstOrNull { it.name == p[CONTRAST] } ?: Contrast.STANDARD,
-        accessibilityMode = p[ACCESSIBILITY] ?: false,
-        voiceAssistant = p[VOICE_ASSISTANT] ?: true,
+        accessibilityMode = p[ACCESSIBILITY] ?: true,
+        voiceAssistant = p[ACCESSIBILITY] ?: true,
         reducedMotion = p[REDUCED_MOTION] ?: false,
         colorVision = ColorVision.fromKey(p[COLOR_VISION]) ?: ColorVision.STANDARD,
         biometricMethod = BiometricMethod.entries.firstOrNull { it.key == p[METHOD] } ?: BiometricMethod.FACE,
