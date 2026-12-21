@@ -1,16 +1,24 @@
 package com.jumergeconflict.omnipay.ui.screens.store
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -47,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jumergeconflict.omnipay.AppContainer
+import com.jumergeconflict.omnipay.R
 import com.jumergeconflict.omnipay.agent.StoreTools
 import com.jumergeconflict.omnipay.data.Catalogue
 import com.jumergeconflict.omnipay.data.Charity
@@ -138,6 +147,20 @@ fun StoreScreen(c: AppContainer, onBack: () -> Unit, open: (Screen) -> Unit) {
                     SecondaryButton(tr("আমার কেনাকাটা", "My purchases"), { open(Screen.PURCHASES) }, Modifier.padding(horizontal = 16.dp))
                 }
                 else -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp)) {
+                    if (shop != null && category == null && item == null) {
+                        Box(
+                            Modifier.fillMaxWidth().height(172.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.omnipay_store_cover),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                    }
                     when {
                         shop == null && failed -> {
                             ErrorText(Errors.NO_SERVER.text(lang))

@@ -91,7 +91,7 @@ fun NoSim(c: AppContainer) {
     )
     val context = LocalContext.current
     LaunchedEffect(text) { if (!talkBackOn(context)) c.say(text) }
-    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak) c.say(text) } }
+    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak && c.settings.current.accessibilityMode) c.say(text) } }
     OmniScaffold(title) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().semantics { paneTitle = title }.padding(24.dp), Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             IconBadge(Icons.Rounded.NoSim, container = MaterialTheme.colorScheme.errorContainer, size = 128.dp, shape = MaterialShapes.Cookie9Sided.toShape())
@@ -196,7 +196,7 @@ fun SimCheck(c: AppContainer, phone: String, onDone: (Int) -> Unit, onCancel: ((
         if (talkBackOn(context)) return@LaunchedEffect
         c.say(text) { if (c.settings.current.accessibilityMode && step != SimStep.SENDING) mic.spoken(false) { listen() } }
     }
-    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak) mic.spoken(true) { listen() } } }
+    LaunchedEffect(Unit) { c.ui.events.collect { if (it is UiEvent.Speak && c.settings.current.accessibilityMode) mic.spoken(true) { listen() } } }
     LaunchedEffect(Unit) {
         c.speechInput.state.drop(1).collect {
             if (it !is SpeechState.Result || !listening) return@collect

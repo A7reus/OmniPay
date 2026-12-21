@@ -34,7 +34,7 @@ class MainActivity : AppCompatActivity() { // BiometricPrompt needs a FragmentAc
     }
 
     /**
-     * Holding volume-up turns on the mic, anywhere in the app: the one button everybody can find without looking.
+     * In accessibility mode, holding volume-up starts the mic without needing to find an on-screen control.
      * A short press still changes the volume, which therefore happens when the key is let go.
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

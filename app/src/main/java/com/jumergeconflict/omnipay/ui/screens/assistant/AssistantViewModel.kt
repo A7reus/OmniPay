@@ -41,6 +41,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
     val speech = c.speechInput.state
     val speaking = c.speechOutput.speaking
     val pending = c.pending.current
+    val settings = c.settings.settings
 
     private var nextId = 0L
     private var listenAfterReply = false
@@ -145,7 +146,7 @@ class AssistantViewModel(private val c: AppContainer) : ViewModel() {
             // spoken: anything else that arrives once the app is locked (a balance, say) is for the owner's ears, who may no longer be there.
             if (c.ui.locked.value) return@launch if (reply.locks) c.say(reply.text) else Unit
             if (reply.text.isNotBlank()) add { ChatItem.Bot(it, reply.text) }
-            val again = !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply || c.settings.current.accessibilityMode)
+            val again = c.settings.current.accessibilityMode && !stayQuiet && !state.value.textMode && (listenAfterReply || reply.expectsReply)
             c.say(reply.text) { if (again) listenAgain() }
         }
     }

@@ -61,14 +61,13 @@ Only the big balance card on Home hides its amount (`UiController.moneyShown`). 
 
 ## Voice before sight
 
-Someone who can't see the screen can't be told by text how to start talking. So:
+Spoken guidance is part of accessibility mode. It starts off on a new install, and that preference is saved. A language choice is available before sign-in. When accessibility mode is on:
 
-1. The app speaks first, and the first screen opens the mic by itself.
-2. Holding **volume-up** opens the mic anywhere (`MainActivity.onKeyLongPress`, then `UiEvent.Speak`). Everyone can find that button by touch, it exists on every phone, and it can't be pressed on the wrong screen.
-3. In accessibility mode the mic opens after every greeting and answer.
-4. The voice can be turned off, at sign-up or in Settings, for people who'd rather read and type. Holding volume-up still works then: it turns the voice back on and says so, so a blind user can't be locked out by someone else's choice.
+1. The app speaks screen guidance and opens the mic after greetings and answers.
+2. Holding **volume-up** opens the mic anywhere (`MainActivity.onKeyLongPress`, then `UiEvent.Speak`). A short press still changes the volume.
+3. TalkBack enables accessibility mode during first-time sign-up. The app also exposes its own accessibility toggle on the welcome screen and in Settings.
 
-Anything that needs an answer while the user isn't looking, such as an AI app's request, opens the assistant and is read aloud, so "yes", "okay" or "no" answers it. Permissions OmniPay asks for (mic, camera, contacts) are explained out loud first, with where to tap.
+Anything that needs an answer while the user isn't looking, such as an AI app's request, opens the assistant. In accessibility mode it is read aloud, so "yes", "okay" or "no" answers it. In accessibility mode, permissions OmniPay asks for (mic, camera, contacts) are explained out loud first, with where to tap.
 
 We didn't build a wake word. It would keep a banking app's mic on all the time, use battery, and need a Bangla model that Android doesn't have. Both volume buttons together are Android's own accessibility shortcut, so we use one.
 

@@ -164,7 +164,7 @@ object ToolDeclarations {
             fn("change_pin", "Open the keypad for choosing a new OmniPay PIN. The app checks who it is first. Never ask for the PIN itself."),
             // AI agents
             fn("list_connected_agents", "List the AI apps (Claude and others) connected to the account over MCP, and how many requests are waiting."),
-            fn("list_agent_requests", "Read out what a connected AI app is asking for (to connect, send money, recharge). The user then says yes or no."),
+            fn("list_agent_requests", "List what a connected AI app is asking for (to connect, send money, recharge). In accessibility mode, the app can read the request aloud. The user then says yes or no or taps."),
             fn(
                 "answer_agent_request", "Answer an AI app's request. A yes is put to the user again and then needs their face or fingerprint; never approve without the user's own yes.",
                 "request_id" to str("From list_agent_requests; may be left out if only one is waiting"), "approve!" to prop("boolean"),
@@ -176,7 +176,7 @@ object ToolDeclarations {
             fn("mark_notifications_read", "Mark notifications as read. Without ids, marks all.", "notification_ids" to strings("Notification ids")),
             // Settings
             fn("get_settings", "Get the app settings and version."),
-            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches (voice_assistant is this assistant's spoken voice: off only when the user plainly asks the app to stop talking or turn the voice off, never for the face), 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
+            fn("update_setting", "Change one setting.", "key!" to enum(ToolExecutor.SETTING_KEYS), "value!" to str("New value. true/false for switches (voice_assistant is only available while accessibility_mode is on), 0.5-2.0 for speech_rate, bn/en for languages, standard/medium/high for contrast, ${ColorVision.entries.joinToString("/") { it.key }} for color_vision (pick by which colours the user has trouble with)")),
             fn("set_app_language", "Switch the whole app, including voice, to Bangla or English.", "language!" to enum(LANGS)),
             fn("set_accessibility_mode", "Turn larger text, high contrast and more spoken detail on or off.", "enabled!" to prop("boolean")),
             fn("reset_demo_data", "Put the demo account's sample balance and history back to how they started. The app asks the user to confirm."),

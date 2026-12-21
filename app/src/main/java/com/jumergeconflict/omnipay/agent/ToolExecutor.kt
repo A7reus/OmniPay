@@ -867,10 +867,11 @@ class ToolExecutor(
         "speech_rate" -> a.num("value")?.let { setSpeechRate(it) }
         "accessibility_mode" -> a.bool("value")?.let { setAccessibility(it) }
         "voice_assistant" -> a.bool("value")?.let { on ->
-            if (on || !settings.current.speaks) setVoice(on)
+            if (on && !settings.current.accessibilityMode) fail(ACCESSIBILITY_REQUIRED)
+            else if (on || !settings.current.accessibilityMode) setVoice(on)
             else askFirst(
                 PendingAction.VoiceOff, "ভয়েস বন্ধ করবেন?" to "Turn the voice off?",
-                "আমি চুপ থাকব, মাইকও নিজে থেকে চালু হবে না। আবার চালু করতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।" to "I'll stay quiet, and the mic won't open by itself. To turn it back on, hold the volume-up button.",
+                "অ্যাক্সেসিবিলিটি মোড বন্ধ করলে স্বয়ংক্রিয় কথা বলা ও মাইক বন্ধ হবে।" to "Turning off accessibility mode also stops spoken guidance and automatic listening.",
                 "বন্ধ করুন" to "Turn off",
             )
         }
@@ -912,11 +913,12 @@ class ToolExecutor(
         return done(l.pick("এখন থেকে বাংলায় কথা বলব।", "I'll speak English from now on."))
     }
 
-    /** Off says how to turn it back on first, while it can still be heard. Accessibility mode needs the voice, so it goes off too. */
+    /** Compatibility path for the old voice switch. It cannot enable speech outside accessibility mode. */
     suspend fun setVoice(on: Boolean): ToolResult {
         pending.clear(PendingAction.VoiceOff)
+        if (on && !settings.current.accessibilityMode) return fail(ACCESSIBILITY_REQUIRED)
         val text = if (on) lang.pick("ভয়েস অ্যাসিস্ট্যান্ট চালু করেছি।", "The voice assistant is on.")
-            else lang.pick("ভয়েস অ্যাসিস্ট্যান্ট বন্ধ করছি। আবার চালু করতে ভলিউম বাড়ানোর বোতাম চেপে ধরুন।", "Turning the voice assistant off. To turn it back on, hold the volume-up button.")
+            else lang.pick("অ্যাক্সেসিবিলিটি মোড বন্ধ করছি।", "Turning accessibility mode off.")
         if (!on && settings.current.speaks) speak(text)
         settings.update { it.copy(voiceAssistant = on, accessibilityMode = it.accessibilityMode && on) }
         return done(text, final = true)
@@ -979,6 +981,7 @@ class ToolExecutor(
 
         private val DEMO_ACCOUNT = AppError("DEMO_ACCOUNT", "ডেমো অ্যাকাউন্টে মুখ, ফিঙ্গারপ্রিন্ট বা PIN নেই, আর এটা মোছাও যায় না।", "The demo account has no face, fingerprint or PIN, and can't be deleted.")
         private val NO_SENSOR = AppError("NO_SENSOR", "এই ফোনে ফিঙ্গারপ্রিন্ট সেন্সর নেই।", "This phone has no fingerprint sensor.")
+        private val ACCESSIBILITY_REQUIRED = AppError("ACCESSIBILITY_REQUIRED", "ভয়েস গাইড শুধু অ্যাক্সেসিবিলিটি মোডে চালু হয়।", "Spoken guidance is only available in accessibility mode.")
         internal val INVALID_ARGUMENT = AppError("INVALID_ARGUMENT", "ঠিক বুঝতে পারিনি। আবার বলুন।", "I didn't get that. Please say it again.")
         private val CONTACT_NOT_FOUND = AppError("CONTACT_NOT_FOUND", "এই নামে কাউকে পাইনি। নামটা আবার বলুন, অথবা নম্বর বলুন।", "I couldn't find that contact. Say the name again, or give a number.")
         private val AGENT_REQUEST_GONE = Errors.AGENT_REQUEST_GONE

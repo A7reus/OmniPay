@@ -254,7 +254,7 @@ fun OmniScaffold(title: String, onBack: (() -> Unit)? = null, tall: Boolean = fa
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Mascot(128.dp)
+        Image(painterResource(R.drawable.omnipay_empty_state), contentDescription = null, modifier = Modifier.size(128.dp))
         Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

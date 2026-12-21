@@ -78,6 +78,12 @@ fun OmniPayRoot(c: AppContainer) {
     // Without the account's SIM the app closes, and opening it again takes the owner's face as well.
     LaunchedEffect(sims.present, simOk) { if (!sims.present || !simOk) c.ui.locked.value = true }
     LaunchedEffect(locked) { if (locked) { c.verifier.answer(BiometricResult.Cancelled); c.ui.moneyShown.value = false; c.ui.changingPin.value = false } }
+    LaunchedEffect(settings.accessibilityMode) {
+        if (!settings.accessibilityMode) {
+            c.speechInput.stop()
+            c.speechOutput.stop()
+        }
+    }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         c.ui.events.collect {
@@ -189,6 +195,7 @@ private fun Unlocked(c: AppContainer, assistant: AssistantViewModel) {
             }
             // The check of who this is, and the face scan, use the key for themselves.
             if (it !is UiEvent.Speak || c.verifier.request.value != null || c.ui.currentScreen.value == Screen.FACE_SETUP) return@collect
+            if (!c.settings.current.accessibilityMode) return@collect
             // TalkBack is still reading the new screen, and the mic would hear it.
             if (it.asked || !talkBackOn(context)) mic.spoken(it.asked) { assistant.onMic() }
         }

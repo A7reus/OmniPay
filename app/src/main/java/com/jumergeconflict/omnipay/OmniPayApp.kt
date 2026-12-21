@@ -187,26 +187,17 @@ class AppContainer(
 
     /** In accessibility mode the mic then opens by itself, so using the app never starts with finding a button. */
     fun greet(bn: String, en: String) {
+        if (!settings.current.accessibilityMode) return
         val lang = settings.current.language
-        if (!settings.current.speaks) return
-        if (settings.current.accessibilityMode) say(lang.pick("$bn কী করতে চান, বলুন।", "$en What would you like to do?")) { if (!ui.locked.value) ui.send(UiEvent.Speak(asked = false)) }
-        else say(lang.pick("$bn ভলিউম বাড়ানোর বোতাম চেপে ধরে বলুন, কী করতে চান।", "$en Hold the volume-up button and tell me what you need."))
+        say(lang.pick("$bn কী করতে চান, বলুন।", "$en What would you like to do?")) { if (!ui.locked.value) ui.send(UiEvent.Speak(asked = false)) }
     }
 
-    /**
-     * Speaks in the user's chosen speech rate. With the voice assistant off it stays quiet and goes straight on, and so it does while the app
-     * is in the background: an answer that comes after the phone was locked mustn't read out someone's money.
-     */
+    /** Speaks at the user's chosen rate only while accessibility mode is enabled and the app is in the foreground. */
     fun say(text: String, onDone: () -> Unit = {}) = if (settings.current.speaks && inFront) speechOutput.speak(text, settings.current.speechRate, onDone) else onDone()
 
-    /** Holding volume-up. With the voice off, it first turns the voice back on, so nobody who can't see is left without it. */
+    /** Holding volume-up starts spoken guidance only while accessibility mode is enabled. */
     fun volumeKeyHeld() {
-        if (settings.current.speaks) return ui.send(UiEvent.Speak(asked = true))
-        scope.launch {
-            settings.update { it.copy(voiceAssistant = true) }
-            val lang = settings.current.language
-            say(lang.pick("ভয়েস অ্যাসিস্ট্যান্ট আবার চালু হয়েছে। বলুন, কী করতে চান।", "The voice assistant is on again. What would you like to do?")) { ui.send(UiEvent.Speak(asked = true)) }
-        }
+        if (settings.current.accessibilityMode) ui.send(UiEvent.Speak(asked = true))
     }
 
     companion object { const val LOCK_AFTER_MS = 2 * 60_000L }
